@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap;
 
-select plan(54);
+select plan(60);
 
 select has_type('public','artwork_status','artwork status enum exists');
 select is((select jsonb_agg(e.enumlabel::text order by e.enumsortorder) from pg_type t join pg_namespace n on n.oid=t.typnamespace join pg_enum e on e.enumtypid=t.oid where n.nspname='public' and t.typname='artwork_status'),'["not_requested","requested","received","revision_required","approved","print_ready"]'::jsonb,'artwork status enum values are exact and ordered');
@@ -24,7 +24,8 @@ insert into auth.users(id,email,encrypted_password,raw_user_meta_data,created_at
  ('12000000-0000-0000-0000-000000000006','unassigned-salesperson@example.com','x','{}',now(),now()),
  ('12000000-0000-0000-0000-000000000007','other-salesperson@example.com','x','{}',now(),now()),
  ('12000000-0000-0000-0000-000000000008','administrator@example.com','x','{}',now(),now()),
- ('12000000-0000-0000-0000-000000000009','sales-manager@example.com','x','{}',now(),now());
+ ('12000000-0000-0000-0000-000000000009','sales-manager@example.com','x','{}',now(),now()),
+ ('12000000-0000-0000-0000-000000000010','opportunity-salesperson@example.com','x','{}',now(),now());
 insert into public.organizations(id,name) values
  ('22000000-0000-0000-0000-000000000001','Atlas A'),
  ('22000000-0000-0000-0000-000000000002','Atlas B');
@@ -37,7 +38,8 @@ insert into public.organization_memberships(id,organization_id,user_id,role) val
  ('32000000-0000-0000-0000-000000000006','22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000006','salesperson'),
  ('32000000-0000-0000-0000-000000000007','22000000-0000-0000-0000-000000000002','12000000-0000-0000-0000-000000000007','salesperson'),
  ('32000000-0000-0000-0000-000000000008','22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000008','administrator'),
- ('32000000-0000-0000-0000-000000000009','22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000009','sales_manager');
+ ('32000000-0000-0000-0000-000000000009','22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000009','sales_manager'),
+ ('32000000-0000-0000-0000-000000000010','22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000010','salesperson');
 insert into public.profiles(id,normalized_email,active_organization_id) values
  ('12000000-0000-0000-0000-000000000001','owner@example.com','22000000-0000-0000-0000-000000000001'),
  ('12000000-0000-0000-0000-000000000002','designer@example.com','22000000-0000-0000-0000-000000000001'),
@@ -47,7 +49,8 @@ insert into public.profiles(id,normalized_email,active_organization_id) values
  ('12000000-0000-0000-0000-000000000006','unassigned-salesperson@example.com','22000000-0000-0000-0000-000000000001'),
  ('12000000-0000-0000-0000-000000000007','other-salesperson@example.com','22000000-0000-0000-0000-000000000002'),
  ('12000000-0000-0000-0000-000000000008','administrator@example.com','22000000-0000-0000-0000-000000000001'),
- ('12000000-0000-0000-0000-000000000009','sales-manager@example.com','22000000-0000-0000-0000-000000000001');
+ ('12000000-0000-0000-0000-000000000009','sales-manager@example.com','22000000-0000-0000-0000-000000000001'),
+ ('12000000-0000-0000-0000-000000000010','opportunity-salesperson@example.com','22000000-0000-0000-0000-000000000001');
 insert into public.advertisers(id,organization_id,name,normalized_name,category) values
  ('42000000-0000-0000-0000-000000000001','22000000-0000-0000-0000-000000000001','Alpha Dental','alpha dental','Dental'),
  ('42000000-0000-0000-0000-000000000002','22000000-0000-0000-0000-000000000002','Other Tenant','other tenant','Retail');
@@ -61,7 +64,7 @@ insert into public.campaign_slots(id,organization_id,campaign_id,identifier,side
  ('62000000-0000-0000-0000-000000000004','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','Slot 4','Cover','reserved',10000,'USD'),
  ('62000000-0000-0000-0000-000000000005','22000000-0000-0000-0000-000000000002','52000000-0000-0000-0000-000000000002','Slot 1','Front','reserved',10000,'USD');
 insert into public.opportunities(id,organization_id,advertiser_id,campaign_id,assigned_membership_id,stage) values
- ('72000000-0000-0000-0000-000000000001','22000000-0000-0000-0000-000000000001','42000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000001','reserved'),
+ ('72000000-0000-0000-0000-000000000001','22000000-0000-0000-0000-000000000001','42000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000010','reserved'),
  ('72000000-0000-0000-0000-000000000002','22000000-0000-0000-0000-000000000002','42000000-0000-0000-0000-000000000002','52000000-0000-0000-0000-000000000002','32000000-0000-0000-0000-000000000005','reserved');
 insert into public.placements(id,organization_id,campaign_id,campaign_slot_id,advertiser_id,opportunity_id,assigned_membership_id,status,sale_price_cents,currency,category,artwork_status) values
  ('82000000-0000-0000-0000-000000000001','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000001','42000000-0000-0000-0000-000000000001','72000000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000003','reserved',10000,'USD','Dental','requested'),
@@ -70,9 +73,14 @@ insert into public.placements(id,organization_id,campaign_id,campaign_slot_id,ad
  ('82000000-0000-0000-0000-000000000004','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000004','42000000-0000-0000-0000-000000000001','72000000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000003','reserved',10000,'USD','Dental','received'),
  ('82000000-0000-0000-0000-000000000005','22000000-0000-0000-0000-000000000002','52000000-0000-0000-0000-000000000002','62000000-0000-0000-0000-000000000005','42000000-0000-0000-0000-000000000002','72000000-0000-0000-0000-000000000002','32000000-0000-0000-0000-000000000005','reserved',10000,'USD','Retail','requested');
 insert into public.campaign_slots(id,organization_id,campaign_id,identifier,side_or_section,status,standard_price_cents,currency) values
- ('62000000-0000-0000-0000-000000000006','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','Slot 5','Insert','reserved',10000,'USD');
+ ('62000000-0000-0000-0000-000000000006','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','Slot 5','Insert','reserved',10000,'USD'),
+ ('62000000-0000-0000-0000-000000000007','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','Slot 6','Insert','reserved',10000,'USD'),
+ ('62000000-0000-0000-0000-000000000008','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','Slot 7','Insert','reserved',10000,'USD');
 insert into public.placements(organization_id,campaign_id,campaign_slot_id,advertiser_id,opportunity_id,assigned_membership_id,status,sale_price_cents,currency,category)
 values('22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000006','42000000-0000-0000-0000-000000000001','72000000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000003','reserved',10000,'USD','Dental');
+insert into public.placements(id,organization_id,campaign_id,campaign_slot_id,advertiser_id,opportunity_id,assigned_membership_id,status,sale_price_cents,currency,category,artwork_status) values
+ ('82000000-0000-0000-0000-000000000006','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000007','42000000-0000-0000-0000-000000000001','72000000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000003','reserved',10000,'USD','Dental','requested'),
+ ('82000000-0000-0000-0000-000000000007','22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','62000000-0000-0000-0000-000000000008','42000000-0000-0000-0000-000000000001','72000000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000003','reserved',10000,'USD','Dental','received');
 
 create temporary table artwork_transition_cases(
  case_no integer primary key,
@@ -140,6 +148,7 @@ select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0
 select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000005','received')$$,'22023','INVALID_PLACEMENT','cross-organization artwork transition denied');
 select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000003','received')$$,'55000','PLACEMENT_ALREADY_CANCELED','canceled placement cannot change artwork status');
 select results_eq($$select concat_ws('|',organization_id::text,actor_user_id::text,entity_type,entity_id::text,event_type,details->>'campaign_id',details->>'old_artwork_status',details->>'new_artwork_status') from public.audit_events where event_type='placement.artwork_status_changed' and entity_id='82000000-0000-0000-0000-000000000001'$$,array['22000000-0000-0000-0000-000000000001|12000000-0000-0000-0000-000000000001|placement|82000000-0000-0000-0000-000000000001|placement.artwork_status_changed|52000000-0000-0000-0000-000000000001|requested|received'],'audit records stable artwork status event payload');
+select set_eq($$select key from public.audit_events ae, lateral jsonb_object_keys(ae.details) as key where ae.event_type='placement.artwork_status_changed' and ae.entity_id='82000000-0000-0000-0000-000000000001'$$,$$values ('campaign_id'),('old_artwork_status'),('new_artwork_status')$$,'audit details contain exactly the expected artwork status keys');
 select throws_ok($$update public.placements set artwork_status='approved' where id='82000000-0000-0000-0000-000000000004'$$,'42501',null,'direct client placement artwork update remains denied');
 
 set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000004';
@@ -147,6 +156,13 @@ select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0
 
 set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000003';
 select lives_ok($$select * from public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000002','requested')$$,'assigned salesperson may perform an allowed artwork transition');
+
+set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000010';
+select lives_ok($$select * from public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000006','received')$$,'salesperson assigned through the linked opportunity may perform an allowed artwork transition');
+select results_eq($$select artwork_status from public.placements where id='82000000-0000-0000-0000-000000000006'$$,array['received'::public.artwork_status],'opportunity-assigned salesperson updates artwork status');
+select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000007','approved')$$,'42501','ARTWORK_TRANSITION_NOT_AUTHORIZED','opportunity-assigned salesperson remains limited to the salesperson artwork matrix');
+select results_eq($$select artwork_status from public.placements where id='82000000-0000-0000-0000-000000000007'$$,array['received'::public.artwork_status],'denied opportunity-assigned salesperson transition leaves artwork status unchanged');
+select results_eq($$select count(*) from public.audit_events where event_type='placement.artwork_status_changed' and entity_id='82000000-0000-0000-0000-000000000007'$$,array[0::bigint],'denied opportunity-assigned salesperson transition writes no artwork audit event');
 
 set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000006';
 select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000004','revision_required')$$,'42501','ARTWORK_TRANSITION_NOT_AUTHORIZED','unassigned salesperson in the same organization is denied');

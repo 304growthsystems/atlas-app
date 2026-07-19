@@ -153,25 +153,38 @@ describe("transitionArtwork", () => {
   function arrangeContext({
     role = "owner",
     membershipId = "30000000-0000-4000-8000-000000000001",
+    placementAssignedMembershipId = membershipId,
+    opportunityAssignedMembershipId = membershipId,
+    opportunityId = "70000000-0000-4000-8000-000000000001",
     artworkStatus = "requested",
     lookupError = null,
+    opportunityLookupError = null,
+    opportunityMissing = false,
     rpcError = null,
     rpcData = [{ authoritative_placement_id: "80000000-0000-4000-8000-000000000001", campaign_id: "50000000-0000-4000-8000-000000000001", artwork_status: "received" }],
-  }: { role?: string; membershipId?: string; artworkStatus?: string; lookupError?: unknown; rpcError?: unknown; rpcData?: unknown } = {}) {
+  }: { role?: string; membershipId?: string; placementAssignedMembershipId?: string; opportunityAssignedMembershipId?: string; opportunityId?: string; artworkStatus?: string; lookupError?: unknown; opportunityLookupError?: unknown; opportunityMissing?: boolean; rpcError?: unknown; rpcData?: unknown } = {}) {
     const rpc = vi.fn().mockResolvedValue({ data: rpcData, error: rpcError });
-    const maybeSingle = vi.fn().mockResolvedValue({
+    const placementMaybeSingle = vi.fn().mockResolvedValue({
       data: lookupError ? null : {
         id: "80000000-0000-4000-8000-000000000001",
         campaign_id: "50000000-0000-4000-8000-000000000001",
         artwork_status: artworkStatus,
-        assigned_membership_id: membershipId,
+        assigned_membership_id: placementAssignedMembershipId,
+        opportunity_id: opportunityId,
       },
       error: lookupError,
     });
-    const eqPlacement = vi.fn(() => ({ maybeSingle }));
-    const eqOrganization = vi.fn(() => ({ eq: eqPlacement }));
-    const select = vi.fn(() => ({ eq: eqOrganization }));
-    const from = vi.fn(() => ({ select }));
+    const opportunityMaybeSingle = vi.fn().mockResolvedValue({
+      data: opportunityLookupError || opportunityMissing ? null : { assigned_membership_id: opportunityAssignedMembershipId },
+      error: opportunityLookupError,
+    });
+    const placementEqPlacement = vi.fn(() => ({ maybeSingle: placementMaybeSingle }));
+    const placementEqOrganization = vi.fn(() => ({ eq: placementEqPlacement }));
+    const placementSelect = vi.fn(() => ({ eq: placementEqOrganization }));
+    const opportunityEqOpportunity = vi.fn(() => ({ maybeSingle: opportunityMaybeSingle }));
+    const opportunityEqOrganization = vi.fn(() => ({ eq: opportunityEqOpportunity }));
+    const opportunitySelect = vi.fn(() => ({ eq: opportunityEqOrganization }));
+    const from = vi.fn((table: string) => ({ select: table === "opportunities" ? opportunitySelect : placementSelect }));
 
     mocks.context.mockResolvedValue({
       supabase: { from, rpc },
@@ -179,7 +192,7 @@ describe("transitionArtwork", () => {
       membership: { id: membershipId, role },
     });
 
-    return { from, rpc };
+    return { from, rpc, opportunityEqOrganization, opportunityEqOpportunity };
   }
 
   it("returns validation failure without loading context", async () => {
@@ -208,6 +221,37 @@ describe("transitionArtwork", () => {
     const state = await transitionArtwork({}, artworkForm());
 
     expect(state).toEqual({ message: "You are not authorized to perform that artwork transition." });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("allows a salesperson assigned through the linked opportunity precheck", async () => {
+    const membershipId = "30000000-0000-4000-8000-000000000010";
+    const { rpc, opportunityEqOrganization, opportunityEqOpportunity } = arrangeContext({
+      role: "salesperson",
+      membershipId,
+      placementAssignedMembershipId: "30000000-0000-4000-8000-000000000003",
+      opportunityAssignedMembershipId: membershipId,
+      opportunityId: "70000000-0000-4000-8000-000000000010",
+    });
+
+    await transitionArtwork({}, artworkForm());
+
+    expect(opportunityEqOrganization).toHaveBeenCalledWith("organization_id", "20000000-0000-4000-8000-000000000001");
+    expect(opportunityEqOpportunity).toHaveBeenCalledWith("id", "70000000-0000-4000-8000-000000000010");
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not broaden assignment when the linked opportunity is not in the active organization", async () => {
+    const { rpc } = arrangeContext({
+      role: "salesperson",
+      membershipId: "30000000-0000-4000-8000-000000000010",
+      placementAssignedMembershipId: "30000000-0000-4000-8000-000000000003",
+      opportunityMissing: true,
+    });
+
+    const state = await transitionArtwork({}, artworkForm());
+
+    expect(state).toEqual({ message: "Invalid artwork status request." });
     expect(rpc).not.toHaveBeenCalled();
   });
 
