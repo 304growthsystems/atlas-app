@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { createAdvertiser, createCampaign } from "./actions";
+import { createAdvertiser, createCampaign, transitionArtwork } from "./actions";
 
 const advertiserForm = () => {
   const form = new FormData();
@@ -132,5 +132,107 @@ describe("createCampaign", () => {
     await expect(createCampaign({}, campaignForm())).rejects.toBe(redirectError);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/campaigns");
     expect(mocks.redirect).toHaveBeenCalledWith(`/campaigns/${id}`);
+  });
+});
+
+const artworkForm = (overrides: Record<string, string | undefined> = {}) => {
+  const form = new FormData();
+  Object.entries({
+    placementId: "80000000-0000-4000-8000-000000000001",
+    status: "received",
+    ...overrides,
+  }).forEach(([key, value]) => {
+    if (value !== undefined) form.set(key, value);
+  });
+  return form;
+};
+
+describe("transitionArtwork", () => {
+  beforeEach(() => { vi.clearAllMocks(); mocks.redirect.mockReset(); });
+
+  function arrangeContext({
+    role = "owner",
+    membershipId = "30000000-0000-4000-8000-000000000001",
+    artworkStatus = "requested",
+    lookupError = null,
+    rpcError = null,
+    rpcData = [{ authoritative_placement_id: "80000000-0000-4000-8000-000000000001", campaign_id: "50000000-0000-4000-8000-000000000001", artwork_status: "received" }],
+  }: { role?: string; membershipId?: string; artworkStatus?: string; lookupError?: unknown; rpcError?: unknown; rpcData?: unknown } = {}) {
+    const rpc = vi.fn().mockResolvedValue({ data: rpcData, error: rpcError });
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: lookupError ? null : {
+        id: "80000000-0000-4000-8000-000000000001",
+        campaign_id: "50000000-0000-4000-8000-000000000001",
+        artwork_status: artworkStatus,
+        assigned_membership_id: membershipId,
+      },
+      error: lookupError,
+    });
+    const eqPlacement = vi.fn(() => ({ maybeSingle }));
+    const eqOrganization = vi.fn(() => ({ eq: eqPlacement }));
+    const select = vi.fn(() => ({ eq: eqOrganization }));
+    const from = vi.fn(() => ({ select }));
+
+    mocks.context.mockResolvedValue({
+      supabase: { from, rpc },
+      organizationId: "20000000-0000-4000-8000-000000000001",
+      membership: { id: membershipId, role },
+    });
+
+    return { from, rpc };
+  }
+
+  it("returns validation failure without loading context", async () => {
+    const state = await transitionArtwork({}, artworkForm({ placementId: "bad" }));
+
+    expect(state.message).toBe("Invalid artwork status request.");
+    expect(state.errors?.placementId).toBeTruthy();
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it("sends the active organization and placement to the authoritative RPC", async () => {
+    const { rpc } = arrangeContext();
+
+    await transitionArtwork({}, artworkForm());
+
+    expect(rpc).toHaveBeenCalledWith("transition_artwork_status", {
+      org_id: "20000000-0000-4000-8000-000000000001",
+      placement_id: "80000000-0000-4000-8000-000000000001",
+      new_status: "received",
+    });
+  });
+
+  it("denies unauthorized application-level transitions before the RPC", async () => {
+    const { rpc } = arrangeContext({ role: "finance" });
+
+    const state = await transitionArtwork({}, artworkForm());
+
+    expect(state).toEqual({ message: "You are not authorized to perform that artwork transition." });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps database errors without leaking details", async () => {
+    const { rpc } = arrangeContext({ rpcError: { message: "INVALID_ARTWORK_TRANSITION internal details" } });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const state = await transitionArtwork({}, artworkForm());
+
+    expect(state).toEqual({ message: "That artwork status transition is not permitted." });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("revalidates artwork and campaign paths after success", async () => {
+    arrangeContext();
+
+    await expect(transitionArtwork({}, artworkForm())).resolves.toEqual({
+      success: true,
+      message: "Artwork moved to received.",
+    });
+
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/artwork");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/campaigns/50000000-0000-4000-8000-000000000001");
+    expect(mocks.redirect).not.toHaveBeenCalled();
   });
 });

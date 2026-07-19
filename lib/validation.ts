@@ -295,6 +295,22 @@ export const campaignStatusSchema = z.object({
 // Backward-compatible name used by existing campaign validation tests.
 export const statusSchema = campaignStatusSchema;
 
+export const artworkStatuses = [
+  "not_requested",
+  "requested",
+  "received",
+  "revision_required",
+  "approved",
+  "print_ready",
+] as const;
+
+export const artworkStatusSchema = z.object({
+  placementId: z.uuid(),
+  status: z.enum(artworkStatuses, {
+    message: "Select a supported artwork status.",
+  }),
+});
+
 export const campaignCancellationSchema = z.object({
   campaignId: z.uuid(),
 

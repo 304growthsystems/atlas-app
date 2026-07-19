@@ -13,6 +13,19 @@ export const CAMPAIGN_TRANSITIONS:Record<string,Partial<Record<InternalRole,stri
 export function permittedCampaignTransitions(role:string,status:string):string[]{return isInternalRole(role)?CAMPAIGN_TRANSITIONS[status]?.[role]??[]:[]}
 export function canCancelCampaign(role:string,status:string):boolean{return ["owner","administrator"].includes(role)||role==="sales_manager"&&["draft","selling","artwork_collection"].includes(status)}
 export function canViewCampaignFinancials(role:string):boolean{return ["owner","administrator","finance"].includes(role)}
+export const ARTWORK_TRANSITIONS:Record<string,Partial<Record<InternalRole,string[]>>> = {
+  not_requested:{owner:["requested"],administrator:["requested"],sales_manager:["requested"],salesperson:["requested"],designer:["requested"]},
+  requested:{owner:["received"],administrator:["received"],sales_manager:["received"],salesperson:["received"],designer:["received"]},
+  received:{owner:["revision_required","approved"],administrator:["revision_required","approved"],sales_manager:["revision_required"],salesperson:["revision_required"],designer:["revision_required"]},
+  revision_required:{owner:["received"],administrator:["received"],sales_manager:["received"],salesperson:["received"],designer:["received"]},
+  approved:{owner:["print_ready"],administrator:["print_ready"],designer:["print_ready"]},
+  print_ready:{},
+};
+export function permittedArtworkTransitions(role:string,status:string,isAssigned=false):string[]{
+  if(!isInternalRole(role)) return [];
+  if(role==="salesperson"&&!isAssigned) return [];
+  return ARTWORK_TRANSITIONS[status]?.[role]??[];
+}
 export function isInternalRole(role: string): role is InternalRole { return role !== "advertiser" && ["owner","administrator","sales_manager","salesperson","designer","finance"].includes(role); }
 export function safeErrorMessage(error: unknown): string {
   const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
@@ -26,6 +39,10 @@ export function safeErrorMessage(error: unknown): string {
   if (message.includes("INVALID_CAMPAIGN_TRANSITION")) return "That campaign status transition is not permitted.";
   if (message.includes("CAMPAIGN_TRANSITION_NOT_AUTHORIZED")) return "Your role cannot perform that campaign transition.";
   if (message.includes("CAMPAIGN_ALREADY_TERMINAL")) return "This campaign is already terminal.";
+  if (message.includes("INVALID_ARTWORK_TRANSITION")) return "That artwork status transition is not permitted.";
+  if (message.includes("ARTWORK_TRANSITION_NOT_AUTHORIZED")) return "Your role cannot perform that artwork transition.";
+  if (message.includes("ARTWORK_ALREADY_TERMINAL")) return "This artwork status is already terminal.";
+  if (message.includes("PLACEMENT_ALREADY_CANCELED")) return "Canceled placements cannot change artwork status.";
   if (message.includes("RESERVATION_ALREADY_CANCELED")) return "This reservation has already been canceled.";
   if (message.includes("CANCELLATION_NOT_ALLOWED")) return "This reservation can no longer be canceled.";
   if (message.includes("ONBOARDING_ALREADY_COMPLETE")) return "Your account already belongs to an organization.";
