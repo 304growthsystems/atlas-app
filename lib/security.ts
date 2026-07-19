@@ -14,10 +14,10 @@ export function permittedCampaignTransitions(role:string,status:string):string[]
 export function canCancelCampaign(role:string,status:string):boolean{return ["owner","administrator"].includes(role)||role==="sales_manager"&&["draft","selling","artwork_collection"].includes(status)}
 export function canViewCampaignFinancials(role:string):boolean{return ["owner","administrator","finance"].includes(role)}
 export const ARTWORK_TRANSITIONS:Record<string,Partial<Record<InternalRole,string[]>>> = {
-  not_requested:{owner:["requested"],administrator:["requested"],sales_manager:["requested"],salesperson:["requested"],designer:["requested"]},
-  requested:{owner:["received"],administrator:["received"],sales_manager:["received"],salesperson:["received"],designer:["received"]},
+  not_requested:{},
+  requested:{},
   received:{owner:["revision_required","approved"],administrator:["revision_required","approved"],sales_manager:["revision_required"],salesperson:["revision_required"],designer:["revision_required"]},
-  revision_required:{owner:["received"],administrator:["received"],sales_manager:["received"],salesperson:["received"],designer:["received"]},
+  revision_required:{},
   approved:{owner:["print_ready"],administrator:["print_ready"],designer:["print_ready"]},
   print_ready:{},
 };
@@ -41,6 +41,19 @@ export function safeErrorMessage(error: unknown): string {
   if (message.includes("CAMPAIGN_ALREADY_TERMINAL")) return "This campaign is already terminal.";
   if (message.includes("INVALID_ARTWORK_TRANSITION")) return "That artwork status transition is not permitted.";
   if (message.includes("ARTWORK_TRANSITION_NOT_AUTHORIZED")) return "Your role cannot perform that artwork transition.";
+  if (message.includes("ARTWORK_REQUEST_REQUIRED")) return "Use the artwork request workflow to request artwork.";
+  if (message.includes("ARTWORK_VERSION_REQUIRED")) return "Record an artwork version before continuing.";
+  if (message.includes("ARTWORK_PACKAGE_REQUIRED")) return "Request artwork before recording a version.";
+  if (message.includes("ARTWORK_PACKAGE_ALREADY_EXISTS")) return "Artwork has already been requested for this placement.";
+  if (message.includes("INVALID_ARTWORK_REQUEST_STATUS")) return "Artwork can only be requested from a not requested placement.";
+  if (message.includes("INVALID_ARTWORK_VERSION_STATUS")) return "Artwork can only be recorded for requested or revision-required placements.";
+  if (message.includes("INVALID_ARTWORK_SUBMISSION_SOURCE")) return "Select a supported artwork submission source.";
+  if (message.includes("INVALID_ARTWORK_NOTES")) return "Review the artwork notes and try again.";
+  if (message.includes("INVALID_ARTWORK_ASSETS")) return "Provide between 1 and 50 artwork assets.";
+  if (message.includes("INSUFFICIENT_ARTWORK_ASSETS")) return "Provide all required artwork assets before recording a version.";
+  if (message.includes("INVALID_ARTWORK_ASSET")) return "Review the artwork asset references and try again.";
+  if (message.includes("DUPLICATE_ARTWORK_ASSET")) return "Each artwork asset must reference a unique storage object.";
+  if (message.includes("INVALID_ARTWORK_REQUEST")) return "Review the artwork request and try again.";
   if (message.includes("ARTWORK_ALREADY_TERMINAL")) return "This artwork status is already terminal.";
   if (message.includes("PLACEMENT_ALREADY_CANCELED")) return "Canceled placements cannot change artwork status.";
   if (message.includes("RESERVATION_ALREADY_CANCELED")) return "This reservation has already been canceled.";

@@ -2,16 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
+  createClient: vi.fn(),
   redirect: vi.fn(),
   revalidatePath: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.context }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { createAdvertiser, createCampaign, transitionArtwork } from "./actions";
+import { createAdvertiser, createCampaign, recordPlacementArtworkVersion, requestPlacementArtwork, transitionArtwork } from "./actions";
 
 const advertiserForm = () => {
   const form = new FormData();
@@ -139,7 +140,7 @@ const artworkForm = (overrides: Record<string, string | undefined> = {}) => {
   const form = new FormData();
   Object.entries({
     placementId: "80000000-0000-4000-8000-000000000001",
-    status: "received",
+    status: "revision_required",
     ...overrides,
   }).forEach(([key, value]) => {
     if (value !== undefined) form.set(key, value);
@@ -156,12 +157,12 @@ describe("transitionArtwork", () => {
     placementAssignedMembershipId = membershipId,
     opportunityAssignedMembershipId = membershipId,
     opportunityId = "70000000-0000-4000-8000-000000000001",
-    artworkStatus = "requested",
+    artworkStatus = "received",
     lookupError = null,
     opportunityLookupError = null,
     opportunityMissing = false,
     rpcError = null,
-    rpcData = [{ authoritative_placement_id: "80000000-0000-4000-8000-000000000001", campaign_id: "50000000-0000-4000-8000-000000000001", artwork_status: "received" }],
+    rpcData = [{ authoritative_placement_id: "80000000-0000-4000-8000-000000000001", campaign_id: "50000000-0000-4000-8000-000000000001", artwork_status: "revision_required" }],
   }: { role?: string; membershipId?: string; placementAssignedMembershipId?: string; opportunityAssignedMembershipId?: string; opportunityId?: string; artworkStatus?: string; lookupError?: unknown; opportunityLookupError?: unknown; opportunityMissing?: boolean; rpcError?: unknown; rpcData?: unknown } = {}) {
     const rpc = vi.fn().mockResolvedValue({ data: rpcData, error: rpcError });
     const placementMaybeSingle = vi.fn().mockResolvedValue({
@@ -184,7 +185,8 @@ describe("transitionArtwork", () => {
     const opportunityEqOpportunity = vi.fn(() => ({ maybeSingle: opportunityMaybeSingle }));
     const opportunityEqOrganization = vi.fn(() => ({ eq: opportunityEqOpportunity }));
     const opportunitySelect = vi.fn(() => ({ eq: opportunityEqOrganization }));
-    const from = vi.fn((table: string) => ({ select: table === "opportunities" ? opportunitySelect : placementSelect }));
+    const mutations = { insert: vi.fn(), update: vi.fn(), upsert: vi.fn(), delete: vi.fn() };
+    const from = vi.fn((table: string) => ({ select: table === "opportunities" ? opportunitySelect : placementSelect, ...mutations }));
 
     mocks.context.mockResolvedValue({
       supabase: { from, rpc },
@@ -192,7 +194,7 @@ describe("transitionArtwork", () => {
       membership: { id: membershipId, role },
     });
 
-    return { from, rpc, opportunityEqOrganization, opportunityEqOpportunity };
+    return { from, rpc, opportunityEqOrganization, opportunityEqOpportunity, mutations };
   }
 
   it("returns validation failure without loading context", async () => {
@@ -211,8 +213,17 @@ describe("transitionArtwork", () => {
     expect(rpc).toHaveBeenCalledWith("transition_artwork_status", {
       org_id: "20000000-0000-4000-8000-000000000001",
       placement_id: "80000000-0000-4000-8000-000000000001",
-      new_status: "received",
+      new_status: "revision_required",
     });
+  });
+
+  it("does not permit dedicated workflow edges through the generic action", async () => {
+    const { rpc } = arrangeContext({ artworkStatus: "not_requested" });
+
+    const state = await transitionArtwork({}, artworkForm({ status: "requested" }));
+
+    expect(state).toEqual({ message: "You are not authorized to perform that artwork transition." });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("denies unauthorized application-level transitions before the RPC", async () => {
@@ -272,11 +283,243 @@ describe("transitionArtwork", () => {
 
     await expect(transitionArtwork({}, artworkForm())).resolves.toEqual({
       success: true,
-      message: "Artwork moved to received.",
+      message: "Artwork moved to revision required.",
     });
 
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/artwork");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/campaigns/50000000-0000-4000-8000-000000000001");
     expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  const requestForm = (overrides: Record<string, string | undefined> = {}) => {
+    const form = new FormData();
+    Object.entries({
+      placementId: "80000000-0000-4000-8000-000000000001",
+      requirementSummary: "  Send front and back print assets  ",
+      requiredAssetCount: "2",
+      dueAt: "2020-01-01T00:00:00Z",
+      ...overrides,
+    }).forEach(([key, value]) => { if (value !== undefined) form.set(key, value); });
+    return form;
+  };
+
+  const validAsset = {
+    asset_role: "front",
+    storage_bucket: "artwork",
+    storage_object_path: "placement/front.png",
+    original_filename: "front.png",
+    mime_type: "image/png",
+    byte_size: 2048,
+    sha256_checksum: "a".repeat(64),
+    metadata: { width_px: 1200 },
+  };
+
+  const versionForm = (overrides: Record<string, string | undefined> = {}) => {
+    const form = new FormData();
+    Object.entries({
+      placementId: "80000000-0000-4000-8000-000000000001",
+      submissionSource: "staff_entered",
+      notes: "  Initial receipt  ",
+      assets: JSON.stringify([validAsset]),
+      ...overrides,
+    }).forEach(([key, value]) => { if (value !== undefined) form.set(key, value); });
+    return form;
+  };
+
+  const roleCases = [
+    ["owner", "30000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000009"],
+    ["administrator", "30000000-0000-4000-8000-000000000002", "30000000-0000-4000-8000-000000000009", "30000000-0000-4000-8000-000000000010"],
+    ["sales_manager", "30000000-0000-4000-8000-000000000003", "30000000-0000-4000-8000-000000000009", "30000000-0000-4000-8000-000000000010"],
+    ["designer", "30000000-0000-4000-8000-000000000004", "30000000-0000-4000-8000-000000000009", "30000000-0000-4000-8000-000000000010"],
+    ["salesperson", "30000000-0000-4000-8000-000000000005", "30000000-0000-4000-8000-000000000005", "30000000-0000-4000-8000-000000000010"],
+    ["salesperson", "30000000-0000-4000-8000-000000000006", "30000000-0000-4000-8000-000000000009", "30000000-0000-4000-8000-000000000006"],
+  ] as const;
+
+  describe("requestPlacementArtwork", () => {
+    it.each(roleCases)("allows %s with matching request authorization parity", async (role, membershipId, placementAssignedMembershipId, opportunityAssignedMembershipId) => {
+      const { rpc } = arrangeContext({ role, membershipId, placementAssignedMembershipId, opportunityAssignedMembershipId, rpcData: [{ artwork_package_id: "90000000-0000-4000-8000-000000000001", placement_id: "80000000-0000-4000-8000-000000000001", artwork_status: "requested", due_at: "2020-01-01T00:00:00Z" }] });
+
+      await requestPlacementArtwork({}, requestForm());
+
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith("request_placement_artwork", {
+        p_org_id: "20000000-0000-4000-8000-000000000001",
+        p_placement_id: "80000000-0000-4000-8000-000000000001",
+        p_requirement_summary: "Send front and back print assets",
+        p_required_asset_count: 2,
+        p_due_at: "2020-01-01T00:00:00Z",
+      });
+    });
+
+    it.each(["salesperson", "finance", "advertiser"])("denies %s before the request RPC", async (role) => {
+      const { rpc } = arrangeContext({ role, membershipId: "30000000-0000-4000-8000-000000000099", placementAssignedMembershipId: "30000000-0000-4000-8000-000000000003", opportunityAssignedMembershipId: "30000000-0000-4000-8000-000000000004" });
+
+      const state = await requestPlacementArtwork({}, requestForm());
+
+      expect(state).toEqual({ message: "You are not authorized to perform that artwork transition." });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("denies unresolved placements safely before the request RPC", async () => {
+      const { rpc } = arrangeContext({ lookupError: null });
+      mocks.context.mockResolvedValueOnce({ supabase: { from: vi.fn(() => ({ select: vi.fn(() => ({ eq: vi.fn(() => ({ eq: vi.fn(() => ({ maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) })) })) })) })), rpc }, organizationId: "20000000-0000-4000-8000-000000000001", membership: { id: "30000000-0000-4000-8000-000000000001", role: "owner" } });
+
+      const state = await requestPlacementArtwork({}, requestForm());
+
+      expect(state).toEqual({ message: "Invalid artwork status request." });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("does not call the request RPC for invalid payloads", async () => {
+      const { rpc, from } = arrangeContext();
+
+      const state = await requestPlacementArtwork({}, requestForm({ placementId: "bad" }));
+
+      expect(state.message).toBe("Review the artwork request.");
+      expect(from).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("does not request artwork, revalidate, or mutate directly when shared context denies an inactive profile", async () => {
+      const redirectError = new Error("NEXT_REDIRECT");
+      const rpc = vi.fn();
+      const mutations = { insert: vi.fn(), update: vi.fn(), upsert: vi.fn(), delete: vi.fn() };
+      mocks.context.mockRejectedValueOnce(redirectError);
+
+      await expect(requestPlacementArtwork({}, requestForm())).rejects.toBe(redirectError);
+
+      expect(mocks.createClient).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      expect(mutations.insert).not.toHaveBeenCalled();
+      expect(mutations.update).not.toHaveBeenCalled();
+      expect(mutations.upsert).not.toHaveBeenCalled();
+      expect(mutations.delete).not.toHaveBeenCalled();
+    });
+
+    it("revalidates only artwork and the affected campaign after a request succeeds", async () => {
+      arrangeContext({ rpcData: [{ artwork_package_id: "90000000-0000-4000-8000-000000000001", placement_id: "80000000-0000-4000-8000-000000000001", artwork_status: "requested" }] });
+
+      await expect(requestPlacementArtwork({}, requestForm())).resolves.toEqual({ success: true, message: "Artwork requested." });
+
+      expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"], ["/campaigns/50000000-0000-4000-8000-000000000001"]]);
+    });
+
+    it("maps request RPC failures safely and does not revalidate", async () => {
+      const { rpc } = arrangeContext({ rpcError: { message: "ARTWORK_PACKAGE_ALREADY_EXISTS secret detail" } });
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      const state = await requestPlacementArtwork({}, requestForm());
+
+      expect(state.message).toBe("Artwork has already been requested for this placement.");
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    it("does not directly mutate artwork tables during request", async () => {
+      const { mutations } = arrangeContext({ rpcData: [{ artwork_package_id: "90000000-0000-4000-8000-000000000001", placement_id: "80000000-0000-4000-8000-000000000001", artwork_status: "requested" }] });
+
+      await requestPlacementArtwork({}, requestForm());
+
+      expect(mutations.insert).not.toHaveBeenCalled();
+      expect(mutations.update).not.toHaveBeenCalled();
+      expect(mutations.upsert).not.toHaveBeenCalled();
+      expect(mutations.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("recordPlacementArtworkVersion", () => {
+    const versionResult = [{ artwork_package_id: "90000000-0000-4000-8000-000000000001", artwork_version_id: "91000000-0000-4000-8000-000000000001", version_number: 1, current_version_id: "91000000-0000-4000-8000-000000000001", placement_id: "80000000-0000-4000-8000-000000000001", artwork_status: "received", asset_count: 1 }];
+
+    it.each(roleCases)("allows %s with matching version authorization parity", async (role, membershipId, placementAssignedMembershipId, opportunityAssignedMembershipId) => {
+      const { rpc } = arrangeContext({ role, membershipId, placementAssignedMembershipId, opportunityAssignedMembershipId, rpcData: versionResult });
+
+      await recordPlacementArtworkVersion({}, versionForm());
+
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+
+    it("passes exact asset JSON and normalized null notes/metadata to the version RPC", async () => {
+      const { rpc } = arrangeContext({ rpcData: versionResult });
+      const asset = { ...validAsset, metadata: null, sha256_checksum: null };
+
+      await recordPlacementArtworkVersion({}, versionForm({ notes: undefined, assets: JSON.stringify([asset]) }));
+
+      expect(rpc).toHaveBeenCalledWith("record_placement_artwork_version", {
+        p_org_id: "20000000-0000-4000-8000-000000000001",
+        p_placement_id: "80000000-0000-4000-8000-000000000001",
+        p_submission_source: "staff_entered",
+        p_notes: null,
+        p_assets: [{ ...asset, metadata: {}, sha256_checksum: null }],
+      });
+    });
+
+    it.each(["salesperson", "finance", "advertiser"])("denies %s before the version RPC", async (role) => {
+      const { rpc } = arrangeContext({ role, membershipId: "30000000-0000-4000-8000-000000000099", placementAssignedMembershipId: "30000000-0000-4000-8000-000000000003", opportunityAssignedMembershipId: "30000000-0000-4000-8000-000000000004", rpcData: versionResult });
+
+      const state = await recordPlacementArtworkVersion({}, versionForm());
+
+      expect(state).toEqual({ message: "You are not authorized to perform that artwork transition." });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("does not call the version RPC for invalid or duplicate assets", async () => {
+      const { rpc } = arrangeContext({ rpcData: versionResult });
+      const duplicate = JSON.stringify([validAsset, { ...validAsset, asset_role: "back" }]);
+
+      const state = await recordPlacementArtworkVersion({}, versionForm({ assets: duplicate }));
+
+      expect(state.message).toBe("Review the artwork version.");
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("does not record an artwork version, revalidate, or mutate directly when shared context denies an inactive profile", async () => {
+      const redirectError = new Error("NEXT_REDIRECT");
+      const rpc = vi.fn();
+      const mutations = { insert: vi.fn(), update: vi.fn(), upsert: vi.fn(), delete: vi.fn() };
+      mocks.context.mockRejectedValueOnce(redirectError);
+
+      await expect(recordPlacementArtworkVersion({}, versionForm())).rejects.toBe(redirectError);
+
+      expect(mocks.createClient).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      expect(mutations.insert).not.toHaveBeenCalled();
+      expect(mutations.update).not.toHaveBeenCalled();
+      expect(mutations.upsert).not.toHaveBeenCalled();
+      expect(mutations.delete).not.toHaveBeenCalled();
+    });
+
+    it("maps insufficient-assets version failures safely and does not revalidate", async () => {
+      const { rpc } = arrangeContext({ rpcError: { message: "INSUFFICIENT_ARTWORK_ASSETS internal" }, rpcData: versionResult });
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      const state = await recordPlacementArtworkVersion({}, versionForm());
+
+      expect(state.message).toBe("Provide all required artwork assets before recording a version.");
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    it("revalidates only artwork and the affected campaign after version recording succeeds", async () => {
+      arrangeContext({ rpcData: versionResult });
+
+      await expect(recordPlacementArtworkVersion({}, versionForm())).resolves.toEqual({ success: true, message: "Artwork version recorded." });
+
+      expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"], ["/campaigns/50000000-0000-4000-8000-000000000001"]]);
+    });
+
+    it("does not directly mutate version, asset, package, placement, or audit tables", async () => {
+      const { mutations } = arrangeContext({ rpcData: versionResult });
+
+      await recordPlacementArtworkVersion({}, versionForm());
+
+      expect(mutations.insert).not.toHaveBeenCalled();
+      expect(mutations.update).not.toHaveBeenCalled();
+      expect(mutations.upsert).not.toHaveBeenCalled();
+      expect(mutations.delete).not.toHaveBeenCalled();
+    });
   });
 });

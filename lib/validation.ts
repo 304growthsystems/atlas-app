@@ -311,6 +311,122 @@ export const artworkStatusSchema = z.object({
   }),
 });
 
+export const artworkSubmissionSources = [
+  "staff_entered",
+  "advertiser_supplied",
+  "designer_created",
+] as const;
+
+export const artworkRequestSchema = z.object({
+  placementId: z.uuid(),
+
+  requirementSummary: z
+    .string()
+    .trim()
+    .min(1, "Requirement summary is required.")
+    .max(2000, "Requirement summary must be 2000 characters or fewer."),
+
+  requiredAssetCount: z.coerce
+    .number()
+    .int("Required asset count must be a whole number.")
+    .min(1, "At least one asset is required.")
+    .max(50, "No more than 50 assets can be required."),
+
+  dueAt: z
+    .string()
+    .trim()
+    .pipe(z.iso.datetime({ offset: true })),
+});
+
+const artworkMetadataSchema = z
+  .object({
+    width_px: z.unknown().optional(),
+    height_px: z.unknown().optional(),
+    page_count: z.unknown().optional(),
+    color_space: z.unknown().optional(),
+  })
+  .strict();
+
+export const artworkAssetReferenceSchema = z
+  .object({
+    asset_role: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
+    storage_bucket: z
+      .string()
+      .min(1)
+      .max(63)
+      .regex(/^[a-z0-9][a-z0-9_-]{0,62}$/),
+    storage_object_path: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1024)
+      .refine((value) => !value.startsWith("/"))
+      .refine((value) => !value.includes("//"))
+      .refine((value) => !/(^|\/)\.\.(\/|$)/.test(value)),
+    original_filename: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .refine((value) => !value.includes("/"))
+      .refine((value) => !value.includes("\\")),
+    mime_type: z.enum([
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/svg+xml",
+      "application/pdf",
+    ]),
+    byte_size: z.coerce.number().int().min(1).max(104857600),
+    sha256_checksum: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .nullish()
+      .transform((value) => value ?? null),
+    metadata: artworkMetadataSchema
+      .nullish()
+      .transform((value) => value ?? {}),
+  })
+  .strict();
+
+export const artworkVersionSchema = z
+  .object({
+    placementId: z.uuid(),
+    submissionSource: z.enum(artworkSubmissionSources),
+    notes: z
+      .string()
+      .trim()
+      .min(1, "Notes cannot be blank.")
+      .max(2000, "Notes must be 2000 characters or fewer.")
+      .nullish()
+      .transform((value) => value ?? null),
+    assets: z
+      .array(artworkAssetReferenceSchema)
+      .min(1, "At least one asset is required.")
+      .max(50, "No more than 50 assets can be recorded."),
+  })
+  .superRefine((value, context) => {
+    const seen = new Set<string>();
+
+    value.assets.forEach((asset, index) => {
+      const key = `${asset.storage_bucket}\0${asset.storage_object_path}`;
+
+      if (seen.has(key)) {
+        context.addIssue({
+          code: "custom",
+          path: ["assets", index, "storage_object_path"],
+          message: "Each asset storage location must be unique.",
+        });
+      }
+
+      seen.add(key);
+    });
+  });
+
+export type ArtworkSubmissionSource = z.infer<
+  typeof artworkVersionSchema
+>["submissionSource"];
+
 export const campaignCancellationSchema = z.object({
   campaignId: z.uuid(),
 
