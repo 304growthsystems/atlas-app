@@ -94,28 +94,28 @@ create temporary table artwork_transition_cases(
 );
 
 insert into artwork_transition_cases(case_no,actor_user_id,start_status,new_status,should_succeed,expected_sqlstate,expected_message,label) values
- (1,'12000000-0000-0000-0000-000000000001','not_requested','requested',true,null,null,'owner may request artwork'),
+ (1,'12000000-0000-0000-0000-000000000001','not_requested','requested',false,'55000','ARTWORK_REQUEST_REQUIRED','owner must use request RPC for artwork request'),
  (2,'12000000-0000-0000-0000-000000000001','requested','received',true,null,null,'owner may receive artwork'),
  (3,'12000000-0000-0000-0000-000000000001','received','revision_required',true,null,null,'owner may require artwork revision'),
  (4,'12000000-0000-0000-0000-000000000001','received','approved',true,null,null,'owner may approve artwork'),
  (5,'12000000-0000-0000-0000-000000000001','revision_required','received',true,null,null,'owner may receive revised artwork'),
  (6,'12000000-0000-0000-0000-000000000001','approved','print_ready',true,null,null,'owner may mark artwork print ready'),
- (7,'12000000-0000-0000-0000-000000000008','not_requested','requested',true,null,null,'administrator may request artwork'),
+ (7,'12000000-0000-0000-0000-000000000008','not_requested','requested',false,'55000','ARTWORK_REQUEST_REQUIRED','administrator must use request RPC for artwork request'),
  (8,'12000000-0000-0000-0000-000000000008','requested','received',true,null,null,'administrator may receive artwork'),
  (9,'12000000-0000-0000-0000-000000000008','received','revision_required',true,null,null,'administrator may require artwork revision'),
  (10,'12000000-0000-0000-0000-000000000008','received','approved',true,null,null,'administrator may approve artwork'),
  (11,'12000000-0000-0000-0000-000000000008','revision_required','received',true,null,null,'administrator may receive revised artwork'),
  (12,'12000000-0000-0000-0000-000000000008','approved','print_ready',true,null,null,'administrator may mark artwork print ready'),
- (13,'12000000-0000-0000-0000-000000000009','not_requested','requested',true,null,null,'sales manager may request artwork'),
+ (13,'12000000-0000-0000-0000-000000000009','not_requested','requested',false,'55000','ARTWORK_REQUEST_REQUIRED','sales manager must use request RPC for artwork request'),
  (14,'12000000-0000-0000-0000-000000000009','requested','received',true,null,null,'sales manager may receive artwork'),
  (15,'12000000-0000-0000-0000-000000000009','received','revision_required',true,null,null,'sales manager may require artwork revision'),
  (16,'12000000-0000-0000-0000-000000000009','revision_required','received',true,null,null,'sales manager may receive revised artwork'),
- (17,'12000000-0000-0000-0000-000000000002','not_requested','requested',true,null,null,'designer may request artwork'),
+ (17,'12000000-0000-0000-0000-000000000002','not_requested','requested',false,'55000','ARTWORK_REQUEST_REQUIRED','designer must use request RPC for artwork request'),
  (18,'12000000-0000-0000-0000-000000000002','requested','received',true,null,null,'designer may receive artwork'),
  (19,'12000000-0000-0000-0000-000000000002','received','revision_required',true,null,null,'designer may require artwork revision'),
  (20,'12000000-0000-0000-0000-000000000002','revision_required','received',true,null,null,'designer may receive revised artwork'),
  (21,'12000000-0000-0000-0000-000000000002','approved','print_ready',true,null,null,'designer may mark artwork print ready'),
- (22,'12000000-0000-0000-0000-000000000003','not_requested','requested',true,null,null,'assigned salesperson may request artwork'),
+ (22,'12000000-0000-0000-0000-000000000003','not_requested','requested',false,'55000','ARTWORK_REQUEST_REQUIRED','assigned salesperson must use request RPC for artwork request'),
  (23,'12000000-0000-0000-0000-000000000003','requested','received',true,null,null,'assigned salesperson may receive artwork'),
  (24,'12000000-0000-0000-0000-000000000003','received','revision_required',true,null,null,'assigned salesperson may require artwork revision'),
  (25,'12000000-0000-0000-0000-000000000003','revision_required','received',true,null,null,'assigned salesperson may receive revised artwork'),
@@ -155,7 +155,7 @@ set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000004';
 select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000004','revision_required')$$,'42501','ARTWORK_TRANSITION_NOT_AUTHORIZED','unauthorized role denied');
 
 set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000003';
-select lives_ok($$select * from public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000002','requested')$$,'assigned salesperson may perform an allowed artwork transition');
+select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000002','requested')$$,'55000','ARTWORK_REQUEST_REQUIRED','assigned salesperson must use request RPC for artwork request');
 
 set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000010';
 select lives_ok($$select * from public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000006','received')$$,'salesperson assigned through the linked opportunity may perform an allowed artwork transition');
