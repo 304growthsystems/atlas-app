@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { RequestArtworkForm } from "@/components/artwork/request-artwork-form";
 import { ModuleEmptyState } from "@/components/modules/module-empty-state";
 import { getCurrentContext } from "@/lib/auth";
 import { getArtworkWorkspace } from "@/lib/query";
@@ -30,6 +31,9 @@ function ArtworkGroup({ group }: { group: ArtworkStatusGroupViewModel }) {
 }
 
 function ArtworkPlacementCard({ placement }: { placement: ArtworkPlacementViewModel }) {
+  const canRequestArtwork = canRenderRequestArtworkForm(placement);
+  const disabledActions = placement.actions.filter((action) => action.label !== "Request artwork");
+
   return <article className="rounded-xl border border-slate-200 p-4">
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
       <div className="min-w-0">
@@ -53,7 +57,8 @@ function ArtworkPlacementCard({ placement }: { placement: ArtworkPlacementViewMo
     </div>
     {placement.warnings.length > 0 && <ul className="mt-4 grid gap-2" aria-label="Operational warnings">{placement.warnings.map((warning) => <li key={warning} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{warning}</li>)}</ul>}
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      {placement.actions.length ? placement.actions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
+      {canRequestArtwork && <RequestArtworkForm placementId={placement.id} campaignName={placement.campaignName} advertiserName={placement.advertiserName} artworkStatus={placement.artworkStatusLabel} />}
+      {disabledActions.length ? disabledActions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : !canRequestArtwork && <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
       <span className="text-xs text-slate-500">Read-only workspace</span>
     </div>
     <details className="mt-4 rounded-xl bg-slate-50 p-4">
@@ -79,4 +84,8 @@ function AssetSummary({ version }: { version: ArtworkVersionViewModel }) {
 
 function SummaryItem({ label, value }: { label: string; value: string }) {
   return <div><p className="text-xs font-medium text-slate-500">{label}</p><p className="mt-1 font-semibold text-slate-900">{value}</p></div>;
+}
+
+export function canRenderRequestArtworkForm(placement: ArtworkPlacementViewModel): boolean {
+  return placement.artworkStatus === "not_requested" && !placement.isCanceled && placement.package === null && placement.warnings.length === 0 && placement.actions.some((action) => action.available && action.label === "Request artwork");
 }
