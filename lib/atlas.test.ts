@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dollarsToCents, formatCurrency } from "./money";
-import { advertiserSchema, artworkAssetReferenceSchema, artworkRequestSchema, artworkStatusSchema, artworkVersionSchema, campaignSchema, cancellationSchema, codePointLength, isValidAdvertiserEmail, loginSchema, pathKeyedValidationErrors, reservationSchema, statusSchema, signupSchema } from "./validation";
+import { advertiserSchema, artworkAssetIntakeLocatorSchema, artworkAssetReferenceSchema, artworkAssetUploadReservationSchema, artworkRequestSchema, artworkStatusSchema, artworkVersionSchema, campaignSchema, cancellationSchema, codePointLength, isValidAdvertiserEmail, loginSchema, pathKeyedValidationErrors, reservationSchema, statusSchema, signupSchema } from "./validation";
 import { assertOrganizationScoped, calculateCampaignMetrics, categoryConflicts, isSlotAvailable } from "./domain/rules";
 import { canCancelCampaign, canManageFirstSlice, canViewCampaignFinancials, getAuthCallbackUrl, getTrustedAppUrl, isInternalRole, permittedArtworkTransitions, permittedCampaignTransitions, safeErrorMessage } from "./security";
 
@@ -68,6 +68,13 @@ describe("validation",()=>{
     ["extra metadata key",{...validAsset,metadata:{width_px:1200,signed_url:"secret"}}],
   ])("rejects artwork asset reference with %s",(_label,asset)=>expect(artworkAssetReferenceSchema.safeParse(asset).success).toBe(false));
   it("rejects duplicate artwork asset storage bucket and path pairs",()=>expect(artworkVersionSchema.safeParse({...validVersion,assets:[validAsset,{...validAsset,asset_role:"back"}]}).success).toBe(false));
+  const validBrowserIntake={placementId:"80000000-0000-4000-8000-000000000001",assetRole:"front_panel",originalFilename:"Final Front.png",expectedMimeType:"image/png",expectedByteSize:104857600};
+  it.each(["image/png","image/jpeg","image/webp","application/pdf"])("accepts exact browser artwork MIME %s",(expectedMimeType)=>expect(artworkAssetUploadReservationSchema.safeParse({...validBrowserIntake,expectedMimeType}).success).toBe(true));
+  it.each(["image/svg+xml","image/jpg","IMAGE/PNG"," image/png","image/png ","application/octet-stream","text/plain",""])("rejects browser artwork MIME %s",(expectedMimeType)=>expect(artworkAssetUploadReservationSchema.safeParse({...validBrowserIntake,expectedMimeType}).success).toBe(false));
+  it.each([0,-1,104857601,1.5,"2e3",Number.NaN,Number.POSITIVE_INFINITY,Number.MAX_SAFE_INTEGER])("rejects non-authoritative browser artwork size %s",(expectedByteSize)=>expect(artworkAssetUploadReservationSchema.safeParse({...validBrowserIntake,expectedByteSize}).success).toBe(false));
+  it("accepts the exact browser artwork size maximum",()=>expect(artworkAssetUploadReservationSchema.safeParse({...validBrowserIntake,expectedByteSize:104857600}).success).toBe(true));
+  it.each([{assetRole:"Front"},{assetRole:"front-panel"},{originalFilename:"folder/front.png"},{originalFilename:"folder\\front.png"},{originalFilename:"x".repeat(256)}])("rejects invalid browser artwork role or filename %j",(override)=>expect(artworkAssetUploadReservationSchema.safeParse({...validBrowserIntake,...override}).success).toBe(false));
+  it("uses strict minimal browser reservation and intake locator objects",()=>{expect(artworkAssetUploadReservationSchema.safeParse({...validBrowserIntake,organizationId:"untrusted"}).success).toBe(false);expect(artworkAssetIntakeLocatorSchema.safeParse({intakeId:"81000000-0000-4000-8000-000000000001"}).success).toBe(true);expect(artworkAssetIntakeLocatorSchema.safeParse({intakeId:"81000000-0000-4000-8000-000000000001",bucket:"untrusted"}).success).toBe(false)});
 });
 describe("advertiser email policy",()=>{
   it.each(["person@example.com","first.last@example.co.uk","user+tag@example.com"])("accepts %s",(email)=>expect(isValidAdvertiserEmail(email)).toBe(true));

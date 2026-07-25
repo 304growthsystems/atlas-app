@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap;
 
-select plan(108);
+select plan(149);
 
 -- Schema and direct-access contract.
 select has_table(
@@ -30,7 +30,9 @@ select columns_are(
     'uploaded_mime_type',
     'uploaded_byte_size',
     'created_at',
-    'uploaded_at'
+    'uploaded_at',
+    'expires_at',
+    'abandoned_at'
   ],
   'intake columns are exact and non-speculative'
 );
@@ -64,7 +66,9 @@ select is(
     "uploaded_mime_type": "text",
     "uploaded_byte_size": "bigint",
     "created_at": "timestamp with time zone",
-    "uploaded_at": "timestamp with time zone"
+    "uploaded_at": "timestamp with time zone",
+    "expires_at": "timestamp with time zone",
+    "abandoned_at": "timestamp with time zone"
   }'::jsonb,
   'intake column types are exact'
 );
@@ -1600,17 +1604,33 @@ select lives_ok(
 from b5c1_cases as test_case
 where test_case.label = 'final_repeat';
 
-select throws_ok(
+select results_eq(
   format(
-    $$select * from public.finalize_artwork_asset_intake(
-      '26000000-0000-0000-0000-000000000001',
-      %L
-    )$$,
+    $sql$
+      select
+        result.intake_id,
+        result.status,
+        result.uploaded_byte_size,
+        result.uploaded_mime_type
+      from public.finalize_artwork_asset_intake(
+        '26000000-0000-0000-0000-000000000001',
+        %L
+      ) as result
+    $sql$,
     test_case.intake_id
   ),
-  '55000',
-  'ARTWORK_INTAKE_STATE_CONFLICT',
-  'repeated finalization fails with the chosen safe state conflict'
+  format(
+    $sql$
+      values (
+        %L::uuid,
+        'uploaded'::text,
+        1024::bigint,
+        'image/png'::text
+      )
+    $sql$,
+    test_case.intake_id
+  ),
+  'the exact creator can safely verify an already-finalized intake'
 )
 from b5c1_cases as test_case
 where test_case.label = 'final_repeat';
@@ -1949,6 +1969,729 @@ select is(
     "uploaded_at": null
   }'::jsonb,
   'revoked-assignment denial leaves the intake reserved and unfinalized'
+);
+
+-- B5C2A expiration, abandonment, and active-reservation lifecycle.
+select has_column(
+  'public',
+  'artwork_asset_intakes',
+  'expires_at',
+  'intakes have an expiration timestamp'
+);
+
+select col_not_null(
+  'public',
+  'artwork_asset_intakes',
+  'expires_at',
+  'intake expiration is required'
+);
+
+select has_column(
+  'public',
+  'artwork_asset_intakes',
+  'abandoned_at',
+  'intakes have an abandonment timestamp'
+);
+
+select ok(
+  (
+    select position(
+      'abandoned'
+      in pg_get_constraintdef(constraint_record.oid)
+    ) > 0
+    from pg_catalog.pg_constraint as constraint_record
+    where constraint_record.conrelid =
+      'public.artwork_asset_intakes'::regclass
+      and constraint_record.conname =
+        'artwork_asset_intakes_status_check'
+  ),
+  'allowed intake states include abandoned'
+);
+
+select ok(
+  (
+    select
+      position('status = ''reserved''' in definition) > 0
+      and position('uploaded_mime_type IS NULL' in definition) > 0
+      and position('uploaded_byte_size IS NULL' in definition) > 0
+      and position('uploaded_at IS NULL' in definition) > 0
+      and position('abandoned_at IS NULL' in definition) > 0
+    from (
+      select pg_get_constraintdef(constraint_record.oid) as definition
+      from pg_catalog.pg_constraint as constraint_record
+      where constraint_record.conrelid =
+        'public.artwork_asset_intakes'::regclass
+        and constraint_record.conname =
+          'artwork_asset_intakes_upload_state_check'
+    ) as lifecycle
+  ),
+  'reserved state requires null upload and abandonment metadata'
+);
+
+select ok(
+  (
+    select
+      position('status = ''abandoned''' in definition) > 0
+      and position('abandoned_at IS NOT NULL' in definition) > 0
+    from (
+      select pg_get_constraintdef(constraint_record.oid) as definition
+      from pg_catalog.pg_constraint as constraint_record
+      where constraint_record.conrelid =
+        'public.artwork_asset_intakes'::regclass
+        and constraint_record.conname =
+          'artwork_asset_intakes_upload_state_check'
+    ) as lifecycle
+  ),
+  'abandoned state requires only its abandonment timestamp'
+);
+
+select ok(
+  (
+    select
+      position('uploaded' in definition) > 0
+      and position('consumed' in definition) > 0
+      and position('uploaded_mime_type = expected_mime_type' in definition) > 0
+      and position('uploaded_byte_size = expected_byte_size' in definition) > 0
+    from (
+      select pg_get_constraintdef(constraint_record.oid) as definition
+      from pg_catalog.pg_constraint as constraint_record
+      where constraint_record.conrelid =
+        'public.artwork_asset_intakes'::regclass
+        and constraint_record.conname =
+          'artwork_asset_intakes_upload_state_check'
+    ) as lifecycle
+  ),
+  'uploaded and consumed state consistency remains enforced'
+);
+
+select is(
+  (
+    select count(*)
+    from public.artwork_asset_intakes as intake
+    where
+      (
+        intake.status = 'reserved'
+        and (
+          intake.uploaded_mime_type is not null
+          or intake.uploaded_byte_size is not null
+          or intake.uploaded_at is not null
+          or intake.abandoned_at is not null
+        )
+      )
+      or (
+        intake.status in ('uploaded', 'consumed')
+        and (
+          intake.uploaded_mime_type is null
+          or intake.uploaded_byte_size is null
+          or intake.uploaded_at is null
+          or intake.abandoned_at is not null
+        )
+      )
+      or (
+        intake.status = 'abandoned'
+        and (
+          intake.uploaded_mime_type is not null
+          or intake.uploaded_byte_size is not null
+          or intake.uploaded_at is not null
+          or intake.abandoned_at is null
+        )
+      )
+  ),
+  0::bigint,
+  'all existing intake rows satisfy the expanded lifecycle'
+);
+
+select has_function(
+  'public',
+  'abandon_artwork_asset_intake',
+  array['uuid', 'uuid'],
+  'abandonment RPC has the exact overload'
+);
+
+select function_returns(
+  'public',
+  'abandon_artwork_asset_intake',
+  array['uuid', 'uuid'],
+  'setof record',
+  'abandonment RPC returns a record set'
+);
+
+select is(
+  (
+    select jsonb_build_object(
+      'names', to_jsonb(routine.proargnames[3:4]),
+      'types', (
+        select jsonb_agg(
+          pg_catalog.format_type(type_oid, null)
+          order by ordinal
+        )
+        from unnest(routine.proallargtypes[3:4])
+          with ordinality as output_type(type_oid, ordinal)
+      )
+    )
+    from pg_catalog.pg_proc as routine
+    where routine.oid =
+      'public.abandon_artwork_asset_intake(uuid,uuid)'::regprocedure
+  ),
+  jsonb_build_object(
+    'names', to_jsonb(array['intake_id', 'status']::text[]),
+    'types', to_jsonb(array['uuid', 'text']::text[])
+  ),
+  'abandonment return columns are exact and minimal'
+);
+
+select is_definer(
+  'public',
+  'abandon_artwork_asset_intake',
+  array['uuid', 'uuid'],
+  'abandonment RPC is security definer'
+);
+
+select is(
+  (
+    select routine.proconfig
+    from pg_catalog.pg_proc as routine
+    where routine.oid =
+      'public.abandon_artwork_asset_intake(uuid,uuid)'::regprocedure
+  ),
+  array['search_path=""']::text[],
+  'abandonment RPC has an empty search path'
+);
+
+select ok(
+  not has_function_privilege(
+    'public',
+    'public.abandon_artwork_asset_intake(uuid,uuid)',
+    'EXECUTE'
+  ),
+  'PUBLIC cannot execute abandonment RPC'
+);
+
+select function_privs_are(
+  'public',
+  'abandon_artwork_asset_intake',
+  array['uuid', 'uuid'],
+  'anon',
+  array[]::text[],
+  'anon cannot execute abandonment RPC'
+);
+
+select function_privs_are(
+  'public',
+  'abandon_artwork_asset_intake',
+  array['uuid', 'uuid'],
+  'authenticated',
+  array['EXECUTE'],
+  'authenticated can execute abandonment RPC'
+);
+
+select ok(
+  (
+    select
+      intake.expires_at - intake.created_at
+        between interval '23 hours 59 minutes'
+        and interval '24 hours 1 minute'
+    from public.artwork_asset_intakes as intake
+    join b5c1_valid_reservation as result
+      on result.intake_id = intake.id
+  ),
+  'new reservations expire approximately 24 hours after creation'
+);
+
+create temporary table b5c2a_cap_cases(
+  intake_id uuid,
+  storage_bucket text,
+  storage_object_path text
+);
+grant select, insert on b5c2a_cap_cases to authenticated;
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '16000000-0000-0000-0000-000000000001',
+  true
+);
+
+insert into b5c2a_cap_cases
+select reservation.*
+from generate_series(1, 50) as sequence_no
+cross join lateral public.reserve_artwork_asset_intake(
+  '26000000-0000-0000-0000-000000000001',
+  '86000000-0000-0000-0000-000000000031',
+  'asset_' || sequence_no::text,
+  'cap-' || sequence_no::text || '.png',
+  'image/png',
+  1024,
+  '{}'::jsonb
+) as reservation;
+
+select is(
+  (select count(*) from b5c2a_cap_cases),
+  50::bigint,
+  '50 active non-expired reservations are allowed'
+);
+
+select throws_ok(
+  $$select * from public.reserve_artwork_asset_intake(
+    '26000000-0000-0000-0000-000000000001',
+    '86000000-0000-0000-0000-000000000031',
+    'asset_51',
+    'cap-51.png',
+    'image/png',
+    1024,
+    '{}'::jsonb
+  )$$,
+  '54000',
+  'ARTWORK_INTAKE_LIMIT_REACHED',
+  'the 51st active reservation is denied with the exact cap error'
+);
+
+reset role;
+
+select is(
+  (
+    select count(*)
+    from public.artwork_asset_intakes
+    where placement_id =
+      '86000000-0000-0000-0000-000000000031'
+  ),
+  50::bigint,
+  'cap denial creates no partial intake row'
+);
+
+with ranked as (
+  select
+    intake_id,
+    row_number() over (order by intake_id) as row_number
+  from b5c2a_cap_cases
+)
+update public.artwork_asset_intakes as intake
+set
+  status = case
+    when ranked.row_number = 2 then 'abandoned'
+    when ranked.row_number = 3 then 'uploaded'
+    when ranked.row_number = 4 then 'consumed'
+    else intake.status
+  end,
+  expires_at = case
+    when ranked.row_number = 1 then now() - interval '1 minute'
+    else intake.expires_at
+  end,
+  uploaded_mime_type = case
+    when ranked.row_number in (3, 4) then intake.expected_mime_type
+    else null
+  end,
+  uploaded_byte_size = case
+    when ranked.row_number in (3, 4) then intake.expected_byte_size
+    else null
+  end,
+  uploaded_at = case
+    when ranked.row_number in (3, 4) then now()
+    else null
+  end,
+  abandoned_at = case
+    when ranked.row_number = 2 then now()
+    else null
+  end
+from ranked
+where intake.id = ranked.intake_id
+  and ranked.row_number between 1 and 4;
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '16000000-0000-0000-0000-000000000001',
+  true
+);
+
+select lives_ok(
+  $$select * from public.reserve_artwork_asset_intake(
+    '26000000-0000-0000-0000-000000000001',
+    '86000000-0000-0000-0000-000000000031',
+    'expired_replacement', 'expired-replacement.png',
+    'image/png', 1024, '{}'::jsonb
+  )$$,
+  'an expired reserved intake does not count toward the cap'
+);
+
+select lives_ok(
+  $$select * from public.reserve_artwork_asset_intake(
+    '26000000-0000-0000-0000-000000000001',
+    '86000000-0000-0000-0000-000000000031',
+    'abandoned_replacement', 'abandoned-replacement.png',
+    'image/png', 1024, '{}'::jsonb
+  )$$,
+  'an abandoned intake does not count toward the cap'
+);
+
+select lives_ok(
+  $$select * from public.reserve_artwork_asset_intake(
+    '26000000-0000-0000-0000-000000000001',
+    '86000000-0000-0000-0000-000000000031',
+    'uploaded_replacement', 'uploaded-replacement.png',
+    'image/png', 1024, '{}'::jsonb
+  )$$,
+  'an uploaded intake does not count toward the cap'
+);
+
+select lives_ok(
+  $$select * from public.reserve_artwork_asset_intake(
+    '26000000-0000-0000-0000-000000000001',
+    '86000000-0000-0000-0000-000000000031',
+    'consumed_replacement', 'consumed-replacement.png',
+    'image/png', 1024, '{}'::jsonb
+  )$$,
+  'a consumed intake does not count toward the cap'
+);
+
+reset role;
+
+select is(
+  (
+    select count(*)
+    from public.artwork_asset_intakes
+    where placement_id =
+      '86000000-0000-0000-0000-000000000031'
+      and created_by_membership_id =
+        '36000000-0000-0000-0000-000000000001'
+      and status = 'reserved'
+      and expires_at > now()
+  ),
+  50::bigint,
+  'replacement reservations restore the active cap to 50'
+);
+
+select is(
+  (
+    select count(*)
+    from public.artwork_asset_intakes
+    where placement_id =
+      '86000000-0000-0000-0000-000000000031'
+  ),
+  54::bigint,
+  'non-counting lifecycle states remain preserved beside active reservations'
+);
+
+create temporary table b5c2a_lifecycle_cases(
+  label text primary key,
+  intake_id uuid,
+  storage_bucket text,
+  storage_object_path text
+);
+grant select, insert on b5c2a_lifecycle_cases to authenticated;
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '16000000-0000-0000-0000-000000000001',
+  true
+);
+
+insert into b5c2a_lifecycle_cases
+select case_data.label, reservation.*
+from (
+  values
+    ('expired', '86000000-0000-0000-0000-000000000032'::uuid),
+    ('abandoned', '86000000-0000-0000-0000-000000000033'::uuid),
+    ('abandon_success', '86000000-0000-0000-0000-000000000034'::uuid),
+    ('other_member', '86000000-0000-0000-0000-000000000035'::uuid),
+    ('uploaded', '86000000-0000-0000-0000-000000000036'::uuid),
+    ('consumed', '86000000-0000-0000-0000-000000000037'::uuid)
+) as case_data(label, placement_id)
+cross join lateral public.reserve_artwork_asset_intake(
+  '26000000-0000-0000-0000-000000000001',
+  case_data.placement_id,
+  'front',
+  case_data.label || '.png',
+  'image/png',
+  1024,
+  '{}'::jsonb
+) as reservation;
+
+reset role;
+
+update public.artwork_asset_intakes as intake
+set expires_at = now() - interval '1 minute'
+from b5c2a_lifecycle_cases as test_case
+where test_case.label = 'expired'
+  and intake.id = test_case.intake_id;
+
+update public.artwork_asset_intakes as intake
+set status = 'abandoned', abandoned_at = now()
+from b5c2a_lifecycle_cases as test_case
+where test_case.label = 'abandoned'
+  and intake.id = test_case.intake_id;
+
+update public.artwork_asset_intakes as intake
+set
+  status = test_case.label,
+  uploaded_mime_type = intake.expected_mime_type,
+  uploaded_byte_size = intake.expected_byte_size,
+  uploaded_at = now()
+from b5c2a_lifecycle_cases as test_case
+where test_case.label in ('uploaded', 'consumed')
+  and intake.id = test_case.intake_id;
+
+create temporary table b5c2a_abandon_snapshot as
+select
+  (
+    select artwork_status
+    from public.placements
+    where id = '86000000-0000-0000-0000-000000000034'
+  ) as artwork_status,
+  (select count(*) from public.artwork_versions) as version_count,
+  (select count(*) from public.artwork_assets) as asset_count,
+  (select count(*) from public.audit_events) as audit_count;
+
+insert into storage.objects(bucket_id, name, metadata)
+select
+  storage_bucket,
+  storage_object_path,
+  '{"size":1024,"mimetype":"image/png"}'::jsonb
+from b5c2a_lifecycle_cases
+where label = 'abandon_success';
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '16000000-0000-0000-0000-000000000001',
+  true
+);
+
+select throws_ok(
+  format(
+    $$insert into storage.objects(bucket_id, name, metadata)
+      values (%L, %L, '{"size":1024,"mimetype":"image/png"}'::jsonb)$$,
+    storage_bucket,
+    storage_object_path
+  ),
+  '42501',
+  'new row violates row-level security policy for table "objects"',
+  'expired reservation denies Storage INSERT'
+)
+from b5c2a_lifecycle_cases
+where label = 'expired';
+
+select throws_ok(
+  format(
+    $$insert into storage.objects(bucket_id, name, metadata)
+      values (%L, %L, '{"size":1024,"mimetype":"image/png"}'::jsonb)$$,
+    storage_bucket,
+    storage_object_path
+  ),
+  '42501',
+  'new row violates row-level security policy for table "objects"',
+  'abandoned reservation denies Storage INSERT'
+)
+from b5c2a_lifecycle_cases
+where label = 'abandoned';
+
+select throws_ok(
+  format(
+    $$select * from public.finalize_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000001', %L
+    )$$,
+    intake_id
+  ),
+  '55000',
+  'ARTWORK_INTAKE_STATE_CONFLICT',
+  'expired reservation cannot be finalized'
+)
+from b5c2a_lifecycle_cases
+where label = 'expired';
+
+select throws_ok(
+  format(
+    $$select * from public.finalize_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000001', %L
+    )$$,
+    intake_id
+  ),
+  '55000',
+  'ARTWORK_INTAKE_STATE_CONFLICT',
+  'abandoned reservation cannot be finalized'
+)
+from b5c2a_lifecycle_cases
+where label = 'abandoned';
+
+select results_eq(
+  format(
+    $$select * from public.abandon_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000001', %L
+    )$$,
+    intake_id
+  ),
+  format($$values (%L::uuid, 'abandoned'::text)$$, intake_id),
+  'exact creator can abandon a reserved intake'
+)
+from b5c2a_lifecycle_cases
+where label = 'abandon_success';
+
+reset role;
+
+select is(
+  (
+    select jsonb_build_object(
+      'status', intake.status,
+      'abandoned', intake.abandoned_at is not null,
+      'mime', intake.uploaded_mime_type,
+      'size', intake.uploaded_byte_size,
+      'uploaded', intake.uploaded_at
+    )
+    from public.artwork_asset_intakes as intake
+    join b5c2a_lifecycle_cases as test_case
+      on test_case.intake_id = intake.id
+    where test_case.label = 'abandon_success'
+  ),
+  '{
+    "status": "abandoned",
+    "abandoned": true,
+    "mime": null,
+    "size": null,
+    "uploaded": null
+  }'::jsonb,
+  'successful abandonment records only its lifecycle timestamp'
+);
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '16000000-0000-0000-0000-000000000015',
+  true
+);
+
+select throws_ok(
+  format(
+    $$select * from public.abandon_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000001', %L
+    )$$,
+    intake_id
+  ),
+  '42501',
+  'NOT_AUTHORIZED',
+  'another same-organization membership cannot abandon'
+)
+from b5c2a_lifecycle_cases
+where label = 'other_member';
+
+select set_config(
+  'request.jwt.claim.sub',
+  '16000000-0000-0000-0000-000000000013',
+  true
+);
+
+select throws_ok(
+  format(
+    $$select * from public.abandon_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000002', %L
+    )$$,
+    intake_id
+  ),
+  '22023',
+  'ARTWORK_INTAKE_NOT_FOUND',
+  'foreign-organization intake is hidden from abandonment'
+)
+from b5c2a_lifecycle_cases
+where label = 'other_member';
+
+select throws_ok(
+  $$select * from public.abandon_artwork_asset_intake(
+    '26000000-0000-0000-0000-000000000002',
+    'ffffffff-ffff-ffff-ffff-ffffffffffff'
+  )$$,
+  '22023',
+  'ARTWORK_INTAKE_NOT_FOUND',
+  'nonexistent and foreign intake abandonment responses match'
+);
+
+select set_config(
+  'request.jwt.claim.sub',
+  '16000000-0000-0000-0000-000000000001',
+  true
+);
+
+select throws_ok(
+  format(
+    $$select * from public.abandon_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000001', %L
+    )$$,
+    intake_id
+  ),
+  '55000',
+  'ARTWORK_INTAKE_STATE_CONFLICT',
+  'repeated abandonment is denied'
+)
+from b5c2a_lifecycle_cases
+where label = 'abandon_success';
+
+select throws_ok(
+  format(
+    $$select * from public.abandon_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000001', %L
+    )$$,
+    intake_id
+  ),
+  '55000',
+  'ARTWORK_INTAKE_STATE_CONFLICT',
+  'uploaded intake cannot be abandoned'
+)
+from b5c2a_lifecycle_cases
+where label = 'uploaded';
+
+select throws_ok(
+  format(
+    $$select * from public.abandon_artwork_asset_intake(
+      '26000000-0000-0000-0000-000000000001', %L
+    )$$,
+    intake_id
+  ),
+  '55000',
+  'ARTWORK_INTAKE_STATE_CONFLICT',
+  'consumed intake cannot be abandoned'
+)
+from b5c2a_lifecycle_cases
+where label = 'consumed';
+
+reset role;
+
+select is(
+  (
+    select count(*)
+    from storage.objects as object
+    join b5c2a_lifecycle_cases as test_case
+      on test_case.storage_bucket = object.bucket_id
+      and test_case.storage_object_path = object.name
+    where test_case.label = 'abandon_success'
+  ),
+  1::bigint,
+  'abandonment does not delete the private Storage object'
+);
+
+select is(
+  (
+    select artwork_status
+    from public.placements
+    where id = '86000000-0000-0000-0000-000000000034'
+  ),
+  (select artwork_status from b5c2a_abandon_snapshot),
+  'abandonment does not mutate artwork workflow state'
+);
+
+select is(
+  jsonb_build_object(
+    'versions', (select count(*) from public.artwork_versions),
+    'assets', (select count(*) from public.artwork_assets),
+    'audit', (select count(*) from public.audit_events)
+  ),
+  (
+    select jsonb_build_object(
+      'versions', version_count,
+      'assets', asset_count,
+      'audit', audit_count
+    )
+    from b5c2a_abandon_snapshot
+  ),
+  'abandonment creates no version, asset, or audit writes'
 );
 
 select * from finish();

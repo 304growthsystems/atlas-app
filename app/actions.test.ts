@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { createAdvertiser, createCampaign, recordPlacementArtworkVersion, requestPlacementArtwork, transitionArtwork } from "./actions";
+import { abandonArtworkAssetUpload, createAdvertiser, createCampaign, finalizeArtworkAssetUpload, recordPlacementArtworkVersion, requestPlacementArtwork, reserveArtworkAssetUpload, transitionArtwork } from "./actions";
 
 const advertiserForm = () => {
   const form = new FormData();
@@ -620,5 +620,201 @@ describe("transitionArtwork", () => {
       expect(mutations.upsert).not.toHaveBeenCalled();
       expect(mutations.delete).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("artwork asset upload actions", () => {
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const placementId = "80000000-0000-4000-8000-000000000001";
+  const intakeId = "81000000-0000-4000-8000-000000000001";
+  const reservationInput = {
+    placementId,
+    assetRole: "front_panel",
+    originalFilename: "front.png",
+    expectedMimeType: "image/png",
+    expectedByteSize: 2048,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function arrangeRpc(data: unknown, error: unknown = null) {
+    const rpc = vi.fn().mockResolvedValue({ data, error });
+    mocks.context.mockResolvedValue({
+      supabase: { rpc },
+      organizationId,
+      membership: {
+        id: "30000000-0000-4000-8000-000000000001",
+        role: "owner",
+      },
+    });
+    return rpc;
+  }
+
+  it("derives organization and sends exact metadata-only reservation arguments", async () => {
+    const rpc = arrangeRpc([{
+      intake_id: intakeId,
+      storage_bucket: "artwork-assets",
+      storage_object_path: `organizations/${organizationId}/artwork-intakes/${intakeId}`,
+    }]);
+
+    await expect(reserveArtworkAssetUpload(reservationInput)).resolves.toEqual({
+      success: true,
+      intakeId,
+      bucket: "artwork-assets",
+      objectPath: `organizations/${organizationId}/artwork-intakes/${intakeId}`,
+    });
+
+    expect(rpc).toHaveBeenCalledWith("reserve_artwork_asset_intake", {
+      p_org_id: organizationId,
+      p_placement_id: placementId,
+      p_asset_role: "front_panel",
+      p_original_filename: "front.png",
+      p_expected_mime_type: "image/png",
+      p_expected_byte_size: 2048,
+      p_metadata: {},
+    });
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain("membership");
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain("user_id");
+  });
+
+  it.each([
+    ["SVG", { expectedMimeType: "image/svg+xml" }],
+    ["case-variant MIME", { expectedMimeType: "IMAGE/PNG" }],
+    ["loose size", { expectedByteSize: "2048" }],
+    ["file payload", { file: { name: "front.png" } }],
+    ["browser organization", { organizationId: "attacker-org" }],
+  ])("rejects %s before loading trusted context", async (_label, extra) => {
+    const input = { ...reservationInput, ...extra };
+
+    const result = await reserveArtworkAssetUpload(
+      input as typeof reservationInput,
+    );
+
+    expect(result.success).not.toBe(true);
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it("returns bucket and path only from the trusted RPC result", async () => {
+    const rpc = arrangeRpc([{
+      intake_id: intakeId,
+      storage_bucket: "server-bucket",
+      storage_object_path: "server/path",
+    }]);
+
+    const result = await reserveArtworkAssetUpload({
+      ...reservationInput,
+    });
+
+    expect(result).toMatchObject({
+      bucket: "server-bucket",
+      objectPath: "server/path",
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("finalizes with only trusted organization and intake ID", async () => {
+    const rpc = arrangeRpc([{
+      intake_id: intakeId,
+      status: "uploaded",
+      uploaded_byte_size: 2048,
+      uploaded_mime_type: "image/png",
+    }]);
+
+    await expect(finalizeArtworkAssetUpload({ intakeId })).resolves.toEqual({
+      success: true,
+      message: "Artwork asset uploaded securely.",
+    });
+
+    expect(rpc).toHaveBeenCalledWith("finalize_artwork_asset_intake", {
+      p_org_id: organizationId,
+      p_intake_id: intakeId,
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it("abandons with only trusted organization and intake ID", async () => {
+    const rpc = arrangeRpc([{ intake_id: intakeId, status: "abandoned" }]);
+
+    await expect(abandonArtworkAssetUpload({ intakeId })).resolves.toEqual({
+      success: true,
+      message: "Upload reservation released.",
+    });
+
+    expect(rpc).toHaveBeenCalledWith("abandon_artwork_asset_intake", {
+      p_org_id: organizationId,
+      p_intake_id: intakeId,
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it.each([
+    ["ARTWORK_INTAKE_LIMIT_REACHED secret", "too many active"],
+    ["PLACEMENT_CANCELED secret", "canceled placement"],
+    ["ARTWORK_VERSION_STATE_CONFLICT secret", "workflow changed"],
+    ["NOT_AUTHORIZED secret", "no longer authorized"],
+  ])("maps reservation failure %s safely", async (databaseMessage, safeText) => {
+    arrangeRpc(null, { code: "55000", message: databaseMessage });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await reserveArtworkAssetUpload(reservationInput);
+
+    expect(result.success).not.toBe(true);
+    if (!result.success) expect(result.message).toContain(safeText);
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    ["ARTWORK_UPLOAD_METADATA_MISMATCH secret", "did not match"],
+    ["ARTWORK_UPLOAD_NOT_FOUND secret", "could not be verified"],
+    ["ARTWORK_INTAKE_STATE_CONFLICT secret", "no longer active"],
+    ["NOT_AUTHORIZED secret", "no longer authorized"],
+  ])("maps finalization failure %s as definitive", async (databaseMessage, safeText) => {
+    arrangeRpc(null, { code: "55000", message: databaseMessage });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await finalizeArtworkAssetUpload({ intakeId });
+
+    expect(result.success).not.toBe(true);
+    if (!result.success) {
+      expect(result.retryable).toBe(false);
+      expect(result.message).toContain(safeText);
+    }
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("marks an interrupted finalization action as retryable", async () => {
+    mocks.context.mockRejectedValueOnce(new TypeError("network secret"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await finalizeArtworkAssetUpload({ intakeId });
+
+    expect(result).toEqual({
+      message: "Verification was interrupted. Retry verification.",
+      retryable: true,
+      mayAbandon: false,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    finalizeArtworkAssetUpload,
+    abandonArtworkAssetUpload,
+  ])("rejects extra browser auth and object fields for an intake mutation", async (action) => {
+    const result = await action({
+      intakeId,
+      organizationId: "attacker",
+      bucket: "attacker",
+      objectPath: "attacker",
+    } as { intakeId: string });
+
+    expect(result.success).not.toBe(true);
+    expect(mocks.context).not.toHaveBeenCalled();
   });
 });

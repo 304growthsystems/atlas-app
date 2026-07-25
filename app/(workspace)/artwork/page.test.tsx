@@ -24,6 +24,20 @@ vi.mock("@/components/artwork/request-artwork-form", () => ({
     </form>
   ),
 }));
+vi.mock("@/components/artwork/artwork-asset-upload-form", () => ({
+  ArtworkAssetUploadForm: ({
+    campaignName,
+    artworkStatus,
+  }: {
+    campaignName: string;
+    artworkStatus: string;
+  }) => (
+    <form aria-label={`Upload artwork asset for ${campaignName}`}>
+      <p>{artworkStatus}</p>
+      <button type="submit">Upload artwork asset</button>
+    </form>
+  ),
+}));
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -75,6 +89,21 @@ function group(
     status,
     label: String(status),
     placements,
+  };
+}
+
+function artworkPackage() {
+  return {
+    id: "90000000-0000-4000-8000-000000000001",
+    requirementSummary: "Print-ready front panel",
+    requiredAssetCount: 1,
+    requestedAt: "2028-01-01T00:00:00Z",
+    requestedAtLabel: "Jan 1, 2028",
+    dueAt: "2028-01-02T00:00:00Z",
+    dueAtLabel: "Jan 2, 2028",
+    requestedBy: "Olivia Owner",
+    currentVersion: null,
+    versions: [],
   };
 }
 
@@ -149,5 +178,75 @@ describe("artwork page action integrity", () => {
     }
     expect(html.match(/disabled=""/g)).toHaveLength(5);
     expect(html.match(/Read-only workspace/g)).toHaveLength(4);
+  });
+
+  it.each([
+    ["requested", "Requested", "Record received version"],
+    ["revision_required", "Revision required", "Submit revised version"],
+  ] as const)("renders the controlled upload form for authorized %s artwork", async (status, label, actionLabel) => {
+    const uploadable = {
+      ...placement("uploadable", status, label, [
+        { label: actionLabel, available: true },
+      ]),
+      package: artworkPackage(),
+      requiredAssetCount: 1,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [uploadable],
+      groups: [group(status, [uploadable])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain(
+      `aria-label="Upload artwork asset for Campaign uploadable"`,
+    );
+    expect(html).toContain("Upload artwork asset");
+    expect(html).toContain(`Action available: ${actionLabel}`);
+    expect(html).toContain("Version workflow remains read-only");
+    expect(html).not.toContain("Record artwork version");
+  });
+
+  it.each([
+    ["unauthorized", []],
+    ["missing conceptual action", [{ label: "Request revision", available: true }]],
+  ])("does not render upload control for %s requested placement", async (_label, actions) => {
+    const row = {
+      ...placement("blocked", "requested", "Requested", actions),
+      package: artworkPackage(),
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [row],
+      groups: [group("requested", [row])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).not.toContain('aria-label="Upload artwork asset');
+  });
+
+  it("does not render upload control for canceled or inconsistent placements", async () => {
+    const canceled = {
+      ...placement("canceled", "requested", "Requested", [
+        { label: "Record received version", available: true },
+      ]),
+      isCanceled: true,
+      package: artworkPackage(),
+    };
+    const inconsistent = {
+      ...placement("inconsistent", "requested", "Requested", [
+        { label: "Record received version", available: true },
+      ]),
+      package: artworkPackage(),
+      warnings: ["Artwork package state is inconsistent."],
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [canceled, inconsistent],
+      groups: [group("requested", [canceled, inconsistent])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).not.toContain('aria-label="Upload artwork asset');
   });
 });

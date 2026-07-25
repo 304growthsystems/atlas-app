@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { ArtworkAssetUploadForm } from "@/components/artwork/artwork-asset-upload-form";
 import { RequestArtworkForm } from "@/components/artwork/request-artwork-form";
 import { ModuleEmptyState } from "@/components/modules/module-empty-state";
 import { getCurrentContext } from "@/lib/auth";
@@ -32,6 +33,7 @@ function ArtworkGroup({ group }: { group: ArtworkStatusGroupViewModel }) {
 
 function ArtworkPlacementCard({ placement }: { placement: ArtworkPlacementViewModel }) {
   const canRequestArtwork = canRenderRequestArtworkForm(placement);
+  const canUploadArtworkAsset = canRenderArtworkAssetUploadForm(placement);
   const disabledActions = placement.actions.filter((action) => action.label !== "Request artwork");
 
   return <article className="rounded-xl border border-slate-200 p-4">
@@ -58,8 +60,9 @@ function ArtworkPlacementCard({ placement }: { placement: ArtworkPlacementViewMo
     {placement.warnings.length > 0 && <ul className="mt-4 grid gap-2" aria-label="Operational warnings">{placement.warnings.map((warning) => <li key={warning} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{warning}</li>)}</ul>}
     <div className="mt-4 flex flex-wrap items-center gap-3">
       {canRequestArtwork && <RequestArtworkForm placementId={placement.id} campaignName={placement.campaignName} advertiserName={placement.advertiserName} artworkStatus={placement.artworkStatusLabel} />}
+      {canUploadArtworkAsset && placement.package && <ArtworkAssetUploadForm placementId={placement.id} campaignName={placement.campaignName} advertiserName={placement.advertiserName} artworkStatus={placement.artworkStatusLabel} requirementSummary={placement.package.requirementSummary} requiredAssetCount={placement.package.requiredAssetCount} />}
       {disabledActions.length ? disabledActions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : !canRequestArtwork && <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
-      <span className="text-xs text-slate-500">Read-only workspace</span>
+      <span className="text-xs text-slate-500">{canUploadArtworkAsset ? "Version workflow remains read-only" : "Read-only workspace"}</span>
     </div>
     <details className="mt-4 rounded-xl bg-slate-50 p-4">
       <summary className="cursor-pointer text-sm font-bold text-slate-900">Inspect package and version history</summary>
@@ -88,4 +91,28 @@ function SummaryItem({ label, value }: { label: string; value: string }) {
 
 export function canRenderRequestArtworkForm(placement: ArtworkPlacementViewModel): boolean {
   return placement.artworkStatus === "not_requested" && !placement.isCanceled && placement.package === null && placement.warnings.length === 0 && placement.actions.some((action) => action.available && action.label === "Request artwork");
+}
+
+export function canRenderArtworkAssetUploadForm(
+  placement: ArtworkPlacementViewModel,
+): boolean {
+  if (
+    placement.isCanceled
+    || placement.package === null
+    || placement.warnings.length > 0
+  ) {
+    return false;
+  }
+
+  const expectedAction =
+    placement.artworkStatus === "requested"
+      ? "Record received version"
+      : placement.artworkStatus === "revision_required"
+        ? "Submit revised version"
+        : null;
+
+  return expectedAction !== null
+    && placement.actions.some(
+      (action) => action.available && action.label === expectedAction,
+    );
 }

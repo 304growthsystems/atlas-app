@@ -317,6 +317,54 @@ export const artworkSubmissionSources = [
   "designer_created",
 ] as const;
 
+export const artworkAssetRoleSchema = z
+  .string()
+  .regex(
+    /^[a-z][a-z0-9_]{0,79}$/,
+    "Enter a valid artwork asset role.",
+  );
+
+export const artworkOriginalFilenameSchema = z
+  .string()
+  .trim()
+  .min(1, "Select a file with a valid name.")
+  .max(255, "The filename must be 255 characters or fewer.")
+  .refine(
+    (value) => !value.includes("/") && !value.includes("\\"),
+    "Select a file with a valid name.",
+  );
+
+export const browserArtworkMimeTypes = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/pdf",
+] as const;
+
+export const artworkAssetUploadReservationSchema = z
+  .object({
+    placementId: z.uuid("Select a valid artwork placement."),
+    assetRole: artworkAssetRoleSchema,
+    originalFilename: artworkOriginalFilenameSchema,
+    expectedMimeType: z.enum(browserArtworkMimeTypes, {
+      message: "Select a PNG, JPEG, WebP, or PDF file.",
+    }),
+    expectedByteSize: z
+      .number({
+        error: "The selected file size is invalid.",
+      })
+      .int("The selected file size must be a whole number.")
+      .min(1, "The selected file is empty.")
+      .max(104857600, "The selected file must be 100 MiB or smaller."),
+  })
+  .strict();
+
+export const artworkAssetIntakeLocatorSchema = z
+  .object({
+    intakeId: z.uuid("The artwork upload reference is invalid."),
+  })
+  .strict();
+
 export const artworkRequestSchema = z.object({
   placementId: z.uuid(),
 
@@ -365,7 +413,7 @@ export const artworkMetadataSchema = z
 
 export const artworkAssetReferenceSchema = z
   .object({
-    asset_role: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
+    asset_role: artworkAssetRoleSchema,
     storage_bucket: z
       .string()
       .min(1)
@@ -379,13 +427,7 @@ export const artworkAssetReferenceSchema = z
       .refine((value) => !value.startsWith("/"))
       .refine((value) => !value.includes("//"))
       .refine((value) => !/(^|\/)\.\.(\/|$)/.test(value)),
-    original_filename: z
-      .string()
-      .trim()
-      .min(1)
-      .max(255)
-      .refine((value) => !value.includes("/"))
-      .refine((value) => !value.includes("\\")),
+    original_filename: artworkOriginalFilenameSchema,
     mime_type: z.enum([
       "image/png",
       "image/jpeg",
