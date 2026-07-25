@@ -236,7 +236,7 @@ describe("artwork workspace view model", () => {
     }), activeOwner, now);
 
     const serialized = JSON.stringify(workspace);
-    expect(workspace.placements[0].package?.currentVersion?.assets[0]).toMatchObject({ byteSizeLabel: "1.5 KB", metadata: [["Width", "800"]] });
+    expect(workspace.placements[0].package?.currentVersion?.assets[0]).toMatchObject({ byteSizeLabel: "1.5 KiB", metadata: [["Width", "800"]] });
     expect(serialized).not.toContain("storage_bucket");
     expect(serialized).not.toContain("storage_object_path");
     expect(serialized).not.toContain("sha256_checksum");
@@ -247,8 +247,11 @@ describe("artwork workspace view model", () => {
 
   it("formats bytes, metadata, and invalid dates safely", () => {
     expect(formatBytes(0)).toBe("0 B");
-    expect(formatBytes(1024)).toBe("1 KB");
-    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(1)).toBe("1 B");
+    expect(formatBytes(1024)).toBe("1 KiB");
+    expect(formatBytes(1536)).toBe("1.5 KiB");
+    expect(formatBytes(1048576)).toBe("1 MiB");
+    expect(formatBytes(104857600)).toBe("100 MiB");
     expect(formatBytes(-1)).toBe("0 B");
     expect(formatBytes("bad")).toBe("0 B");
     expect(formatDateTime("not-a-date")).toBe("Not available");

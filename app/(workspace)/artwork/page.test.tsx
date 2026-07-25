@@ -9,6 +9,7 @@ import type {
 const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   getArtworkWorkspace: vi.fn(),
+  getArtworkAssetIntakeRecovery: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -16,6 +17,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/query", () => ({
   getArtworkWorkspace: mocks.getArtworkWorkspace,
+  getArtworkAssetIntakeRecovery: mocks.getArtworkAssetIntakeRecovery,
 }));
 vi.mock("@/components/artwork/request-artwork-form", () => ({
   RequestArtworkForm: () => (
@@ -36,6 +38,32 @@ vi.mock("@/components/artwork/artwork-asset-upload-form", () => ({
       <p>{artworkStatus}</p>
       <button type="submit">Upload artwork asset</button>
     </form>
+  ),
+}));
+vi.mock("@/components/artwork/artwork-asset-intake-recovery", () => ({
+  ArtworkAssetIntakeRecovery: ({
+    originalFilename,
+    reservationState,
+    canRetryFinalize,
+    canAbandon,
+  }: {
+    originalFilename: string;
+    reservationState: string;
+    canRetryFinalize: boolean;
+    canAbandon: boolean;
+  }) => (
+    <article aria-label={`Recovery for ${originalFilename}`}>
+      <p>{originalFilename}</p>
+      <p>{reservationState}</p>
+      {!canRetryFinalize && canAbandon && (
+        <p>
+          You can no longer verify this upload, but you may abandon the
+          reservation.
+        </p>
+      )}
+      {canRetryFinalize && <button type="button">Retry verification</button>}
+      {canAbandon && <button type="button">Abandon reservation</button>}
+    </article>
   ),
 }));
 vi.mock("next/link", () => ({
@@ -115,6 +143,7 @@ describe("artwork page action integrity", () => {
       organizationId: "20000000-0000-4000-8000-000000000001",
       membership: { id: "member-1", role: "owner", status: "active" },
     });
+    mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map());
   });
 
   it("keeps the accepted B5B1 request form operational", async () => {
@@ -249,4 +278,208 @@ describe("artwork page action integrity", () => {
 
     expect(html).not.toContain('aria-label="Upload artwork asset');
   });
+
+  it.each([
+    ["requested", "Requested", "Record received version"],
+    ["revision_required", "Revision required", "Submit revised version"],
+  ] as const)("renders uploaded assets safely for authorized %s artwork", async (status, label, actionLabel) => {
+    const uploadable = {
+      ...placement("uploaded-safe", status, label, [
+        { label: actionLabel, available: true },
+      ]),
+      package: artworkPackage(),
+      requiredAssetCount: 1,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [uploadable],
+      groups: [group(status, [uploadable])],
+    });
+    mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map([[
+      "uploaded-safe",
+      [recoveryRow({
+        status: "uploaded",
+        reservationState: null,
+        uploadedAtLabel: "Jan 1, 2028, 10:05 AM",
+        canRetryFinalize: false,
+        canAbandon: false,
+      })],
+    ]]));
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("Artwork asset intake");
+    expect(html).toContain("Uploaded assets");
+    expect(html).toContain("final-front.png");
+    expect(html).toContain("Front panel");
+    expect(html).toContain("image/png");
+    expect(html).toContain("2 MiB");
+    expect(html).toContain("Uploaded — awaiting version");
+    expect(html).toContain('aria-label="Upload artwork asset');
+    expect(html).not.toContain("81000000-0000-4000-8000-000000000001");
+    expect(html).not.toContain("artwork-assets");
+    expect(html).not.toContain("organizations/");
+  });
+
+  it("renders the creator recovery row separately from the working upload form", async () => {
+    const uploadable = {
+      ...placement("creator-recovery", "requested", "Requested", [
+        { label: "Record received version", available: true },
+      ]),
+      package: artworkPackage(),
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [uploadable],
+      groups: [group("requested", [uploadable])],
+    });
+    mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map([[
+      "creator-recovery",
+      [recoveryRow()],
+    ]]));
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("Recovery for final-front.png");
+    expect(html).toContain("Retry verification");
+    expect(html).toContain("Abandon reservation");
+    expect(html).toContain('aria-label="Upload artwork asset');
+    expect(html).not.toContain("Record artwork version");
+  });
+
+  it("does not render another creator reservation when the secure query returns no row", async () => {
+    const uploadable = {
+      ...placement("other-creator", "requested", "Requested", [
+        { label: "Record received version", available: true },
+      ]),
+      package: artworkPackage(),
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [uploadable],
+      groups: [group("requested", [uploadable])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).not.toContain("Artwork asset intake");
+    expect(html).not.toContain("Recovery for");
+  });
+
+  it("renders role-revoked creator cleanup without upload or retry controls", async () => {
+    const revokedCreator = {
+      ...placement("revoked-creator", "requested", "Requested", []),
+      package: artworkPackage(),
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [revokedCreator],
+      groups: [group("requested", [revokedCreator])],
+    });
+    mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map([[
+      "revoked-creator",
+      [recoveryRow({
+        placementId: "revoked-creator",
+        canRetryFinalize: false,
+      })],
+    ]]));
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("Recovery for final-front.png");
+    expect(html).not.toContain('aria-label="Upload artwork asset');
+    expect(html).not.toContain("Retry verification");
+    expect(html).toContain("Abandon reservation");
+    expect(html).toContain(
+      "You can no longer verify this upload, but you may abandon the reservation.",
+    );
+    expect(html).not.toContain("81000000-0000-4000-8000-000000000001");
+    expect(html).not.toContain("artwork-assets");
+    expect(html).not.toContain("organizations/");
+  });
+
+  it("keeps unauthorized uploaded rows suppressed when the secure query returns no row", async () => {
+    const unauthorized = {
+      ...placement("unauthorized-uploaded", "requested", "Requested", []),
+      package: artworkPackage(),
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [unauthorized],
+      groups: [group("requested", [unauthorized])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).not.toContain("Uploaded assets");
+    expect(html).not.toContain("Uploaded â€” awaiting version");
+    expect(html).not.toContain('aria-label="Upload artwork asset');
+  });
+
+  it("keeps creator cleanup visible when placement state removes the conceptual upload action", async () => {
+    const notRequested = placement(
+      "not-requested-recovery",
+      "not_requested",
+      "Not requested",
+      [{ label: "Request artwork", available: true }],
+    );
+    const canceled = {
+      ...placement("canceled-recovery", "requested", "Requested", [
+        { label: "Record received version", available: true },
+      ]),
+      isCanceled: true,
+      package: artworkPackage(),
+    };
+    const inconsistent = {
+      ...placement("inconsistent-recovery", "requested", "Requested", [
+        { label: "Record received version", available: true },
+      ]),
+      package: artworkPackage(),
+      warnings: ["Artwork package state is inconsistent."],
+    };
+    const unauthorized = {
+      ...placement("unauthorized-recovery", "requested", "Requested", []),
+      package: artworkPackage(),
+    };
+    const placements = [notRequested, canceled, inconsistent, unauthorized];
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements,
+      groups: [
+        group("not_requested", [notRequested]),
+        group("requested", [canceled, inconsistent, unauthorized]),
+      ],
+    });
+    mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map(
+      placements.map((row) => [
+        row.id,
+        [recoveryRow({
+          placementId: row.id,
+          canRetryFinalize: false,
+        })],
+      ]),
+    ));
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html.match(/Recovery for/g)).toHaveLength(4);
+    expect(html).not.toContain("Retry verification");
+    expect(html.match(/Abandon reservation/g)).toHaveLength(4);
+    expect(html).not.toContain('aria-label="Upload artwork asset');
+  });
 });
+
+function recoveryRow(overrides: Record<string, unknown> = {}) {
+  return {
+    intakeId: "81000000-0000-4000-8000-000000000001",
+    placementId: "uploaded-safe",
+    status: "reserved",
+    assetRoleLabel: "Front panel",
+    originalFilename: "final-front.png",
+    expectedMimeType: "image/png",
+    expectedByteSizeLabel: "2 MiB",
+    createdAtLabel: "Jan 1, 2028, 10:00 AM",
+    expiresAtLabel: "Jan 2, 2028, 10:00 AM",
+    uploadedAtLabel: null,
+    createdByCurrentMembership: true,
+    storageObjectPresent: true,
+    canRetryFinalize: true,
+    canAbandon: true,
+    reservationState: "active_object_present",
+    ...overrides,
+  };
+}

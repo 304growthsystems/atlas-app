@@ -2,13 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { ApplicationQueryError, getArtworkWorkspace } from "./query";
+import {
+  ApplicationQueryError,
+  getArtworkAssetIntakeRecovery,
+  getArtworkWorkspace,
+} from "./query";
 
 const organizationId = "organization-1";
 const membership = { id: "membership-owner", role: "owner", status: "active" };
 const displayRpcName = "get_organization_member_display_names";
+const recoveryRpcName = "get_artwork_asset_intake_recovery";
 
 type QueryResponse = { data: unknown[] | null; error: unknown };
+type RpcResponse = QueryResponse | QueryResponse[];
 type QueryRecord = {
   table: string;
   select: string;
@@ -23,7 +29,7 @@ function arrangeSupabase({
   rpc = {},
 }: {
   tables?: Partial<Record<string, QueryResponse>>;
-  rpc?: Partial<Record<string, QueryResponse>>;
+  rpc?: Partial<Record<string, RpcResponse>>;
 } = {}) {
   const records: QueryRecord[] = [];
   const rpcRecords: RpcRecord[] = [];
@@ -44,7 +50,7 @@ function arrangeSupabase({
     ], error: null },
     ...tables,
   };
-  const rpcData: Record<string, QueryResponse> = {
+  const rpcData: Record<string, RpcResponse> = {
     [displayRpcName]: { data: [
       { membership_id: "membership-owner", display_name: "Olivia Owner", membership_status: "active" },
       { membership_id: "membership-sales", display_name: "Parker Sales", membership_status: "active" },
@@ -53,6 +59,7 @@ function arrangeSupabase({
     ], error: null },
     ...rpc,
   };
+  const rpcCallCounts = new Map<string, number>();
 
   const supabase = {
     from: vi.fn((table: string) => ({
@@ -73,7 +80,12 @@ function arrangeSupabase({
     })),
     rpc: vi.fn((functionName: string, args: Record<string, unknown>) => {
       rpcRecords.push({ functionName, args });
-      return Promise.resolve(rpcData[functionName]);
+      const configured = rpcData[functionName];
+      const callIndex = rpcCallCounts.get(functionName) ?? 0;
+      rpcCallCounts.set(functionName, callIndex + 1);
+      return Promise.resolve(
+        Array.isArray(configured) ? configured[callIndex] : configured,
+      );
     }),
   };
 
@@ -283,6 +295,486 @@ describe("getArtworkWorkspace", () => {
         operation: "artwork workspace member display names",
         message: "APPLICATION_QUERY_FAILED",
       });
+
+    consoleError.mockRestore();
+  });
+});
+
+function recoveryRow(overrides: Record<string, unknown> = {}) {
+  return {
+    intake_id: "81000000-0000-4000-8000-000000000001",
+    placement_id: "80000000-0000-4000-8000-000000000001",
+    intake_status: "reserved",
+    asset_role: "front_panel",
+    original_filename: "front.png",
+    expected_mime_type: "image/png",
+    expected_byte_size: 1048576,
+    created_at: "2028-01-01T10:00:00Z",
+    expires_at: "2099-01-02T10:00:00Z",
+    uploaded_at: null,
+    created_by_current_membership: true,
+    storage_object_present: true,
+    can_retry_finalize: true,
+    can_abandon: true,
+    ...overrides,
+  };
+}
+
+describe("getArtworkAssetIntakeRecovery", () => {
+  it("calls only the recovery RPC with server-side organization and deduplicated batches of at most 500 placement IDs", async () => {
+    const placementIds = Array.from(
+      { length: 501 },
+      (_, index) =>
+        `80000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    );
+    const { supabase, records, rpcRecords } = arrangeSupabase({
+      rpc: { [recoveryRpcName]: { data: [], error: null } },
+    });
+
+    await getArtworkAssetIntakeRecovery(
+      supabase,
+      "20000000-0000-4000-8000-000000000001",
+      [placementIds[0], ...placementIds],
+    );
+
+    expect(records).toEqual([]);
+    expect(rpcRecords).toEqual([
+      {
+        functionName: recoveryRpcName,
+        args: {
+          p_org_id: "20000000-0000-4000-8000-000000000001",
+          p_placement_ids: placementIds.slice(0, 500),
+        },
+      },
+      {
+        functionName: recoveryRpcName,
+        args: {
+          p_org_id: "20000000-0000-4000-8000-000000000001",
+          p_placement_ids: placementIds.slice(500),
+        },
+      },
+    ]);
+  });
+
+  it("submits exactly 500 placement IDs in one complete batch", async () => {
+    const placementIds = Array.from(
+      { length: 500 },
+      (_, index) =>
+        `80000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    );
+    const { supabase, rpcRecords } = arrangeSupabase({
+      rpc: { [recoveryRpcName]: { data: [], error: null } },
+    });
+
+    await getArtworkAssetIntakeRecovery(
+      supabase,
+      "20000000-0000-4000-8000-000000000001",
+      placementIds,
+    );
+
+    expect(rpcRecords).toEqual([
+      {
+        functionName: recoveryRpcName,
+        args: {
+          p_org_id: "20000000-0000-4000-8000-000000000001",
+          p_placement_ids: placementIds,
+        },
+      },
+    ]);
+  });
+
+  it("validates safe rows and groups them by placement without returning organization or Storage locators", async () => {
+    const uploaded = recoveryRow({
+      intake_id: "81000000-0000-4000-8000-000000000002",
+      intake_status: "uploaded",
+      uploaded_at: "2028-01-01T10:05:00Z",
+      can_retry_finalize: false,
+      can_abandon: false,
+    });
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: {
+          data: [recoveryRow(), uploaded],
+          error: null,
+        },
+      },
+    });
+
+    const grouped = await getArtworkAssetIntakeRecovery(
+      supabase,
+      "20000000-0000-4000-8000-000000000001",
+      ["80000000-0000-4000-8000-000000000001"],
+    );
+
+    expect(grouped.get("80000000-0000-4000-8000-000000000001"))
+      .toHaveLength(2);
+    expect(grouped.get("80000000-0000-4000-8000-000000000001")?.[0])
+      .toMatchObject({
+        assetRoleLabel: "Front panel",
+        expectedByteSizeLabel: "1 MiB",
+        reservationState: "active_object_present",
+      });
+    const serialized = JSON.stringify([...grouped.values()]);
+    expect(serialized).not.toContain("20000000-0000-4000-8000-000000000001");
+    expect(serialized).not.toContain("storage_bucket");
+    expect(serialized).not.toContain("storage_object_path");
+  });
+
+  it("returns immediately for empty placement IDs without calling the RPC", async () => {
+    const { supabase, rpcRecords } = arrangeSupabase({
+      rpc: { [recoveryRpcName]: { data: [], error: null } },
+    });
+
+    const grouped = await getArtworkAssetIntakeRecovery(
+      supabase,
+      "20000000-0000-4000-8000-000000000001",
+      [],
+    );
+
+    expect(grouped.size).toBe(0);
+    expect(rpcRecords).toEqual([]);
+  });
+
+  it("batches and merges more than 1,000 globally deduplicated placement IDs", async () => {
+    const placementIds = Array.from(
+      { length: 1001 },
+      (_, index) =>
+        `80000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    );
+    const returnedIndexes = [0, 500, 1000];
+    const { supabase, rpcRecords } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: returnedIndexes.map((placementIndex, index) => ({
+          data: [recoveryRow({
+            intake_id:
+              `81000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+            placement_id: placementIds[placementIndex],
+          })],
+          error: null,
+        })),
+      },
+    });
+
+    const grouped = await getArtworkAssetIntakeRecovery(
+      supabase,
+      "20000000-0000-4000-8000-000000000001",
+      [placementIds[0], ...placementIds],
+    );
+
+    expect(rpcRecords.map((record) =>
+      (record.args.p_placement_ids as string[]).length)).toEqual([500, 500, 1]);
+    expect(grouped.size).toBe(3);
+    for (const placementIndex of returnedIndexes) {
+      expect(grouped.get(placementIds[placementIndex])).toHaveLength(1);
+    }
+  });
+
+  it("rejects a returned placement ID that was not submitted", async () => {
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: {
+          data: [recoveryRow({
+            placement_id: "80000000-0000-4000-8000-000000000999",
+          })],
+          error: null,
+        },
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        ["80000000-0000-4000-8000-000000000001"],
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("rejects a returned placement ID belonging to a different batch", async () => {
+    const placementIds = Array.from(
+      { length: 501 },
+      (_, index) =>
+        `80000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    );
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: [
+          {
+            data: [recoveryRow({ placement_id: placementIds[500] })],
+            error: null,
+          },
+          { data: [], error: null },
+        ],
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        placementIds,
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("rejects repeated equivalent rows and duplicate intake IDs within one batch", async () => {
+    const row = recoveryRow();
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: { data: [row, { ...row }], error: null },
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        ["80000000-0000-4000-8000-000000000001"],
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("rejects duplicate intake IDs across batches", async () => {
+    const placementIds = Array.from(
+      { length: 501 },
+      (_, index) =>
+        `80000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    );
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: [
+          {
+            data: [recoveryRow({ placement_id: placementIds[0] })],
+            error: null,
+          },
+          {
+            data: [recoveryRow({ placement_id: placementIds[500] })],
+            error: null,
+          },
+        ],
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        placementIds,
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it.each([
+    [
+      "uploaded with retry true",
+      {
+        intake_status: "uploaded",
+        uploaded_at: "2028-01-01T10:05:00Z",
+        can_retry_finalize: true,
+        can_abandon: false,
+      },
+    ],
+    [
+      "uploaded with abandon true",
+      {
+        intake_status: "uploaded",
+        uploaded_at: "2028-01-01T10:05:00Z",
+        can_retry_finalize: false,
+        can_abandon: true,
+      },
+    ],
+    [
+      "uploaded with null uploaded time",
+      {
+        intake_status: "uploaded",
+        uploaded_at: null,
+        can_retry_finalize: false,
+        can_abandon: false,
+      },
+    ],
+    ["reserved noncreator", { created_by_current_membership: false }],
+    ["reserved with abandon false", { can_abandon: false }],
+    ["retry with object absent", { storage_object_present: false }],
+    ["retry for expired reservation", { expires_at: "2000-01-01T00:00:00Z" }],
+    [
+      "unsafe integer byte size",
+      { expected_byte_size: Number.MAX_SAFE_INTEGER + 1 },
+    ],
+    ["byte size above the accepted maximum", { expected_byte_size: 104857601 }],
+    ["abandoned status", { intake_status: "abandoned" }],
+    ["consumed status", { intake_status: "consumed" }],
+    ["unknown status", { intake_status: "mystery" }],
+  ])("rejects semantically impossible RPC data: %s", async (_label, overrides) => {
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: {
+          data: [recoveryRow(overrides)],
+          error: null,
+        },
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        ["80000000-0000-4000-8000-000000000001"],
+      ),
+    ).rejects.toMatchObject({
+      name: "ApplicationQueryError",
+      operation: "artwork asset intake recovery",
+      message: "APPLICATION_QUERY_FAILED",
+    });
+  });
+
+  it.each([
+    ["informal locale date", { created_at: "January 1, 2028 10:00 AM" }],
+    ["timezone-free timestamp", { expires_at: "2028-01-02T10:00:00" }],
+    ["invalid calendar date", { expires_at: "2028-02-30T10:00:00Z" }],
+    ["trailing junk", { expires_at: "2028-01-02T10:00:00Z junk" }],
+    [
+      "invalid uploaded timestamp",
+      {
+        intake_status: "uploaded",
+        uploaded_at: "2028-01-01 10:05:00 UTC",
+        can_retry_finalize: false,
+        can_abandon: false,
+      },
+    ],
+  ])("rejects non-ISO/PostgREST timestamps: %s", async (_label, overrides) => {
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: {
+          data: [recoveryRow(overrides)],
+          error: null,
+        },
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        ["80000000-0000-4000-8000-000000000001"],
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("rejects the complete query when any batch fails", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const placementIds = Array.from(
+      { length: 501 },
+      (_, index) =>
+        `80000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    );
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: [
+          {
+            data: [recoveryRow({ placement_id: placementIds[0] })],
+            error: null,
+          },
+          {
+            data: null,
+            error: { code: "PGRST", message: "batch failed" },
+          },
+        ],
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        placementIds,
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
+
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    ["not an array", { data: recoveryRow(), error: null }],
+    [
+      "missing field",
+      {
+        data: [
+          Object.fromEntries(
+            Object.entries(recoveryRow()).filter(
+              ([key]) => key !== "storage_object_present",
+            ),
+          ),
+        ],
+        error: null,
+      },
+    ],
+    [
+      "extra secret field",
+      {
+        data: [recoveryRow({ storage_object_path: "private/path" })],
+        error: null,
+      },
+    ],
+    [
+      "invalid capability type",
+      {
+        data: [recoveryRow({ can_retry_finalize: "true" })],
+        error: null,
+      },
+    ],
+  ])("fails safely for malformed RPC data: %s", async (_label, response) => {
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: response as QueryResponse,
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        ["80000000-0000-4000-8000-000000000001"],
+      ),
+    ).rejects.toMatchObject({
+      name: "ApplicationQueryError",
+      operation: "artwork asset intake recovery",
+      message: "APPLICATION_QUERY_FAILED",
+    });
+  });
+
+  it("fails before calling the RPC for a malformed placement locator", async () => {
+    const { supabase, rpcRecords } = arrangeSupabase();
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        ["not-a-placement-id"],
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
+    expect(rpcRecords).toEqual([]);
+  });
+
+  it("maps recovery RPC failures to the safe query error", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [recoveryRpcName]: {
+          data: null,
+          error: { code: "PGRST", message: "storage.objects leaked detail" },
+        },
+      },
+    });
+
+    await expect(
+      getArtworkAssetIntakeRecovery(
+        supabase,
+        "20000000-0000-4000-8000-000000000001",
+        ["80000000-0000-4000-8000-000000000001"],
+      ),
+    ).rejects.toBeInstanceOf(ApplicationQueryError);
 
     consoleError.mockRestore();
   });

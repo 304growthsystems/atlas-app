@@ -2,11 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { ArtworkAssetIntakeRecovery } from "@/components/artwork/artwork-asset-intake-recovery";
 import { ArtworkAssetUploadForm } from "@/components/artwork/artwork-asset-upload-form";
 import { RequestArtworkForm } from "@/components/artwork/request-artwork-form";
 import { ModuleEmptyState } from "@/components/modules/module-empty-state";
 import { getCurrentContext } from "@/lib/auth";
-import { getArtworkWorkspace } from "@/lib/query";
+import {
+  getArtworkAssetIntakeRecovery,
+  getArtworkWorkspace,
+} from "@/lib/query";
+import type { ArtworkAssetIntakeRecoveryViewModel } from "@/lib/view-models/artwork-intake-recovery";
 import type { ArtworkPlacementViewModel, ArtworkStatusGroupViewModel, ArtworkVersionViewModel } from "@/lib/view-models/artwork";
 
 export const metadata: Metadata = { title: "Artwork" };
@@ -14,24 +19,41 @@ export const metadata: Metadata = { title: "Artwork" };
 export default async function ArtworkPage() {
   const { supabase, organizationId, membership } = await getCurrentContext();
   const workspace = await getArtworkWorkspace({ supabase, organizationId, membership });
+  const intakeRecoveryByPlacement = await getArtworkAssetIntakeRecovery(
+    supabase,
+    organizationId,
+    workspace.placements.map((placement) => placement.id),
+  );
 
   return <><ApplicationHeader title="Artwork" /><PageContainer>{workspace.placements.length ? <div className="space-y-6">
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6" aria-label="Artwork status summary">
       {workspace.groups.filter((group) => group.status !== "needs_attention").map((group) => <div key={group.status} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{group.label}</p><p className="mt-2 text-3xl font-black">{group.placements.length}</p></div>)}
     </section>
-    {workspace.groups.filter((group) => group.placements.length > 0).map((group) => <ArtworkGroup key={group.status} group={group} />)}
+    {workspace.groups.filter((group) => group.placements.length > 0).map((group) => <ArtworkGroup key={group.status} group={group} intakeRecoveryByPlacement={intakeRecoveryByPlacement} />)}
   </div> : <ModuleEmptyState moduleName="Artwork packages" description="Coordinate logos, offers, contact details, proofs, revisions, and final approval before production." emptyMessage="No placements are ready for artwork tracking in this organization yet." />}</PageContainer></>;
 }
 
-function ArtworkGroup({ group }: { group: ArtworkStatusGroupViewModel }) {
+function ArtworkGroup({
+  group,
+  intakeRecoveryByPlacement,
+}: {
+  group: ArtworkStatusGroupViewModel;
+  intakeRecoveryByPlacement: Map<string, ArtworkAssetIntakeRecoveryViewModel[]>;
+}) {
   const headingId = `artwork-${group.status}`;
   return <section aria-labelledby={headingId} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between"><div><h2 id={headingId} className="text-xl font-bold">{group.label}</h2><p className="text-sm text-slate-500">{group.placements.length} placement{group.placements.length === 1 ? "" : "s"}</p></div></div>
-    <div className="mt-4 grid gap-4">{group.placements.map((placement) => <ArtworkPlacementCard key={placement.id} placement={placement} />)}</div>
+    <div className="mt-4 grid gap-4">{group.placements.map((placement) => <ArtworkPlacementCard key={placement.id} placement={placement} intakeRecovery={intakeRecoveryByPlacement.get(placement.id) ?? []} />)}</div>
   </section>;
 }
 
-function ArtworkPlacementCard({ placement }: { placement: ArtworkPlacementViewModel }) {
+function ArtworkPlacementCard({
+  placement,
+  intakeRecovery,
+}: {
+  placement: ArtworkPlacementViewModel;
+  intakeRecovery: ArtworkAssetIntakeRecoveryViewModel[];
+}) {
   const canRequestArtwork = canRenderRequestArtworkForm(placement);
   const canUploadArtworkAsset = canRenderArtworkAssetUploadForm(placement);
   const disabledActions = placement.actions.filter((action) => action.label !== "Request artwork");
@@ -64,6 +86,9 @@ function ArtworkPlacementCard({ placement }: { placement: ArtworkPlacementViewMo
       {disabledActions.length ? disabledActions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : !canRequestArtwork && <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
       <span className="text-xs text-slate-500">{canUploadArtworkAsset ? "Version workflow remains read-only" : "Read-only workspace"}</span>
     </div>
+    {intakeRecovery.length > 0 && (
+      <ArtworkAssetIntakeSection rows={intakeRecovery} />
+    )}
     <details className="mt-4 rounded-xl bg-slate-50 p-4">
       <summary className="cursor-pointer text-sm font-bold text-slate-900">Inspect package and version history</summary>
       <div className="mt-4 space-y-4">
@@ -71,6 +96,82 @@ function ArtworkPlacementCard({ placement }: { placement: ArtworkPlacementViewMo
       </div>
     </details>
   </article>;
+}
+
+function ArtworkAssetIntakeSection({
+  rows,
+}: {
+  rows: ArtworkAssetIntakeRecoveryViewModel[];
+}) {
+  const uploadedRows = rows.filter((row) => row.status === "uploaded");
+  const reservedRows = rows.filter(
+    (row) => row.status === "reserved" && row.reservationState !== null,
+  );
+
+  return (
+    <section
+      aria-label="Artwork asset intake"
+      className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4"
+    >
+      <h4 className="font-bold text-slate-950">Artwork asset intake</h4>
+      {uploadedRows.length > 0 && (
+        <div className="mt-3">
+          <h5 className="text-sm font-bold text-slate-800">Uploaded assets</h5>
+          <div className="mt-2 grid gap-2">
+            {uploadedRows.map((row) => (
+              <article
+                key={row.intakeId}
+                className="rounded-lg border border-slate-200 bg-white p-3"
+              >
+                <p className="font-bold text-slate-950">
+                  {row.originalFilename}
+                </p>
+                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                  <SummaryItem label="Asset role" value={row.assetRoleLabel} />
+                  <SummaryItem label="MIME type" value={row.expectedMimeType} />
+                  <SummaryItem
+                    label="File size"
+                    value={row.expectedByteSizeLabel}
+                  />
+                  <SummaryItem
+                    label="Uploaded"
+                    value={row.uploadedAtLabel ?? "Not available"}
+                  />
+                </dl>
+                <p className="mt-3 text-sm font-semibold text-slate-800">
+                  Uploaded — awaiting version
+                </p>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+      {reservedRows.length > 0 && (
+        <div className="mt-3">
+          <h5 className="text-sm font-bold text-slate-800">
+            Upload reservations
+          </h5>
+          <div className="mt-2 grid gap-2">
+            {reservedRows.map((row) => (
+              <ArtworkAssetIntakeRecovery
+                key={row.intakeId}
+                intakeId={row.intakeId}
+                originalFilename={row.originalFilename}
+                assetRoleLabel={row.assetRoleLabel}
+                expectedMimeType={row.expectedMimeType}
+                expectedByteSizeLabel={row.expectedByteSizeLabel}
+                createdAtLabel={row.createdAtLabel}
+                expiresAtLabel={row.expiresAtLabel}
+                reservationState={row.reservationState!}
+                canRetryFinalize={row.canRetryFinalize}
+                canAbandon={row.canAbandon}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function CurrentVersion({ version }: { version: ArtworkVersionViewModel | null }) {

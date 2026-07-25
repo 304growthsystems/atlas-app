@@ -321,7 +321,8 @@ export async function abandonArtworkAssetUpload(
     revalidatePath("/artwork");
     return {
       success: true,
-      message: "Upload reservation released.",
+      message:
+        "Reservation abandoned. Private upload cleanup may occur later.",
     };
   } catch (error) {
     console.error("Artwork asset abandonment failed", error);

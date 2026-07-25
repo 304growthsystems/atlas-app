@@ -739,7 +739,8 @@ describe("artwork asset upload actions", () => {
 
     await expect(abandonArtworkAssetUpload({ intakeId })).resolves.toEqual({
       success: true,
-      message: "Upload reservation released.",
+      message:
+        "Reservation abandoned. Private upload cleanup may occur later.",
     });
 
     expect(rpc).toHaveBeenCalledWith("abandon_artwork_asset_intake", {

@@ -167,7 +167,7 @@ export function submissionSourceLabel(source: string): string {
 export function formatBytes(value: unknown): string {
   const bytes = typeof value === "number" && Number.isFinite(value) ? value : 0;
   if (bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
+  const units = ["B", "KiB", "MiB", "GiB"];
   let size = bytes;
   let unit = 0;
   while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; }
