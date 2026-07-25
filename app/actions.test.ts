@@ -474,6 +474,80 @@ describe("transitionArtwork", () => {
       expect(rpc).not.toHaveBeenCalled();
     });
 
+    it("returns exact safe indexed paths for nested asset validation issues", async () => {
+      const { rpc } = arrangeContext({ rpcData: versionResult });
+      const assets = [
+        {
+          ...validAsset,
+          byte_size: 0,
+          metadata: { width_px: 0 },
+        },
+        {
+          ...validAsset,
+          asset_role: "back",
+          storage_object_path: "/folder//../back.png",
+          original_filename: "",
+          metadata: { page_count: 1.5 },
+        },
+      ];
+
+      const state = await recordPlacementArtworkVersion(
+        {},
+        versionForm({ assets: JSON.stringify(assets) }),
+      );
+
+      expect(Object.keys(state.errors ?? {}).sort()).toEqual([
+        "assets.0.byte_size",
+        "assets.0.metadata.width_px",
+        "assets.1.metadata.page_count",
+        "assets.1.original_filename",
+        "assets.1.storage_object_path",
+      ]);
+      expect(state.errors?.["assets.1.storage_object_path"]).toHaveLength(3);
+      expect(state.formErrors).toBeUndefined();
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("keeps top-level paths accessible and never reflects an unknown submitted key", async () => {
+      const { rpc } = arrangeContext({ rpcData: versionResult });
+      const submittedKey = "attacker_secret_field";
+      const state = await recordPlacementArtworkVersion(
+        {},
+        versionForm({
+          placementId: "bad",
+          submissionSource: "email",
+          notes: "   ",
+          assets: JSON.stringify([
+            {
+              ...validAsset,
+              asset_role: "Front",
+              storage_bucket: "Bad Bucket",
+              mime_type: "image/gif",
+              metadata: {
+                width_px: 1200,
+                [submittedKey]: "do-not-reflect",
+              },
+            },
+          ]),
+        }),
+      );
+
+      expect(Object.keys(state.errors ?? {}).sort()).toEqual([
+        "assets.0.asset_role",
+        "assets.0.metadata",
+        "assets.0.mime_type",
+        "assets.0.storage_bucket",
+        "notes",
+        "placementId",
+        "submissionSource",
+      ]);
+      expect(JSON.stringify(state)).not.toContain(submittedKey);
+      expect(JSON.stringify(state)).not.toContain("do-not-reflect");
+      expect(JSON.stringify(state)).not.toContain("must match pattern");
+      expect(JSON.stringify(state)).not.toContain("image/png");
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
     it("does not record an artwork version, revalidate, or mutate directly when shared context denies an inactive profile", async () => {
       const redirectError = new Error("NEXT_REDIRECT");
       const rpc = vi.fn();
@@ -498,6 +572,31 @@ describe("transitionArtwork", () => {
       const state = await recordPlacementArtworkVersion({}, versionForm());
 
       expect(state.message).toBe("Provide all required artwork assets before recording a version.");
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    it("maps artwork version state conflicts to the exact safe refresh message", async () => {
+      const { rpc } = arrangeContext({
+        rpcError: {
+          code: "55000",
+          message:
+            "ARTWORK_VERSION_STATE_CONFLICT package=secret version=secret",
+        },
+        rpcData: versionResult,
+      });
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+
+      const state = await recordPlacementArtworkVersion({}, versionForm());
+
+      expect(state).toEqual({
+        message:
+          "Artwork version state changed. Refresh the workspace and try again.",
+      });
+      expect(JSON.stringify(state)).not.toContain("secret");
       expect(rpc).toHaveBeenCalledTimes(1);
       expect(mocks.revalidatePath).not.toHaveBeenCalled();
       consoleError.mockRestore();

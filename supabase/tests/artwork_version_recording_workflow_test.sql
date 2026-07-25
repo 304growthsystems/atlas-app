@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap;
 
-select plan(99);
+select plan(123);
 
 select has_function(
   'public',
@@ -347,7 +347,10 @@ insert into public.artwork_versions(
 )
 values
   ('a5000000-0000-0000-0000-000000000016', '25000000-0000-0000-0000-000000000001', '95000000-0000-0000-0000-000000000016', 1, 'staff_entered', '35000000-0000-0000-0000-000000000001', 'Existing requested version'),
-  ('a5000000-0000-0000-0000-000000000017', '25000000-0000-0000-0000-000000000001', '95000000-0000-0000-0000-000000000017', 1, 'staff_entered', '35000000-0000-0000-0000-000000000001', 'Existing revision version');
+  ('a5000000-0000-0000-0000-000000000017', '25000000-0000-0000-0000-000000000001', '95000000-0000-0000-0000-000000000017', 1, 'staff_entered', '35000000-0000-0000-0000-000000000001', 'Existing revision version'),
+  ('a5000000-0000-0000-0000-000000000026', '25000000-0000-0000-0000-000000000001', '95000000-0000-0000-0000-000000000026', 1, 'staff_entered', '35000000-0000-0000-0000-000000000001', 'Historical requested version'),
+  ('a5000000-0000-0000-0000-000000000027', '25000000-0000-0000-0000-000000000001', '95000000-0000-0000-0000-000000000027', 1, 'staff_entered', '35000000-0000-0000-0000-000000000001', 'Current requested version'),
+  ('a5000000-0000-0000-0000-000000000098', '25000000-0000-0000-0000-000000000002', '95000000-0000-0000-0000-000000000098', 1, 'staff_entered', '35000000-0000-0000-0000-000000000013', 'Other organization version');
 
 insert into public.artwork_assets(
   id,
@@ -362,7 +365,10 @@ insert into public.artwork_assets(
 )
 values
   ('b5000000-0000-0000-0000-000000000016', '25000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000016', 'front', 'artwork', 'existing/requested.png', 'requested.png', 'image/png', 100),
-  ('b5000000-0000-0000-0000-000000000017', '25000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000017', 'front', 'artwork', 'existing/revision.png', 'revision.png', 'image/png', 100);
+  ('b5000000-0000-0000-0000-000000000017', '25000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000017', 'front', 'artwork', 'existing/revision.png', 'revision.png', 'image/png', 100),
+  ('b5000000-0000-0000-0000-000000000026', '25000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000026', 'front', 'artwork', 'existing/historical.png', 'historical.png', 'image/png', 100),
+  ('b5000000-0000-0000-0000-000000000027', '25000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000027', 'front', 'artwork', 'existing/current.png', 'current.png', 'image/png', 100),
+  ('b5000000-0000-0000-0000-000000000098', '25000000-0000-0000-0000-000000000002', 'a5000000-0000-0000-0000-000000000098', 'front', 'artwork', 'existing/other.png', 'other.png', 'image/png', 100);
 
 update public.artwork_packages
 set current_version_id = case placement_id
@@ -370,11 +376,18 @@ set current_version_id = case placement_id
     'a5000000-0000-0000-0000-000000000016'::uuid
   when '85000000-0000-0000-0000-000000000017' then
     'a5000000-0000-0000-0000-000000000017'::uuid
+  when '85000000-0000-0000-0000-000000000027' then
+    'a5000000-0000-0000-0000-000000000027'::uuid
 end
 where placement_id in (
   '85000000-0000-0000-0000-000000000016',
-  '85000000-0000-0000-0000-000000000017'
+  '85000000-0000-0000-0000-000000000017',
+  '85000000-0000-0000-0000-000000000027'
 );
+
+update public.placements
+set artwork_status = 'revision_required'
+where id = '85000000-0000-0000-0000-000000000028';
 
 create function pg_temp.b3_valid_asset(p_path text)
 returns jsonb
@@ -436,9 +449,10 @@ from public.record_placement_artwork_version(
       'byte_size', 2048,
       'sha256_checksum', repeat('a', 64),
       'metadata', jsonb_build_object(
-        'width_px', 1200,
-        'height_px', 800,
-        'color_space', 'RGB'
+        'width_px', '1e3'::jsonb,
+        'height_px', '800.0'::jsonb,
+        'page_count', '2.0'::jsonb,
+        'color_space', E'\tRGB\t'
       )
     ),
     jsonb_build_object(
@@ -536,7 +550,7 @@ select results_eq(
       'image/png'::text,
       2048::bigint,
       repeat('a', 64),
-      '{"width_px":1200,"height_px":800,"color_space":"RGB"}'::jsonb
+      '{"width_px":1000,"height_px":800,"page_count":2,"color_space":"RGB"}'::jsonb
     )
   $$,
   'all validated assets are inserted and optional nulls normalize safely'
@@ -1113,6 +1127,259 @@ select results_eq(
 set local role authenticated;
 set local "request.jwt.claim.sub" = '15000000-0000-0000-0000-000000000001';
 select throws_ok(
+  format(
+    $record$
+      select public.record_placement_artwork_version(
+        '25000000-0000-0000-0000-000000000001',
+        %L,
+        'staff_entered',
+        null,
+        %L::jsonb
+      )
+    $record$,
+    placement_id,
+    jsonb_build_array(
+      pg_temp.b3_valid_asset('state-conflict/' || case_no || '.png')
+    )::text
+  ),
+  '55000',
+  'ARTWORK_VERSION_STATE_CONFLICT',
+  label
+)
+from (
+  values
+    (
+      16,
+      '85000000-0000-0000-0000-000000000016'::uuid,
+      'requested package with a non-null current pointer is rejected'
+    ),
+    (
+      26,
+      '85000000-0000-0000-0000-000000000026'::uuid,
+      'requested package with historical version history and a null pointer is rejected'
+    ),
+    (
+      27,
+      '85000000-0000-0000-0000-000000000027'::uuid,
+      'requested package with both version history and a current pointer is rejected'
+    )
+) as requested_conflict(case_no, placement_id, label)
+order by case_no;
+reset role;
+
+select results_eq(
+  $$select
+      placement.id,
+      placement.artwork_status,
+      (
+        select count(*)
+        from public.artwork_versions as version
+        where version.artwork_package_id = package.id
+      ),
+      (
+        select count(*)
+        from public.artwork_assets as asset
+        join public.artwork_versions as version
+          on version.id = asset.artwork_version_id
+        where version.artwork_package_id = package.id
+      ),
+      package.current_version_id,
+      (
+        select count(*)
+        from public.audit_events as audit
+        where audit.entity_id = placement.id
+          or audit.entity_id in (
+            select version.id
+            from public.artwork_versions as version
+            where version.artwork_package_id = package.id
+          )
+      )
+    from public.placements as placement
+    join public.artwork_packages as package
+      on package.placement_id = placement.id
+      and package.organization_id = placement.organization_id
+    where placement.id in (
+      '85000000-0000-0000-0000-000000000016',
+      '85000000-0000-0000-0000-000000000026',
+      '85000000-0000-0000-0000-000000000027'
+    )
+    order by placement.id$$,
+  $$values
+    (
+      '85000000-0000-0000-0000-000000000016'::uuid,
+      'requested'::public.artwork_status,
+      1::bigint,
+      1::bigint,
+      'a5000000-0000-0000-0000-000000000016'::uuid,
+      0::bigint
+    ),
+    (
+      '85000000-0000-0000-0000-000000000026'::uuid,
+      'requested'::public.artwork_status,
+      1::bigint,
+      1::bigint,
+      null::uuid,
+      0::bigint
+    ),
+    (
+      '85000000-0000-0000-0000-000000000027'::uuid,
+      'requested'::public.artwork_status,
+      1::bigint,
+      1::bigint,
+      'a5000000-0000-0000-0000-000000000027'::uuid,
+      0::bigint
+    )$$,
+  'every requested-state conflict atomically preserves versions, assets, pointer, status, and audit counts'
+);
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = '15000000-0000-0000-0000-000000000001';
+select throws_ok(
+  $$select public.record_placement_artwork_version(
+    '25000000-0000-0000-0000-000000000001',
+    '85000000-0000-0000-0000-000000000028',
+    'staff_entered',
+    null,
+    jsonb_build_array(
+      pg_temp.b3_valid_asset('state-conflict/revision-null.png')
+    )
+  )$$,
+  '55000',
+  'ARTWORK_VERSION_STATE_CONFLICT',
+  'revision-required package with a null current pointer is rejected'
+);
+reset role;
+
+select throws_ok(
+  $$update public.artwork_packages
+    set current_version_id =
+      'ffffffff-ffff-4fff-8fff-ffffffffffff'
+    where id = '95000000-0000-0000-0000-000000000028'$$,
+  '23503',
+  null,
+  'the package current-version foreign key prevents a missing revision pointer target'
+);
+select throws_ok(
+  $$update public.artwork_packages
+    set current_version_id =
+      'a5000000-0000-0000-0000-000000000016'
+    where id = '95000000-0000-0000-0000-000000000028'$$,
+  '23503',
+  null,
+  'the package current-version foreign key prevents a pointer to another package'
+);
+select throws_ok(
+  $$update public.artwork_packages
+    set current_version_id =
+      'a5000000-0000-0000-0000-000000000098'
+    where id = '95000000-0000-0000-0000-000000000028'$$,
+  '23503',
+  null,
+  'the package current-version foreign key prevents a pointer to another organization'
+);
+
+select results_eq(
+  $$select
+      placement.artwork_status,
+      (
+        select count(*)
+        from public.artwork_versions as version
+        where version.artwork_package_id = package.id
+      ),
+      (
+        select count(*)
+        from public.artwork_assets as asset
+        join public.artwork_versions as version
+          on version.id = asset.artwork_version_id
+        where version.artwork_package_id = package.id
+      ),
+      package.current_version_id,
+      (
+        select count(*)
+        from public.audit_events as audit
+        where audit.entity_id = placement.id
+      )
+    from public.placements as placement
+    join public.artwork_packages as package
+      on package.placement_id = placement.id
+      and package.organization_id = placement.organization_id
+    where placement.id =
+      '85000000-0000-0000-0000-000000000028'$$,
+  $$values (
+    'revision_required'::public.artwork_status,
+    0::bigint,
+    0::bigint,
+    null::uuid,
+    0::bigint
+  )$$,
+  'revision pointer failures preserve versions, assets, pointer, status, and audit counts'
+);
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = '15000000-0000-0000-0000-000000000001';
+select lives_ok(
+  $$select public.record_placement_artwork_version(
+    '25000000-0000-0000-0000-000000000001',
+    '85000000-0000-0000-0000-000000000017',
+    'designer_created',
+    null,
+    jsonb_build_array(
+      pg_temp.b3_valid_asset('state-conflict/revision-valid.png')
+    )
+  )$$,
+  'a consistent revision-required package records its next version'
+);
+reset role;
+
+select results_eq(
+  $$select
+      placement.artwork_status,
+      (
+        select array_agg(version.version_number order by version.version_number)
+        from public.artwork_versions as version
+        where version.artwork_package_id = package.id
+      ),
+      (
+        select version.version_number
+        from public.artwork_versions as version
+        where version.id = package.current_version_id
+      ),
+      (
+        select count(*)
+        from public.artwork_assets as asset
+        join public.artwork_versions as version
+          on version.id = asset.artwork_version_id
+        where version.artwork_package_id = package.id
+      ),
+      (
+        select count(*)
+        from public.audit_events as audit
+        where audit.entity_id = placement.id
+          or audit.entity_id in (
+            select version.id
+            from public.artwork_versions as version
+            where version.artwork_package_id = package.id
+          )
+      )
+    from public.placements as placement
+    join public.artwork_packages as package
+      on package.placement_id = placement.id
+      and package.organization_id = placement.organization_id
+    where placement.id =
+      '85000000-0000-0000-0000-000000000017'$$,
+  $$values (
+    'received'::public.artwork_status,
+    array[1, 2]::integer[],
+    2,
+    2::bigint,
+    3::bigint
+  )$$,
+  'consistent revision recording preserves history, advances current version, receives placement, and writes three audits'
+);
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = '15000000-0000-0000-0000-000000000001';
+select throws_ok(
   $$select public.record_placement_artwork_version(
     '25000000-0000-0000-0000-000000000001',
     '85000000-0000-0000-0000-000000000018',
@@ -1394,7 +1661,20 @@ values
   (19, jsonb_build_array(pg_temp.b3_valid_asset('invalid/checksum-case.png') || jsonb_build_object('sha256_checksum', repeat('A', 64))), 'INVALID_ARTWORK_ASSET', 'uppercase checksum is rejected'),
   (20, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-array.png') || '{"metadata":[]}'::jsonb), 'INVALID_ARTWORK_ASSET', 'non-object metadata is rejected'),
   (21, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-key.png') || '{"metadata":{"url":"https://example.com/signed?token=secret"}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'metadata URL, token, secret, and unapproved key are rejected'),
-  (22, jsonb_build_array(pg_temp.b3_valid_asset('invalid/duplicate.png'), pg_temp.b3_valid_asset('invalid/duplicate.png')), 'DUPLICATE_ARTWORK_ASSET', 'duplicate bucket and object path pair is rejected before the unique constraint');
+  (22, jsonb_build_array(pg_temp.b3_valid_asset('invalid/duplicate.png'), pg_temp.b3_valid_asset('invalid/duplicate.png')), 'DUPLICATE_ARTWORK_ASSET', 'duplicate bucket and object path pair is rejected before the unique constraint'),
+  (23, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-width-zero.png') || '{"metadata":{"width_px":0}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'zero metadata width is rejected'),
+  (24, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-height-negative.png') || '{"metadata":{"height_px":-1}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'negative metadata height is rejected'),
+  (25, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-page-decimal.png') || '{"metadata":{"page_count":1.5}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'decimal metadata page count is rejected'),
+  (26, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-width-large.png') || '{"metadata":{"width_px":1e1000}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'very large metadata width is rejected without a numeric cast overflow'),
+  (27, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-height-large.png') || '{"metadata":{"height_px":100001}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'oversized metadata height is rejected'),
+  (28, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-page-large.png') || '{"metadata":{"page_count":10001}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'oversized metadata page count is rejected'),
+  (29, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-color-blank.png') || jsonb_build_object('metadata', jsonb_build_object('color_space', E' \t\n '))), 'INVALID_ARTWORK_ASSET', 'mixed-whitespace-only metadata color space is rejected'),
+  (30, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-color-long.png') || jsonb_build_object('metadata', jsonb_build_object('color_space', repeat('x', 65)))), 'INVALID_ARTWORK_ASSET', 'overlong metadata color space is rejected'),
+  (31, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-width-array.png') || '{"metadata":{"width_px":[]}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'array metadata width is rejected'),
+  (32, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-height-object.png') || '{"metadata":{"height_px":{}}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'object metadata height is rejected'),
+  (33, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-page-boolean.png') || '{"metadata":{"page_count":true}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'boolean metadata page count is rejected'),
+  (34, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-color-null.png') || '{"metadata":{"color_space":null}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'null metadata color space is rejected'),
+  (35, jsonb_build_array(pg_temp.b3_valid_asset('invalid/metadata-exponent-string.png') || '{"metadata":{"page_count":"1e3"}}'::jsonb), 'INVALID_ARTWORK_ASSET', 'exponent-string metadata page count is rejected');
 grant select on b3_invalid_asset_cases to authenticated;
 
 set local role authenticated;

@@ -338,12 +338,28 @@ export const artworkRequestSchema = z.object({
     .pipe(z.iso.datetime({ offset: true })),
 });
 
-const artworkMetadataSchema = z
+const positiveMetadataInteger = (maximum: number, field: string) =>
+  z
+    .number({
+      error: `${field} must be a number.`,
+    })
+    .int(`${field} must be a whole number.`)
+    .min(1, `${field} must be greater than zero.`)
+    .max(maximum, `${field} is too large.`);
+
+export const artworkMetadataSchema = z
   .object({
-    width_px: z.unknown().optional(),
-    height_px: z.unknown().optional(),
-    page_count: z.unknown().optional(),
-    color_space: z.unknown().optional(),
+    width_px: positiveMetadataInteger(100_000, "Width").optional(),
+    height_px: positiveMetadataInteger(100_000, "Height").optional(),
+    page_count: positiveMetadataInteger(10_000, "Page count").optional(),
+    color_space: z
+      .string({
+        error: "Color space must be text.",
+      })
+      .trim()
+      .min(1, "Color space cannot be blank.")
+      .max(64, "Color space must be 64 characters or fewer.")
+      .optional(),
   })
   .strict();
 
@@ -444,5 +460,70 @@ export type ActionState = {
   success?: boolean;
   message?: string;
   errors?: Record<string, string[]>;
+  formErrors?: string[];
   values?: Record<string, string | boolean>;
 };
+
+function safeIssueMessage(issue: z.core.$ZodIssue): string {
+  if (issue.code === "unrecognized_keys") return "Unrecognized field.";
+  if (
+    issue.code === "invalid_type" ||
+    issue.code === "invalid_format" ||
+    issue.code === "invalid_value"
+  ) {
+    return "Invalid value.";
+  }
+
+  return issue.message;
+}
+
+function safeIssuePath(path: PropertyKey[]): string | null {
+  const parts: string[] = [];
+
+  for (const segment of path) {
+    if (
+      typeof segment === "number" &&
+      Number.isInteger(segment) &&
+      segment >= 0
+    ) {
+      parts.push(String(segment));
+      continue;
+    }
+
+    if (
+      typeof segment === "string" &&
+      /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment)
+    ) {
+      parts.push(segment);
+      continue;
+    }
+
+    return null;
+  }
+
+  return parts.length > 0 ? parts.join(".") : null;
+}
+
+export function pathKeyedValidationErrors(
+  error: z.ZodError,
+): Pick<ActionState, "errors" | "formErrors"> {
+  const errors: Record<string, string[]> = {};
+  const formErrors: string[] = [];
+
+  for (const issue of error.issues) {
+    const path = safeIssuePath(issue.path);
+    const message = safeIssueMessage(issue);
+
+    if (!path) {
+      formErrors.push(message);
+      continue;
+    }
+
+    (errors[path] ??= []).push(message);
+  }
+
+  return {
+    ...(Object.keys(errors).length > 0 ? { errors } : {}),
+    ...(formErrors.length > 0 ? { formErrors } : {}),
+  };
+}
