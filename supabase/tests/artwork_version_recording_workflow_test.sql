@@ -771,12 +771,14 @@ set local role authenticated;
 set local "request.jwt.claim.sub" = '15000000-0000-0000-0000-000000000001';
 select lives_ok(
   $$select *
-    from public.transition_artwork_status(
+    from public.review_current_artwork_version(
       '25000000-0000-0000-0000-000000000001',
       '85000000-0000-0000-0000-000000000001',
-      'revision_required'
+      (select artwork_version_id from b3_first_result),
+      'request_revision',
+      'Please revise this version.'
     )$$,
-  'owner may explicitly require a revision through the generic transition'
+  'owner records an exact-version review decision before revision submission'
 );
 reset role;
 
