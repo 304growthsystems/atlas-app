@@ -8,7 +8,7 @@ import {
   type ArtworkIntakeConsumptionActionResult,
   type ArtworkIntakeConsumptionInput,
 } from "@/app/actions";
-import { artworkSubmissionSources } from "@/lib/validation";
+import { artworkSubmissionSources } from "@/lib/domain/artwork";
 
 const MAX_SELECTED_INTAKES = 50;
 const MAX_NOTES_LENGTH = 2000;

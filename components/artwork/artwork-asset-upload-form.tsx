@@ -16,7 +16,7 @@ import {
   type ArtworkAssetUploadReservationInput,
 } from "@/app/actions";
 import { createClient } from "@/lib/supabase/browser";
-import { browserArtworkMimeTypes } from "@/lib/validation";
+import { browserArtworkMimeTypes } from "@/lib/domain/artwork";
 
 const MAX_FILE_SIZE = 104857600;
 const FILE_ACCEPT =

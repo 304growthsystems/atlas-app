@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap;
 
-select plan(123);
+select plan(124);
 
 select has_function(
   'public',
@@ -94,8 +94,8 @@ select function_privs_are(
   'record_placement_artwork_version',
   array['uuid', 'uuid', 'text', 'text', 'jsonb'],
   'authenticated',
-  array['EXECUTE'],
-  'authenticated can execute artwork version recording RPC'
+  array[]::text[],
+  'authenticated cannot bypass trusted intake consumption'
 );
 
 insert into auth.users(
@@ -404,6 +404,34 @@ as $$
     'byte_size', 1024
   )
 $$;
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = '15000000-0000-0000-0000-000000000001';
+select throws_ok(
+  $$select public.record_placement_artwork_version(
+    '25000000-0000-0000-0000-000000000001',
+    '85000000-0000-0000-0000-000000000001',
+    'advertiser_supplied',
+    'Valid authorized submission',
+    jsonb_build_array(pg_temp.b3_valid_asset('direct/denied.png'))
+  )$$,
+  '42501',
+  'permission denied for function record_placement_artwork_version',
+  'authenticated execution is denied before recorder business rules run'
+);
+reset role;
+reset "request.jwt.claim.sub";
+
+-- Exercise the recorder as the internal implementation primitive it now is.
+-- This exact-overload grant is test-transaction-local and is rolled back with
+-- the fixtures.
+grant execute on function public.record_placement_artwork_version(
+  uuid,
+  uuid,
+  text,
+  text,
+  jsonb
+) to authenticated;
 
 select throws_ok(
   $$select public.record_placement_artwork_version(

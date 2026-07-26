@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import {
+  artworkSubmissionSources,
+  browserArtworkMimeTypes,
+} from "@/lib/domain/artwork";
+
 import { dollarsToCents } from "@/lib/money";
 
 const optionalText = z.string().trim().max(200).optional().default("");
@@ -311,12 +316,6 @@ export const artworkStatusSchema = z.object({
   }),
 });
 
-export const artworkSubmissionSources = [
-  "staff_entered",
-  "advertiser_supplied",
-  "designer_created",
-] as const;
-
 export const artworkAssetRoleSchema = z
   .string()
   .regex(
@@ -333,13 +332,6 @@ export const artworkOriginalFilenameSchema = z
     (value) => !value.includes("/") && !value.includes("\\"),
     "Select a file with a valid name.",
   );
-
-export const browserArtworkMimeTypes = [
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "application/pdf",
-] as const;
 
 export const artworkAssetUploadReservationSchema = z
   .object({
