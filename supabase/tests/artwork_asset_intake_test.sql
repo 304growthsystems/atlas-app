@@ -32,7 +32,9 @@ select columns_are(
     'created_at',
     'uploaded_at',
     'expires_at',
-    'abandoned_at'
+    'abandoned_at',
+    'consumed_by_version_id',
+    'consumed_at'
   ],
   'intake columns are exact and non-speculative'
 );
@@ -68,7 +70,9 @@ select is(
     "created_at": "timestamp with time zone",
     "uploaded_at": "timestamp with time zone",
     "expires_at": "timestamp with time zone",
-    "abandoned_at": "timestamp with time zone"
+    "abandoned_at": "timestamp with time zone",
+    "consumed_by_version_id": "uuid",
+    "consumed_at": "timestamp with time zone"
   }'::jsonb,
   'intake column types are exact'
 );
@@ -95,6 +99,10 @@ select is(
       and constraint_record.contype = 'f'
   ),
   '[
+    {
+      "name": "artwork_asset_intakes_consumed_version_fk",
+      "definition": "FOREIGN KEY (organization_id, consumed_by_version_id, artwork_package_id) REFERENCES artwork_versions(organization_id, id, artwork_package_id)"
+    },
     {
       "name": "artwork_asset_intakes_organization_creator_fk",
       "definition": "FOREIGN KEY (organization_id, created_by_membership_id) REFERENCES organization_memberships(organization_id, id)"
@@ -1085,6 +1093,29 @@ cross join lateral public.reserve_artwork_asset_intake(
 
 reset role;
 
+insert into public.artwork_versions(
+  id,
+  organization_id,
+  artwork_package_id,
+  version_number,
+  submission_source,
+  submitted_by_membership_id
+)
+values (
+  'a6000000-0000-0000-0000-000000000018',
+  '26000000-0000-0000-0000-000000000001',
+  '96000000-0000-0000-0000-000000000018',
+  1,
+  'staff_entered',
+  '36000000-0000-0000-0000-000000000001'
+);
+update public.artwork_packages
+set current_version_id = 'a6000000-0000-0000-0000-000000000018'
+where id = '96000000-0000-0000-0000-000000000018';
+update public.placements
+set artwork_status = 'received'
+where id = '86000000-0000-0000-0000-000000000018';
+
 update public.artwork_asset_intakes as intake
 set
   status = 'uploaded',
@@ -1100,7 +1131,10 @@ set
   status = 'consumed',
   uploaded_mime_type = 'image/png',
   uploaded_byte_size = 1024,
-  uploaded_at = now()
+  uploaded_at = now(),
+  consumed_by_version_id =
+    'a6000000-0000-0000-0000-000000000018',
+  consumed_at = now()
 from b5c1_cases as test_case
 where test_case.label = 'storage_consumed'
   and intake.id = test_case.intake_id;
@@ -2205,6 +2239,29 @@ create temporary table b5c2a_cap_cases(
 );
 grant select, insert on b5c2a_cap_cases to authenticated;
 
+insert into public.artwork_versions(
+  id,
+  organization_id,
+  artwork_package_id,
+  version_number,
+  submission_source,
+  submitted_by_membership_id
+)
+values (
+  'a6000000-0000-0000-0000-000000000031',
+  '26000000-0000-0000-0000-000000000001',
+  '96000000-0000-0000-0000-000000000031',
+  1,
+  'staff_entered',
+  '36000000-0000-0000-0000-000000000001'
+);
+update public.artwork_packages
+set current_version_id = 'a6000000-0000-0000-0000-000000000031'
+where id = '96000000-0000-0000-0000-000000000031';
+update public.placements
+set artwork_status = 'revision_required'
+where id = '86000000-0000-0000-0000-000000000031';
+
 set local role authenticated;
 select set_config(
   'request.jwt.claim.sub',
@@ -2291,6 +2348,15 @@ set
   end,
   abandoned_at = case
     when ranked.row_number = 2 then now()
+    else null
+  end,
+  consumed_by_version_id = case
+    when ranked.row_number = 4 then
+      'a6000000-0000-0000-0000-000000000031'::uuid
+    else null
+  end,
+  consumed_at = case
+    when ranked.row_number = 4 then now()
     else null
   end
 from ranked
@@ -2380,6 +2446,29 @@ create temporary table b5c2a_lifecycle_cases(
 );
 grant select, insert on b5c2a_lifecycle_cases to authenticated;
 
+insert into public.artwork_versions(
+  id,
+  organization_id,
+  artwork_package_id,
+  version_number,
+  submission_source,
+  submitted_by_membership_id
+)
+values (
+  'a6000000-0000-0000-0000-000000000037',
+  '26000000-0000-0000-0000-000000000001',
+  '96000000-0000-0000-0000-000000000037',
+  1,
+  'staff_entered',
+  '36000000-0000-0000-0000-000000000001'
+);
+update public.artwork_packages
+set current_version_id = 'a6000000-0000-0000-0000-000000000037'
+where id = '96000000-0000-0000-0000-000000000037';
+update public.placements
+set artwork_status = 'revision_required'
+where id = '86000000-0000-0000-0000-000000000037';
+
 set local role authenticated;
 select set_config(
   'request.jwt.claim.sub',
@@ -2427,7 +2516,16 @@ set
   status = test_case.label,
   uploaded_mime_type = intake.expected_mime_type,
   uploaded_byte_size = intake.expected_byte_size,
-  uploaded_at = now()
+  uploaded_at = now(),
+  consumed_by_version_id = case
+    when test_case.label = 'consumed' then
+      'a6000000-0000-0000-0000-000000000037'::uuid
+    else null
+  end,
+  consumed_at = case
+    when test_case.label = 'consumed' then now()
+    else null
+  end
 from b5c2a_lifecycle_cases as test_case
 where test_case.label in ('uploaded', 'consumed')
   and intake.id = test_case.intake_id;
