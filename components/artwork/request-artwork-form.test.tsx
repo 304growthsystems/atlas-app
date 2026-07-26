@@ -8,6 +8,9 @@ import { buildArtworkWorkspace, type ArtworkPlacementViewModel, type ArtworkWork
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: vi.fn() }));
 vi.mock("@/lib/query", () => ({ getArtworkWorkspace: vi.fn() }));
+vi.mock("@/lib/supabase/storage-admin", () => ({
+  createStorageAdminClient: vi.fn(),
+}));
 vi.mock("next/link", () => ({ default: ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) => <a href={href} className={className}>{children}</a> }));
 vi.mock("react", async (importActual) => {
   const actual = await importActual<typeof import("react")>();

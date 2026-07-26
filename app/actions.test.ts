@@ -3,16 +3,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
   createClient: vi.fn(),
+  createStorageAdminClient: vi.fn(),
   redirect: vi.fn(),
   revalidatePath: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.context }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
+vi.mock("@/lib/supabase/storage-admin", () => ({
+  createStorageAdminClient: mocks.createStorageAdminClient,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createCampaign, finalizeArtworkAssetUpload, requestPlacementArtwork, reserveArtworkAssetUpload, transitionArtwork } from "./actions";
+import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, finalizeArtworkAssetUpload, requestPlacementArtwork, reserveArtworkAssetUpload, transitionArtwork } from "./actions";
+import {
+  ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
+  safeArtworkDownloadFilename,
+} from "@/lib/artwork-asset-access";
 
 const advertiserForm = () => {
   const form = new FormData();
@@ -406,6 +414,409 @@ describe("transitionArtwork", () => {
     });
   });
 
+});
+
+describe("createArtworkAssetAccess", () => {
+  const actorUserId = "10000000-0000-4000-8000-000000000001";
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const placementId = "80000000-0000-4000-8000-000000000001";
+  const artworkAssetId = "82000000-0000-4000-8000-000000000001";
+  const validInput = {
+    placementId,
+    artworkAssetId,
+    accessMode: "download" as const,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function arrange({
+    rpcData = [{
+      artwork_asset_id: artworkAssetId,
+      storage_bucket: "private-artwork",
+      storage_object_path: "organizations/internal/proof.pdf",
+      original_filename: "proof.pdf",
+      mime_type: "application/pdf",
+      byte_size: 2048,
+      effective_access_mode: "download",
+    }],
+    rpcError = null,
+    signedData = {
+      signedUrl: "https://signed.example/object?token=opaque",
+    },
+    signedError = null,
+  }: {
+    rpcData?: unknown;
+    rpcError?: unknown;
+    signedData?: unknown;
+    signedError?: unknown;
+  } = {}) {
+    const resolverRpc = vi.fn().mockResolvedValue({
+      data: rpcData,
+      error: rpcError,
+    });
+    const userRpc = vi.fn();
+    const createSignedUrl = vi.fn().mockResolvedValue({
+      data: signedData,
+      error: signedError,
+    });
+    const from = vi.fn().mockReturnValue({ createSignedUrl });
+
+    mocks.context.mockResolvedValue({
+      supabase: { rpc: userRpc },
+      user: { id: actorUserId },
+      organizationId,
+      membership: {
+        id: "30000000-0000-4000-8000-000000000001",
+        role: "owner",
+      },
+    });
+    mocks.createStorageAdminClient.mockReturnValue({
+      rpc: resolverRpc,
+      storage: { from },
+    });
+
+    return { resolverRpc, userRpc, from, createSignedUrl };
+  }
+
+  it("derives organization, calls only the resolver, and signs a fixed-lifetime forced download", async () => {
+    const { resolverRpc, userRpc, from, createSignedUrl } = arrange();
+
+    await expect(createArtworkAssetAccess(validInput)).resolves.toEqual({
+      ok: true,
+      message: "Secure artwork link created.",
+      url: "https://signed.example/object?token=opaque",
+      effectiveAccessMode: "download",
+      filename: "proof.pdf",
+      mimeType: "application/pdf",
+      expiresInSeconds: 60,
+    });
+
+    expect(resolverRpc).toHaveBeenCalledTimes(1);
+    expect(resolverRpc).toHaveBeenCalledWith("resolve_artwork_asset_access", {
+      p_actor_user_id: actorUserId,
+      p_org_id: organizationId,
+      p_placement_id: placementId,
+      p_artwork_asset_id: artworkAssetId,
+      p_access_mode: "download",
+    });
+    expect(userRpc).not.toHaveBeenCalled();
+    expect(from).toHaveBeenCalledWith("private-artwork");
+    expect(createSignedUrl).toHaveBeenCalledWith(
+      "organizations/internal/proof.pdf",
+      60,
+      { download: "proof.pdf" },
+    );
+  });
+
+  it.each([
+    ["image/png", "proof.png"],
+    ["image/jpeg", "proof.jpg"],
+    ["image/webp", "proof.webp"],
+    ["application/pdf", "proof.pdf"],
+  ])("permits trusted inline access for %s without download disposition", async (mimeType, filename) => {
+    const { createSignedUrl } = arrange({
+      rpcData: [{
+        artwork_asset_id: artworkAssetId,
+        storage_bucket: "private-artwork",
+        storage_object_path: "trusted/object",
+        original_filename: filename,
+        mime_type: mimeType,
+        byte_size: 10,
+        effective_access_mode: "inline",
+      }],
+    });
+
+    const result = await createArtworkAssetAccess({
+      ...validInput,
+      accessMode: "inline",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      effectiveAccessMode: "inline",
+      mimeType,
+    });
+    expect(createSignedUrl).toHaveBeenCalledWith("trusted/object", 60);
+  });
+
+  it("forces SVG download when the trusted resolver downgrades requested inline access", async () => {
+    const { createSignedUrl } = arrange({
+      rpcData: [{
+        artwork_asset_id: artworkAssetId,
+        storage_bucket: "private-artwork",
+        storage_object_path: "trusted/vector.svg",
+        original_filename: "vector.svg",
+        mime_type: "image/svg+xml",
+        byte_size: 10,
+        effective_access_mode: "download",
+      }],
+    });
+
+    const result = await createArtworkAssetAccess({
+      ...validInput,
+      accessMode: "inline",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      effectiveAccessMode: "download",
+      mimeType: "image/svg+xml",
+    });
+    expect(createSignedUrl).toHaveBeenCalledWith(
+      "trusted/vector.svg",
+      60,
+      { download: "vector.svg" },
+    );
+  });
+
+  it.each([
+    ["invalid placement", { ...validInput, placementId: "bad" }],
+    ["invalid asset", { ...validInput, artworkAssetId: "bad" }],
+    ["unsupported mode", { ...validInput, accessMode: "preview" }],
+    ["browser actor", { ...validInput, actorUserId: "attacker" }],
+    ["browser organization", { ...validInput, organizationId: "attacker" }],
+    ["browser bucket", { ...validInput, bucket: "attacker" }],
+    ["browser path", { ...validInput, objectPath: "attacker" }],
+    ["browser lifetime", { ...validInput, expiresInSeconds: 86400 }],
+  ])("strictly rejects %s before loading trusted context", async (_label, input) => {
+    await expect(
+      createArtworkAssetAccess(input as typeof validInput),
+    ).resolves.toEqual({
+      ok: false,
+      message: "The artwork access request is invalid.",
+    });
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.createStorageAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes the trusted filename before requesting download disposition", async () => {
+    const { createSignedUrl } = arrange({
+      rpcData: [{
+        artwork_asset_id: artworkAssetId,
+        storage_bucket: "private-artwork",
+        storage_object_path: "trusted/proof.pdf",
+        original_filename: "..\\folder/\r\n\"proof\".pdf",
+        mime_type: "application/pdf",
+        byte_size: 10,
+        effective_access_mode: "download",
+      }],
+    });
+
+    const result = await createArtworkAssetAccess(validInput);
+
+    expect(result).toMatchObject({
+      ok: true,
+      filename: "_folder____proof_.pdf",
+    });
+    expect(createSignedUrl).toHaveBeenCalledWith(
+      "trusted/proof.pdf",
+      60,
+      { download: "_folder____proof_.pdf" },
+    );
+  });
+
+  it.each([
+    ["missing row", null],
+    ["multiple rows", [{}, {}]],
+    ["wrong asset", [{
+      artwork_asset_id: "82000000-0000-4000-8000-000000000099",
+      storage_bucket: "private",
+      storage_object_path: "path",
+      original_filename: "proof.pdf",
+      mime_type: "application/pdf",
+      byte_size: 1,
+      effective_access_mode: "download",
+    }]],
+    ["unknown MIME", [{
+      artwork_asset_id: artworkAssetId,
+      storage_bucket: "private",
+      storage_object_path: "path",
+      original_filename: "proof.txt",
+      mime_type: "text/plain",
+      byte_size: 1,
+      effective_access_mode: "download",
+    }]],
+    ["unsafe inline SVG", [{
+      artwork_asset_id: artworkAssetId,
+      storage_bucket: "private",
+      storage_object_path: "path",
+      original_filename: "proof.svg",
+      mime_type: "image/svg+xml",
+      byte_size: 1,
+      effective_access_mode: "inline",
+    }]],
+  ])("rejects malformed trusted result: %s", async (_label, rpcData) => {
+    arrange({ rpcData });
+
+    await expect(createArtworkAssetAccess(validInput)).resolves.toEqual({
+      ok: false,
+      message: "A secure artwork link could not be created.",
+    });
+    expect(mocks.createStorageAdminClient).toHaveBeenCalledTimes(1);
+    expect(mocks.createStorageAdminClient.mock.results[0]?.value.storage.from)
+      .not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing URL", null, null],
+    ["empty URL", { signedUrl: "" }, null],
+    ["non-string URL", { signedUrl: 42 }, null],
+    ["Storage failure", null, { name: "StorageError", message: "secret" }],
+  ])("handles %s without leaking the Storage response", async (_label, signedData, signedError) => {
+    arrange({ signedData, signedError });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await createArtworkAssetAccess(validInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "A secure artwork link could not be created.",
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    ["28000", "AUTH_REQUIRED", "You are no longer authorized to access this artwork."],
+    ["42501", "NOT_AUTHORIZED", "You are no longer authorized to access this artwork."],
+    ["22023", "PLACEMENT_NOT_FOUND", "The artwork asset is no longer available."],
+    ["55000", "PLACEMENT_CANCELED", "The artwork asset is no longer available."],
+    ["22023", "ARTWORK_ASSET_NOT_FOUND", "The artwork asset is no longer available."],
+    ["55000", "ARTWORK_ASSET_STATE_CONFLICT", "The artwork asset is no longer available."],
+    ["22023", "ARTWORK_ASSET_ACCESS_INVALID", "The artwork access request is invalid."],
+    ["55000", "ARTWORK_UPLOAD_NOT_FOUND", "The artwork file could not be verified."],
+    ["55000", "ARTWORK_UPLOAD_METADATA_MISMATCH", "The artwork file did not match its recorded metadata."],
+  ])("maps exact SQLSTATE/token pair %s/%s", async (code, message, expected) => {
+    arrange({ rpcData: null, rpcError: { code, message } });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(createArtworkAssetAccess(validInput)).resolves.toEqual({
+      ok: false,
+      message: expected,
+    });
+    expect(mocks.createStorageAdminClient).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    ["wrong SQLSTATE", { code: "XX000", message: "NOT_AUTHORIZED" }],
+    ["token suffix", { code: "42501", message: "NOT_AUTHORIZED secret" }],
+    ["leading whitespace", { code: "42501", message: " NOT_AUTHORIZED" }],
+    ["trailing whitespace", { code: "42501", message: "NOT_AUTHORIZED " }],
+    ["resolver execute denial", {
+      code: "42501",
+      message: "permission denied for function resolve_artwork_asset_access",
+    }],
+    ["missing code", { message: "NOT_AUTHORIZED" }],
+    ["non-object", "NOT_AUTHORIZED"],
+  ])("keeps malformed database error generic: %s", async (_label, rpcError) => {
+    arrange({ rpcData: null, rpcError });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await createArtworkAssetAccess(validInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "A secure artwork link could not be created.",
+    });
+    expect(JSON.stringify(result)).not.toContain("private-artwork");
+    expect(JSON.stringify(result)).not.toContain("organizations/internal");
+    consoleError.mockRestore();
+  });
+
+  it("returns only safe browser fields and never returns the locator", async () => {
+    arrange();
+
+    const result = await createArtworkAssetAccess(validInput);
+    const keys = Object.keys(result).sort();
+
+    expect(keys).toEqual([
+      "effectiveAccessMode",
+      "expiresInSeconds",
+      "filename",
+      "message",
+      "mimeType",
+      "ok",
+      "url",
+    ]);
+    expect(JSON.stringify(result)).not.toContain("private-artwork");
+    expect(JSON.stringify(result)).not.toContain(
+      "organizations/internal/proof.pdf",
+    );
+    expect(JSON.stringify(result)).not.toContain(organizationId);
+    expect(JSON.stringify(result)).not.toContain(artworkAssetId);
+  });
+
+  it("keeps a missing service-role configuration failure generic", async () => {
+    arrange();
+    mocks.createStorageAdminClient.mockImplementation(() => {
+      throw new Error("STORAGE_ADMIN_CONFIGURATION_MISSING");
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await createArtworkAssetAccess(validInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "A secure artwork link could not be created.",
+    });
+    expect(JSON.stringify(result)).not.toContain("service role");
+    consoleError.mockRestore();
+  });
+
+  it("keeps a thrown signed-URL SDK exception generic", async () => {
+    const { createSignedUrl } = arrange();
+    createSignedUrl.mockRejectedValueOnce(new Error("private Storage detail"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await createArtworkAssetAccess(validInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "A secure artwork link could not be created.",
+    });
+    expect(JSON.stringify(result)).not.toContain("private Storage detail");
+    consoleError.mockRestore();
+  });
+});
+
+describe("artwork asset access primitives", () => {
+  it("keeps the production signed URL lifetime fixed at exactly 60 seconds", () => {
+    expect(ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS).toBe(60);
+  });
+
+  it.each([
+    ["parent path", "../secret.pdf", "_secret.pdf"],
+    ["Windows parent path", "..\\secret.pdf", "_secret.pdf"],
+    ["POSIX absolute path", "/private/secret.pdf", "_private_secret.pdf"],
+    ["absolute path", "C:\\private\\secret.pdf", "C__private_secret.pdf"],
+    ["control characters", "bad\u0000\u0007name.pdf", "bad__name.pdf"],
+    ["CR/LF", "bad\r\nname.pdf", "bad__name.pdf"],
+    ["quotes", "\"proof\".pdf", "_proof_.pdf"],
+    ["semicolon", "proof;name.pdf", "proof_name.pdf"],
+    ["slashes", "dir/name\\proof.pdf", "dir_name_proof.pdf"],
+    ["reserved name", "CON.txt", "_CON.txt"],
+    ["unsafe-only fallback", "<>:\"/\\|?*;", "artwork"],
+    ["empty fallback", "", "artwork"],
+    ["multiple extensions", "campaign.final.print.pdf", "campaign.final.print.pdf"],
+    ["Unicode", "設計 最終版.pdf", "設計 最終版.pdf"],
+    ["no extension", "final artwork", "final artwork"],
+  ])("sanitizes %s", (_label, input, expected) => {
+    const result = safeArtworkDownloadFilename(input);
+
+    expect(result).toBe(expected);
+    expect(result).not.toMatch(/[\u0000-\u001f\u007f-\u009f/\\<>:"|?*;]/);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it("bounds a very long base name while preserving safe extensions", () => {
+    const result = safeArtworkDownloadFilename(`${"a".repeat(300)}.tar.gz`);
+
+    expect(Array.from(result)).toHaveLength(100);
+    expect(result.endsWith(".tar.gz")).toBe(true);
+  });
 });
 
 describe("artwork asset upload actions", () => {

@@ -1,6 +1,8 @@
 "use server";
 import { redirect } from "next/navigation"; import { revalidatePath } from "next/cache"; import { createClient } from "@/lib/supabase/server"; import { getCurrentContext } from "@/lib/auth";
-import {advertiserSchema,advertiserStatusSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkRequestSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
+import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkRequestSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
+import { acceptedArtworkAssetMimeTypes, ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS, inlineSafeArtworkMimeTypes, safeArtworkDownloadFilename, type ArtworkAssetAccessMode } from "@/lib/artwork-asset-access";
+import { createStorageAdminClient } from "@/lib/supabase/storage-admin";
 const fields=(f:FormData)=>Object.fromEntries(f.entries()); const report=(op:string,e:unknown):ActionState=>{console.error(`${op} failed`,e);return{message:safeErrorMessage(e)}};
 export async function login(_:ActionState,f:FormData):Promise<ActionState>{const p=loginSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the sign-in details."};const s=await createClient();const{error}=await s.auth.signInWithPassword(p.data);if(error){console.error("Login failed",{code:error.code});return{message:"Unable to sign in. Check your credentials and try again."}}redirect("/dashboard")}
 export async function signup(_:ActionState,f:FormData):Promise<ActionState>{const p=signupSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the account details."};try{const s=await createClient();const{error}=await s.auth.signUp({...p.data,options:{emailRedirectTo:getAuthCallbackUrl()}});if(error){console.error("Signup failed",{code:error.code});return{message:"Unable to create the account. Check the form and try again."}}return{success:true,message:"If the account can be created, check your email for the next step."}}catch(e){return report("Signup",e)}}
@@ -26,6 +28,235 @@ type ArtworkWorkflowResolution={placement:ArtworkPlacement;isAssigned:boolean;st
 const canUseArtworkWorkflow=(role:string,isAssigned:boolean)=>["owner","administrator","sales_manager","designer"].includes(role)||(role==="salesperson"&&isAssigned);
 async function resolveArtworkWorkflowPlacement(supabase:ArtworkLookupClient,organizationId:string,membership:{id:string;role:string},placementId:string):Promise<ArtworkWorkflowResolution>{const{data:placement,error:lookupError}=await supabase.from("placements").select("id,campaign_id,artwork_status,assigned_membership_id,opportunity_id").eq("organization_id",organizationId).eq("id",placementId).maybeSingle();if(lookupError)return{state:report("Artwork lookup",lookupError)};if(!placement)return{state:{message:"Invalid artwork status request."}};const artworkPlacement=placement as ArtworkPlacement;const{data:opportunity,error:opportunityLookupError}=await supabase.from("opportunities").select("assigned_membership_id").eq("organization_id",organizationId).eq("id",String(artworkPlacement.opportunity_id)).maybeSingle();if(opportunityLookupError)return{state:report("Artwork lookup",opportunityLookupError)};if(!opportunity)return{state:{message:"Invalid artwork status request."}};const artworkOpportunity=opportunity as {assigned_membership_id:string|null};return{placement:artworkPlacement,isAssigned:artworkPlacement.assigned_membership_id===membership.id||artworkOpportunity.assigned_membership_id===membership.id};}
 export async function requestPlacementArtwork(_:ActionState,f:FormData):Promise<ActionState>{const{supabase,organizationId,membership}=await getCurrentContext();const p=artworkRequestSchema.safeParse({placementId:f.get("placementId"),requirementSummary:f.get("requirementSummary"),requiredAssetCount:f.get("requiredAssetCount"),dueAt:f.get("dueAt")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the artwork request."};const resolved=await resolveArtworkWorkflowPlacement(supabase as unknown as ArtworkLookupClient,organizationId,membership,p.data.placementId);if(resolved.state)return resolved.state;if(!canUseArtworkWorkflow(membership.role,resolved.isAssigned))return{message:"You are not authorized to perform that artwork transition."};const{data,error}=await supabase.rpc("request_placement_artwork",{p_org_id:organizationId,p_placement_id:p.data.placementId,p_requirement_summary:p.data.requirementSummary,p_required_asset_count:p.data.requiredAssetCount,p_due_at:p.data.dueAt});if(error)return report("Artwork request",error);const result=Array.isArray(data)?data[0]:data;if(!result?.artwork_package_id||!result?.placement_id||result.artwork_status!=="requested")return{message:"The artwork request completed but its authoritative result was unavailable."};revalidatePath("/artwork");revalidatePath(`/campaigns/${resolved.placement.campaign_id}`);return{success:true,message:"Artwork requested."}}
+
+export type ArtworkAssetAccessInput = {
+  placementId: string;
+  artworkAssetId: string;
+  accessMode: ArtworkAssetAccessMode;
+};
+
+export type ArtworkAssetAccessActionResult =
+  | {
+      ok: true;
+      message: string;
+      url: string;
+      effectiveAccessMode: ArtworkAssetAccessMode;
+      filename: string;
+      mimeType: string;
+      expiresInSeconds: number;
+    }
+  | {
+      ok: false;
+      message: string;
+    };
+
+type ArtworkAssetAccessRow = {
+  artwork_asset_id: string;
+  storage_bucket: string;
+  storage_object_path: string;
+  original_filename: string;
+  mime_type: string;
+  byte_size: number;
+  effective_access_mode: ArtworkAssetAccessMode;
+};
+
+const artworkAssetAccessErrorCodes = {
+  AUTH_REQUIRED: "28000",
+  NOT_AUTHORIZED: "42501",
+  PLACEMENT_NOT_FOUND: "22023",
+  PLACEMENT_CANCELED: "55000",
+  ARTWORK_ASSET_NOT_FOUND: "22023",
+  ARTWORK_ASSET_STATE_CONFLICT: "55000",
+  ARTWORK_ASSET_ACCESS_INVALID: "22023",
+  ARTWORK_UPLOAD_NOT_FOUND: "55000",
+  ARTWORK_UPLOAD_METADATA_MISMATCH: "55000",
+} as const;
+
+type ArtworkAssetAccessErrorToken =
+  keyof typeof artworkAssetAccessErrorCodes;
+
+function artworkAssetAccessErrorToken(
+  error: unknown,
+): ArtworkAssetAccessErrorToken | null {
+  if (
+    typeof error !== "object"
+    || error === null
+    || !("code" in error)
+    || !("message" in error)
+    || typeof error.code !== "string"
+    || typeof error.message !== "string"
+  ) {
+    return null;
+  }
+
+  const token = error.message;
+  if (!Object.hasOwn(artworkAssetAccessErrorCodes, token)) return null;
+
+  const acceptedToken = token as ArtworkAssetAccessErrorToken;
+  return error.code === artworkAssetAccessErrorCodes[acceptedToken]
+    ? acceptedToken
+    : null;
+}
+
+function mapArtworkAssetAccessError(error: unknown): string {
+  const token = artworkAssetAccessErrorToken(error);
+
+  if (token === "AUTH_REQUIRED" || token === "NOT_AUTHORIZED") {
+    return "You are no longer authorized to access this artwork.";
+  }
+  if (
+    token === "PLACEMENT_NOT_FOUND"
+    || token === "PLACEMENT_CANCELED"
+    || token === "ARTWORK_ASSET_NOT_FOUND"
+    || token === "ARTWORK_ASSET_STATE_CONFLICT"
+  ) {
+    return "The artwork asset is no longer available.";
+  }
+  if (token === "ARTWORK_ASSET_ACCESS_INVALID") {
+    return "The artwork access request is invalid.";
+  }
+  if (token === "ARTWORK_UPLOAD_NOT_FOUND") {
+    return "The artwork file could not be verified.";
+  }
+  if (token === "ARTWORK_UPLOAD_METADATA_MISMATCH") {
+    return "The artwork file did not match its recorded metadata.";
+  }
+
+  return "A secure artwork link could not be created.";
+}
+
+function isArtworkAssetAccessRow(
+  value: unknown,
+  expectedAssetId: string,
+): value is ArtworkAssetAccessRow {
+  if (!value || typeof value !== "object") return false;
+
+  const row = value as Record<string, unknown>;
+  const acceptedMimeTypes = acceptedArtworkAssetMimeTypes as readonly string[];
+  const inlineMimeTypes = inlineSafeArtworkMimeTypes as readonly string[];
+
+  return (
+    row.artwork_asset_id === expectedAssetId
+    && typeof row.storage_bucket === "string"
+    && /^[a-z0-9][a-z0-9_-]{0,62}$/.test(row.storage_bucket)
+    && typeof row.storage_object_path === "string"
+    && row.storage_object_path.trim().length > 0
+    && row.storage_object_path.length <= 1024
+    && !row.storage_object_path.startsWith("/")
+    && !row.storage_object_path.includes("//")
+    && !/(^|\/)\.\.(\/|$)/.test(row.storage_object_path)
+    && typeof row.original_filename === "string"
+    && row.original_filename.trim().length > 0
+    && row.original_filename.length <= 255
+    && typeof row.mime_type === "string"
+    && acceptedMimeTypes.includes(row.mime_type)
+    && typeof row.byte_size === "number"
+    && Number.isSafeInteger(row.byte_size)
+    && row.byte_size > 0
+    && row.byte_size <= 104857600
+    && (row.effective_access_mode === "download"
+      || (
+        row.effective_access_mode === "inline"
+        && inlineMimeTypes.includes(row.mime_type)
+      ))
+  );
+}
+
+export async function createArtworkAssetAccess(
+  input: ArtworkAssetAccessInput,
+): Promise<ArtworkAssetAccessActionResult> {
+  const parsed = artworkAssetAccessSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: "The artwork access request is invalid.",
+    };
+  }
+
+  try {
+    const { user, organizationId } = await getCurrentContext();
+    const storageAdmin = createStorageAdminClient();
+    const { data, error } = await storageAdmin.rpc(
+      "resolve_artwork_asset_access",
+      {
+        p_actor_user_id: user.id,
+        p_org_id: organizationId,
+        p_placement_id: parsed.data.placementId,
+        p_artwork_asset_id: parsed.data.artworkAssetId,
+        p_access_mode: parsed.data.accessMode,
+      },
+    );
+
+    if (error) {
+      console.error("Artwork asset access resolution failed", {
+        code: error.code,
+      });
+      return {
+        ok: false,
+        message: mapArtworkAssetAccessError(error),
+      };
+    }
+
+    const rows = Array.isArray(data) ? data : data ? [data] : [];
+    if (
+      rows.length !== 1
+      || !isArtworkAssetAccessRow(rows[0], parsed.data.artworkAssetId)
+    ) {
+      return {
+        ok: false,
+        message: "A secure artwork link could not be created.",
+      };
+    }
+
+    const resolved = rows[0];
+    const filename = safeArtworkDownloadFilename(
+      resolved.original_filename,
+    );
+    const storage = storageAdmin.storage.from(
+      resolved.storage_bucket,
+    );
+    const signed =
+      resolved.effective_access_mode === "download"
+        ? await storage.createSignedUrl(
+            resolved.storage_object_path,
+            ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
+            { download: filename },
+          )
+        : await storage.createSignedUrl(
+            resolved.storage_object_path,
+            ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
+          );
+
+    if (
+      signed.error
+      || !signed.data
+      || typeof signed.data.signedUrl !== "string"
+      || signed.data.signedUrl.trim().length === 0
+    ) {
+      console.error("Artwork asset signed URL creation failed");
+      return {
+        ok: false,
+        message: "A secure artwork link could not be created.",
+      };
+    }
+
+    return {
+      ok: true,
+      message: "Secure artwork link created.",
+      url: signed.data.signedUrl,
+      effectiveAccessMode: resolved.effective_access_mode,
+      filename,
+      mimeType: resolved.mime_type,
+      expiresInSeconds: ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
+    };
+  } catch {
+    console.error("Artwork asset access failed unexpectedly");
+    return {
+      ok: false,
+      message: "A secure artwork link could not be created.",
+    };
+  }
+}
 
 export type ArtworkAssetUploadReservationInput = {
   placementId: string;

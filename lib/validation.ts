@@ -4,6 +4,7 @@ import {
   artworkSubmissionSources,
   browserArtworkMimeTypes,
 } from "@/lib/domain/artwork";
+import { artworkAssetAccessModes } from "@/lib/artwork-asset-access";
 
 import { dollarsToCents } from "@/lib/money";
 
@@ -354,6 +355,16 @@ export const artworkAssetUploadReservationSchema = z
 export const artworkAssetIntakeLocatorSchema = z
   .object({
     intakeId: z.uuid("The artwork upload reference is invalid."),
+  })
+  .strict();
+
+export const artworkAssetAccessSchema = z
+  .object({
+    placementId: z.uuid("Select a valid artwork placement."),
+    artworkAssetId: z.uuid("Select a valid artwork asset."),
+    accessMode: z.enum(artworkAssetAccessModes, {
+      message: "Select a supported artwork access mode.",
+    }),
   })
   .strict();
 
