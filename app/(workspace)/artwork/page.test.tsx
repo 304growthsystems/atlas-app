@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  ArtworkAssetViewModel,
   ArtworkPlacementViewModel,
   ArtworkStatusGroupViewModel,
+  ArtworkVersionViewModel,
 } from "@/lib/view-models/artwork";
 
 const mocks = vi.hoisted(() => ({
@@ -102,6 +104,27 @@ vi.mock("@/components/artwork/artwork-asset-intake-recovery", () => ({
     </article>
   ),
 }));
+vi.mock("@/components/artwork/artwork-asset-access-controls", () => ({
+  ArtworkAssetAccessControls: ({
+    filename,
+    mimeType,
+  }: {
+    filename: string;
+    mimeType: string;
+  }) => (
+    <div role="group" aria-label={`Secure access for ${filename}`}>
+      {[
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "application/pdf",
+      ].includes(mimeType) && (
+        <button type="button">View {filename} securely</button>
+      )}
+      <button type="button">Download {filename} securely</button>
+    </div>
+  ),
+}));
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -140,6 +163,7 @@ function placement(
     mostRecentSubmissionLabel: "No submissions",
     assignee: "Parker Placement",
     package: null,
+    canAccessArtworkAssets: false,
     actions,
     warnings: [],
   };
@@ -171,6 +195,41 @@ function artworkPackage() {
   };
 }
 
+function immutableAsset(
+  index: number,
+  overrides: Partial<ArtworkAssetViewModel> = {},
+): ArtworkAssetViewModel {
+  return {
+    id: `82000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    assetRole: "front_panel",
+    originalFilename: `asset-${index}.png`,
+    mimeType: "image/png",
+    byteSize: 2048,
+    byteSizeLabel: "2 KiB",
+    metadata: [["Width", "800"]],
+    accessEligible: true,
+    ...overrides,
+  };
+}
+
+function immutableVersion(
+  index: number,
+  assets: ArtworkAssetViewModel[],
+  isCurrent = false,
+): ArtworkVersionViewModel {
+  return {
+    id: `83000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    versionNumber: index,
+    submissionSource: "Staff entered",
+    submittedAt: `2028-01-0${index}T10:00:00Z`,
+    submittedAtLabel: `Jan ${index}, 2028`,
+    submitter: "Devon Designer",
+    notes: null,
+    isCurrent,
+    assets,
+  };
+}
+
 describe("artwork page action integrity", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -180,6 +239,247 @@ describe("artwork page action integrity", () => {
       membership: { id: "member-1", role: "owner", status: "active" },
     });
     mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map());
+  });
+
+  it("renders secure controls for current and historical immutable assets", async () => {
+    const current = immutableVersion(2, [
+      immutableAsset(2, { originalFilename: "current-logo.png" }),
+    ], true);
+    const historical = immutableVersion(1, [
+      immutableAsset(1, { originalFilename: "historical-logo.jpg", mimeType: "image/jpeg" }),
+    ]);
+    const authorized = {
+      ...placement("secure-history", "received", "Received", [
+        { label: "Approve artwork", available: true },
+      ]),
+      package: {
+        ...artworkPackage(),
+        currentVersion: current,
+        versions: [current, historical],
+      },
+      canAccessArtworkAssets: true,
+      currentVersionNumber: 2,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [authorized],
+      groups: [group("received", [authorized])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("Current version");
+    expect(html).toContain("current-logo.png");
+    expect(html).toContain("historical-logo.jpg");
+    expect(html).toContain("View current-logo.png securely");
+    expect(html).toContain("Download current-logo.png securely");
+    expect(html).toContain("View historical-logo.jpg securely");
+    expect(html).toContain("Download historical-logo.jpg securely");
+    expect(html).toContain("Width");
+    expect(html).not.toContain("storage_bucket");
+    expect(html).not.toContain("storage_object_path");
+    expect(html).not.toContain("sha256");
+  });
+
+  it("keeps canceled placement history read-only while preserving secure asset access", async () => {
+    const current = immutableVersion(1, [
+      immutableAsset(1, { originalFilename: "canceled-proof.pdf", mimeType: "application/pdf" }),
+    ], true);
+    const canceled = {
+      ...placement("canceled-secure", "approved", "Approved", []),
+      isCanceled: true,
+      placementStatus: "canceled",
+      warnings: ["This placement is canceled and shown for historical context."],
+      package: {
+        ...artworkPackage(),
+        currentVersion: current,
+        versions: [current],
+      },
+      canAccessArtworkAssets: true,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [canceled],
+      groups: [group("approved", [canceled])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("Canceled");
+    expect(html).toContain("View canceled-proof.pdf securely");
+    expect(html).toContain("Download canceled-proof.pdf securely");
+    expect(html).not.toContain("Action available: Mark print ready");
+    expect(html).not.toContain('aria-label="Upload artwork asset');
+    expect(html).not.toContain('aria-label="Record received artwork version');
+  });
+
+  it.each([
+    ["image/png", "safe.png", true],
+    ["image/jpeg", "safe.jpg", true],
+    ["image/webp", "safe.webp", true],
+    ["application/pdf", "safe.pdf", true],
+    ["image/svg+xml", "vector.svg", false],
+  ] as const)("renders accepted %s access controls with correct inline behavior", async (mimeType, filename, hasView) => {
+    const current = immutableVersion(1, [
+      immutableAsset(1, { originalFilename: filename, mimeType }),
+    ], true);
+    const authorized = {
+      ...placement(`mime-${mimeType}`, "received", "Received", []),
+      package: {
+        ...artworkPackage(),
+        currentVersion: current,
+        versions: [current],
+      },
+      canAccessArtworkAssets: true,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [authorized],
+      groups: [group("received", [authorized])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain(`Download ${filename} securely`);
+    expect(html.includes(`View ${filename} securely`)).toBe(hasView);
+  });
+
+  it("fails closed for an unsupported asset presentation", async () => {
+    const invalid = immutableVersion(1, [
+      immutableAsset(1, {
+        id: null,
+        originalFilename: "unsafe.txt",
+        mimeType: "text/plain",
+        accessEligible: false,
+      }),
+    ], true);
+    const warned = {
+      ...placement("unsafe-asset", "received", "Received", []),
+      package: {
+        ...artworkPackage(),
+        currentVersion: invalid,
+        versions: [invalid],
+      },
+      canAccessArtworkAssets: false,
+      warnings: [
+        "One or more artwork asset records could not be verified. Secure asset access is unavailable until the data is corrected.",
+      ],
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [warned],
+      groups: [group("received", [warned])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("unsafe.txt");
+    expect(html).toContain("could not be verified");
+    expect(html).not.toContain("View unsafe.txt securely");
+    expect(html).not.toContain("Download unsafe.txt securely");
+  });
+
+  it.each([
+    "Finance",
+    "Advertiser",
+    "unassigned Salesperson",
+  ])("renders no secure controls for %s read-model denial", async () => {
+    const current = immutableVersion(1, [immutableAsset(1)], true);
+    const denied = {
+      ...placement("denied-history", "received", "Received", []),
+      package: {
+        ...artworkPackage(),
+        currentVersion: current,
+        versions: [current],
+      },
+      canAccessArtworkAssets: false,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [denied],
+      groups: [group("received", [denied])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("asset-1.png");
+    expect(html).not.toContain("View asset-1.png securely");
+    expect(html).not.toContain("Download asset-1.png securely");
+  });
+
+  it("renders secure controls for an assigned Salesperson read model", async () => {
+    const current = immutableVersion(1, [immutableAsset(1)], true);
+    const assigned = {
+      ...placement("assigned-sales", "received", "Received", []),
+      package: {
+        ...artworkPackage(),
+        currentVersion: current,
+        versions: [current],
+      },
+      canAccessArtworkAssets: true,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [assigned],
+      groups: [group("received", [assigned])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("View asset-1.png securely");
+    expect(html).toContain("Download asset-1.png securely");
+  });
+
+  it.each([
+    ["missing package", null, []],
+    ["duplicate/inconsistent package", artworkPackage(), ["Multiple artwork packages exist."]],
+    ["invalid lineage", artworkPackage(), ["Current artwork version pointer references another package."]],
+  ])("hides secure controls for %s", async (_label, packageModel, warnings) => {
+    const current = immutableVersion(1, [immutableAsset(1)], true);
+    const blocked = {
+      ...placement("blocked-history", "received", "Received", []),
+      package: packageModel
+        ? {
+            ...packageModel,
+            currentVersion: current,
+            versions: [current],
+          }
+        : null,
+      canAccessArtworkAssets: false,
+      warnings,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [blocked],
+      groups: [group("received", [blocked])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).not.toContain("View asset-1.png securely");
+    expect(html).not.toContain("Download asset-1.png securely");
+  });
+
+  it.each([
+    ["received", "Received"],
+    ["approved", "Approved"],
+    ["print_ready", "Print ready"],
+    ["revision_required", "Revision required"],
+  ] as const)("keeps secure history access visible in %s without enabling new workflow mutations", async (status, label) => {
+    const current = immutableVersion(1, [immutableAsset(1)], true);
+    const row = {
+      ...placement(`state-${status}`, status, label, []),
+      package: {
+        ...artworkPackage(),
+        currentVersion: current,
+        versions: [current],
+      },
+      canAccessArtworkAssets: true,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [row],
+      groups: [group(status, [row])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("Download asset-1.png securely");
+    expect(html).not.toContain("Approve artwork");
+    expect(html).not.toContain("Request revision");
+    expect(html).not.toContain("Mark print ready");
   });
 
   it("keeps the accepted B5B1 request form operational", async () => {

@@ -1,4 +1,5 @@
 import { permittedArtworkTransitions, type InternalRole } from "@/lib/security";
+import { acceptedArtworkAssetMimeTypes } from "@/lib/artwork-asset-access";
 
 export const ARTWORK_STATUSES = ["not_requested", "requested", "received", "revision_required", "approved", "print_ready"] as const;
 export type ArtworkStatus = (typeof ARTWORK_STATUSES)[number];
@@ -47,6 +48,7 @@ export interface ArtworkWorkspaceRawVersion {
 }
 
 export interface ArtworkWorkspaceRawAsset {
+  id: string;
   artwork_version_id: string;
   asset_role: string;
   original_filename: string;
@@ -68,12 +70,14 @@ export interface ArtworkWorkspaceRawData {
 }
 
 export interface ArtworkAssetViewModel {
+  id: string | null;
   assetRole: string;
   originalFilename: string;
   mimeType: string;
   byteSize: number;
   byteSizeLabel: string;
   metadata: Array<[string, string]>;
+  accessEligible: boolean;
 }
 
 export interface ArtworkVersionViewModel {
@@ -123,6 +127,7 @@ export interface ArtworkPlacementViewModel {
   mostRecentSubmissionLabel: string;
   assignee: string;
   package: ArtworkPackageViewModel | null;
+  canAccessArtworkAssets: boolean;
   actions: ArtworkActionViewModel[];
   warnings: string[];
 }
@@ -197,6 +202,10 @@ export function buildArtworkWorkspace(raw: ArtworkWorkspaceRawData, membership: 
   const assetsByVersion = groupBy(raw.assets, (asset) => asset.artwork_version_id);
   const versionsByPackage = groupBy(raw.versions, (version) => version.artwork_package_id);
   const versionsById = new Map(raw.versions.map((version) => [version.id, version]));
+  const assetIdCounts = raw.assets.reduce((counts, asset) => {
+    if (isUuid(asset.id)) counts.set(asset.id, (counts.get(asset.id) ?? 0) + 1);
+    return counts;
+  }, new Map<string, number>());
   const actorIsActive = membership.status === undefined || membership.status === "active";
 
   const placements = raw.placements.map((placement) => {
@@ -218,7 +227,8 @@ export function buildArtworkWorkspace(raw: ArtworkWorkspaceRawData, membership: 
       submitter: membershipLabel(memberships.get(version.submitted_by_membership_id ?? "")),
       notes: cleanText(version.notes),
       isCurrent: version.id === currentVersionId,
-      assets: (assetsByVersion.get(version.id) ?? []).map(toAssetViewModel),
+      assets: (assetsByVersion.get(version.id) ?? []).map((asset) =>
+        toAssetViewModel(asset, assetIdCounts.get(asset.id) === 1)),
     }));
     const currentVersion = mappedVersions.find((version) => version.isCurrent) ?? null;
     const mostRecentSubmission = mappedVersions[0] ?? null;
@@ -226,9 +236,19 @@ export function buildArtworkWorkspace(raw: ArtworkWorkspaceRawData, membership: 
     const recognizedArtworkStatus = isArtworkStatus(placement.artwork_status) ? placement.artwork_status : null;
     const artworkStatus = recognizedArtworkStatus ?? ARTWORK_NEEDS_ATTENTION_STATUS;
     const packageConsistency = evaluatePackageConsistency(recognizedArtworkStatus, packages, artworkPackage, versions, currentVersion, versionsById);
-    const warnings = buildWarnings({ isCanceled, recognizedArtworkStatus, packages, packageConsistency, duplicateVersionNumbers });
     const isAssigned = actorIsActive && (membership.id === placement.assigned_membership_id || membership.id === opportunity?.assigned_membership_id);
+    const hasInvalidAssets = mappedVersions.some((version) =>
+      version.assets.some((asset) => !asset.accessEligible));
+    const warnings = buildWarnings({ isCanceled, recognizedArtworkStatus, packages, packageConsistency, duplicateVersionNumbers, hasInvalidAssets });
     const canDisplayWorkflowActions = actorIsActive && !isCanceled && Boolean(recognizedArtworkStatus) && packageConsistency.isConsistent && !duplicateVersionNumbers;
+    const canAccessArtworkAssets =
+      actorIsActive
+      && canViewArtworkHistory(membership.role, isAssigned)
+      && Boolean(recognizedArtworkStatus)
+      && artworkPackage !== null
+      && packageConsistency.isConsistent
+      && !duplicateVersionNumbers
+      && !hasInvalidAssets;
 
     return {
       id: placement.id,
@@ -261,6 +281,7 @@ export function buildArtworkWorkspace(raw: ArtworkWorkspaceRawData, membership: 
         currentVersion,
         versions: mappedVersions,
       } : null,
+      canAccessArtworkAssets,
       actions: canDisplayWorkflowActions && recognizedArtworkStatus ? nextArtworkActions(recognizedArtworkStatus, membership.role, isAssigned) : [],
       warnings,
     } satisfies ArtworkPlacementViewModel;
@@ -276,14 +297,23 @@ export function buildArtworkWorkspace(raw: ArtworkWorkspaceRawData, membership: 
   };
 }
 
-function toAssetViewModel(asset: ArtworkWorkspaceRawAsset): ArtworkAssetViewModel {
+function toAssetViewModel(
+  asset: ArtworkWorkspaceRawAsset,
+  hasUniqueValidId: boolean,
+): ArtworkAssetViewModel {
+  const accessEligible =
+    hasUniqueValidId
+    && isValidArtworkAssetPresentation(asset);
+
   return {
+    id: accessEligible ? asset.id : null,
     assetRole: asset.asset_role,
     originalFilename: asset.original_filename,
     mimeType: asset.mime_type,
     byteSize: asset.byte_size,
     byteSizeLabel: formatBytes(asset.byte_size),
     metadata: safeMetadata(asset.metadata),
+    accessEligible,
   };
 }
 
@@ -332,13 +362,47 @@ function evaluatePackageConsistency(status: ArtworkStatus | null, packages: Artw
   return { isConsistent: warnings.length === 0, warnings };
 }
 
-function buildWarnings({ isCanceled, recognizedArtworkStatus, packages, packageConsistency, duplicateVersionNumbers }: { isCanceled: boolean; recognizedArtworkStatus: ArtworkStatus | null; packages: ArtworkWorkspaceRawPackage[]; packageConsistency: PackageConsistencyResult; duplicateVersionNumbers: boolean }): string[] {
+function buildWarnings({ isCanceled, recognizedArtworkStatus, packages, packageConsistency, duplicateVersionNumbers, hasInvalidAssets }: { isCanceled: boolean; recognizedArtworkStatus: ArtworkStatus | null; packages: ArtworkWorkspaceRawPackage[]; packageConsistency: PackageConsistencyResult; duplicateVersionNumbers: boolean; hasInvalidAssets: boolean }): string[] {
   const warnings: string[] = [];
   if (isCanceled) warnings.push("This placement is canceled and shown for historical context.");
   if (!recognizedArtworkStatus) warnings.push("Artwork status unavailable.");
   warnings.push(...packageConsistency.warnings);
   if (packages.length === 1 && duplicateVersionNumbers) warnings.push("Duplicate artwork version numbers exist for this package. Workflow actions are unavailable until the data is corrected.");
+  if (hasInvalidAssets) warnings.push("One or more artwork asset records could not be verified. Secure asset access is unavailable until the data is corrected.");
   return warnings;
+}
+
+function canViewArtworkHistory(role: string, isAssigned: boolean): boolean {
+  return ["owner", "administrator", "sales_manager", "designer"].includes(role)
+    || (role === "salesperson" && isAssigned);
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_PATTERN.test(value);
+}
+
+function isValidArtworkAssetPresentation(
+  asset: ArtworkWorkspaceRawAsset,
+): boolean {
+  return isUuid(asset.id)
+    && typeof asset.artwork_version_id === "string"
+    && asset.artwork_version_id.length > 0
+    && /^[a-z][a-z0-9_]{0,79}$/.test(asset.asset_role)
+    && typeof asset.original_filename === "string"
+    && asset.original_filename.trim().length > 0
+    && asset.original_filename.length <= 255
+    && !asset.original_filename.includes("/")
+    && !asset.original_filename.includes("\\")
+    && typeof asset.mime_type === "string"
+    && (acceptedArtworkAssetMimeTypes as readonly string[]).includes(
+      asset.mime_type,
+    )
+    && Number.isSafeInteger(asset.byte_size)
+    && asset.byte_size >= 1
+    && asset.byte_size <= 104857600;
 }
 
 function safeMetadata(metadata: unknown): Array<[string, string]> {

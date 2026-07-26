@@ -102,7 +102,7 @@ describe("getArtworkWorkspace", () => {
       expect(record.eq).toContainEqual(["organization_id", organizationId]);
     }
     const assetSelect = records.find((record) => record.table === "artwork_assets")?.select ?? "";
-    expect(assetSelect).toBe("artwork_version_id,asset_role,original_filename,mime_type,byte_size,metadata");
+    expect(assetSelect).toBe("id,artwork_version_id,asset_role,original_filename,mime_type,byte_size,metadata");
     expect(assetSelect).not.toContain("storage_bucket");
     expect(assetSelect).not.toContain("storage_object_path");
     expect(assetSelect).not.toContain("sha256_checksum");

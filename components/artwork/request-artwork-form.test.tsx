@@ -41,6 +41,7 @@ function placement(overrides: Partial<ArtworkPlacementViewModel> = {}): ArtworkP
     mostRecentSubmissionLabel: "No submissions",
     assignee: "Parker Placement",
     package: null,
+    canAccessArtworkAssets: false,
     actions: [{ label: "Request artwork", available: true }],
     warnings: [],
     ...overrides,

@@ -232,7 +232,7 @@ describe("artwork workspace view model", () => {
       placements: [placement({ artwork_status: "received" })],
       packages: [artworkPackage({ current_version_id: "version-1" })],
       versions: [version()],
-      assets: [{ artwork_version_id: "version-1", asset_role: "logo", original_filename: "logo.png", mime_type: "image/png", byte_size: 1536, metadata: { width_px: 800, signed_url: "secret", secret_metadata_key: "hidden" }, storage_bucket: "private", storage_object_path: "path/logo.png", sha256_checksum: "abc", signed_url: "secret" } as never],
+      assets: [{ id: "82000000-0000-4000-8000-000000000001", artwork_version_id: "version-1", asset_role: "logo", original_filename: "logo.png", mime_type: "image/png", byte_size: 1536, metadata: { width_px: 800, signed_url: "secret", secret_metadata_key: "hidden" }, storage_bucket: "private", storage_object_path: "path/logo.png", sha256_checksum: "abc", signed_url: "secret" } as never],
     }), activeOwner, now);
 
     const serialized = JSON.stringify(workspace);
@@ -260,9 +260,131 @@ describe("artwork workspace view model", () => {
       placements: [placement({ artwork_status: "received" })],
       packages: [artworkPackage({ current_version_id: "version-1" })],
       versions: [version()],
-      assets: [{ artwork_version_id: "version-1", asset_role: "logo", original_filename: "logo.png", mime_type: "image/png", byte_size: -1, metadata: ["malformed"] }],
+      assets: [{ id: "82000000-0000-4000-8000-000000000001", artwork_version_id: "version-1", asset_role: "logo", original_filename: "logo.png", mime_type: "image/png", byte_size: -1, metadata: ["malformed"] }],
     });
     expect(item.package?.currentVersion?.assets[0].byteSizeLabel).toBe("0 B");
     expect(item.package?.currentVersion?.assets[0].metadata).toEqual([]);
+  });
+
+  it.each([
+    ["owner", { id: "membership-owner", role: "owner", status: "active" }, true],
+    ["administrator", { id: "membership-admin", role: "administrator", status: "active" }, true],
+    ["sales manager", { id: "membership-manager", role: "sales_manager", status: "active" }, true],
+    ["designer", { id: "membership-designer", role: "designer", status: "active" }, true],
+    ["placement-assigned salesperson", { id: "membership-sales-placement", role: "salesperson", status: "active" }, true],
+    ["opportunity-assigned salesperson", { id: "membership-sales-opportunity", role: "salesperson", status: "active" }, true],
+    ["unassigned salesperson", { id: "membership-unassigned", role: "salesperson", status: "active" }, false],
+    ["finance", { id: "membership-finance", role: "finance", status: "active" }, false],
+    ["advertiser", { id: "membership-advertiser", role: "advertiser", status: "active" }, false],
+    ["inactive owner profile", { id: "membership-owner", role: "owner", status: "inactive" }, false],
+    ["inactive designer membership", { id: "membership-designer", role: "designer", status: "archived" }, false],
+  ] as const)("applies secure history eligibility for %s", (_label, actor, expected) => {
+    const item = buildOne({
+      ...consistentReceived(),
+      assets: [{
+        id: "82000000-0000-4000-8000-000000000001",
+        artwork_version_id: "version-1",
+        asset_role: "logo",
+        original_filename: "logo.png",
+        mime_type: "image/png",
+        byte_size: 1536,
+        metadata: {},
+      }],
+    }, actor);
+
+    expect(item.canAccessArtworkAssets).toBe(expected);
+  });
+
+  it("keeps canceled placement history eligible while workflow mutations remain unavailable", () => {
+    const item = buildOne({
+      ...consistentReceived("approved"),
+      placements: [placement({
+        artwork_status: "approved",
+        status: "canceled",
+        canceled_at: "2026-07-19T11:00:00Z",
+      })],
+      assets: [{
+        id: "82000000-0000-4000-8000-000000000001",
+        artwork_version_id: "version-1",
+        asset_role: "proof",
+        original_filename: "proof.pdf",
+        mime_type: "application/pdf",
+        byte_size: 2048,
+        metadata: {},
+      }],
+    });
+
+    expect(item.isCanceled).toBe(true);
+    expect(item.canAccessArtworkAssets).toBe(true);
+    expect(item.actions).toEqual([]);
+    expectWarning(item.warnings, "historical context");
+  });
+
+  it.each([
+    ["missing asset ID", { id: "" }],
+    ["malformed asset ID", { id: "not-an-asset-id" }],
+    ["duplicate asset ID", null],
+    ["unsupported MIME", { mime_type: "text/plain" }],
+    ["malformed MIME", { mime_type: " IMAGE/PNG " }],
+    ["invalid filename", { original_filename: "../logo.png" }],
+    ["invalid size", { byte_size: 0 }],
+  ])("fails secure access closed for %s", (_label, assetOverride) => {
+    const baseAsset = {
+      id: "82000000-0000-4000-8000-000000000001",
+      artwork_version_id: "version-1",
+      asset_role: "logo",
+      original_filename: "logo.png",
+      mime_type: "image/png",
+      byte_size: 1536,
+      metadata: {},
+    };
+    const assets = assetOverride === null
+      ? [baseAsset, { ...baseAsset }]
+      : [{ ...baseAsset, ...assetOverride }];
+    const item = buildOne({
+      ...consistentReceived(),
+      assets,
+    });
+
+    expect(item.canAccessArtworkAssets).toBe(false);
+    expect(item.package?.versions[0].assets.every(
+      (asset) => !asset.accessEligible,
+    )).toBe(true);
+    expectWarning(item.warnings, "could not be verified");
+    expect(item.package?.versions[0].assets.every(
+      (asset) => asset.id === null,
+    )).toBe(true);
+  });
+
+  it("keeps SVG download-eligible but does not classify unknown MIME as accessible", () => {
+    const svg = buildOne({
+      ...consistentReceived(),
+      assets: [{
+        id: "82000000-0000-4000-8000-000000000001",
+        artwork_version_id: "version-1",
+        asset_role: "logo",
+        original_filename: "logo.svg",
+        mime_type: "image/svg+xml",
+        byte_size: 1536,
+        metadata: {},
+      }],
+    });
+    const unknown = buildOne({
+      ...consistentReceived(),
+      assets: [{
+        id: "82000000-0000-4000-8000-000000000002",
+        artwork_version_id: "version-1",
+        asset_role: "logo",
+        original_filename: "logo.bin",
+        mime_type: "application/octet-stream",
+        byte_size: 1536,
+        metadata: {},
+      }],
+    });
+
+    expect(svg.package?.versions[0].assets[0].accessEligible).toBe(true);
+    expect(svg.canAccessArtworkAssets).toBe(true);
+    expect(unknown.package?.versions[0].assets[0].accessEligible).toBe(false);
+    expect(unknown.canAccessArtworkAssets).toBe(false);
   });
 });

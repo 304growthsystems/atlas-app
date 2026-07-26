@@ -51,7 +51,7 @@ export async function getArtworkWorkspace({ supabase, organizationId, membership
   const packageIds = unique(packages.map((item) => item.id));
   const versions = await fetchByIds<ArtworkWorkspaceRawVersion>(supabase, "artwork_versions", "id,artwork_package_id,version_number,submission_source,submitted_at,submitted_by_membership_id,notes", organizationId, packageIds, "version_number", "artwork_package_id", false);
   const versionIds = unique(versions.map((version) => version.id));
-  const assets = await fetchByIds<ArtworkWorkspaceRawAsset>(supabase, "artwork_assets", "artwork_version_id,asset_role,original_filename,mime_type,byte_size,metadata", organizationId, versionIds, "asset_role", "artwork_version_id");
+  const assets = await fetchByIds<ArtworkWorkspaceRawAsset>(supabase, "artwork_assets", "id,artwork_version_id,asset_role,original_filename,mime_type,byte_size,metadata", organizationId, versionIds, "asset_role", "artwork_version_id");
   const membershipIds = unique([
     ...placements.flatMap((placement: { assigned_membership_id: string | null }) => [placement.assigned_membership_id]),
     ...opportunities.flatMap((opportunity: { assigned_membership_id: string | null }) => [opportunity.assigned_membership_id]),
