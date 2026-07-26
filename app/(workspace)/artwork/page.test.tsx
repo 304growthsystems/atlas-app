@@ -40,6 +40,42 @@ vi.mock("@/components/artwork/artwork-asset-upload-form", () => ({
     </form>
   ),
 }));
+vi.mock("@/components/artwork/artwork-intake-consumption-form", () => ({
+  ArtworkIntakeConsumptionForm: ({
+    campaignName,
+    currentArtworkStatus,
+    requiredAssetCount,
+    uploadedIntakes,
+  }: {
+    campaignName: string;
+    currentArtworkStatus: "requested" | "revision_required";
+    requiredAssetCount: number;
+    uploadedIntakes: Array<{
+      originalFilename: string;
+      assetRoleLabel: string;
+      mimeType: string;
+      byteSizeLabel: string;
+      uploadedAtLabel: string;
+    }>;
+  }) => (
+    <form
+      aria-label={
+        currentArtworkStatus === "requested"
+          ? `Record received artwork version for ${campaignName}`
+          : `Submit revised artwork version for ${campaignName}`
+      }
+    >
+      <p>Select at least {requiredAssetCount} uploaded assets.</p>
+      {uploadedIntakes.map((row) => (
+        <article key={row.originalFilename}>
+          {row.originalFilename} · {row.assetRoleLabel} · {row.mimeType} ·{" "}
+          {row.byteSizeLabel} · {row.uploadedAtLabel}
+        </article>
+      ))}
+      <button type="submit">Record artwork version</button>
+    </form>
+  ),
+}));
 vi.mock("@/components/artwork/artwork-asset-intake-recovery", () => ({
   ArtworkAssetIntakeRecovery: ({
     originalFilename,
@@ -282,7 +318,7 @@ describe("artwork page action integrity", () => {
   it.each([
     ["requested", "Requested", "Record received version"],
     ["revision_required", "Revision required", "Submit revised version"],
-  ] as const)("renders uploaded assets safely for authorized %s artwork", async (status, label, actionLabel) => {
+  ] as const)("renders the working consumption form with uploaded assets for authorized %s artwork", async (status, label, actionLabel) => {
     const uploadable = {
       ...placement("uploaded-safe", status, label, [
         { label: actionLabel, available: true },
@@ -307,18 +343,94 @@ describe("artwork page action integrity", () => {
 
     const html = renderToStaticMarkup(await ArtworkPage());
 
-    expect(html).toContain("Artwork asset intake");
-    expect(html).toContain("Uploaded assets");
+    expect(html).toContain(
+      status === "requested"
+        ? "Record received artwork version for Campaign uploaded-safe"
+        : "Submit revised artwork version for Campaign uploaded-safe",
+    );
     expect(html).toContain("final-front.png");
     expect(html).toContain("Front panel");
     expect(html).toContain("image/png");
     expect(html).toContain("2 MiB");
-    expect(html).toContain("Uploaded — awaiting version");
+    expect(html).toContain("Jan 1, 2028, 10:05 AM");
+    expect(html).toContain("Select at least 1 uploaded assets.");
     expect(html).toContain('aria-label="Upload artwork asset');
+    expect(html).not.toContain(`Action available: ${actionLabel}`);
     expect(html).not.toContain("81000000-0000-4000-8000-000000000001");
     expect(html).not.toContain("artwork-assets");
     expect(html).not.toContain("organizations/");
   });
+
+  it("keeps consumption unavailable when no finalized uploaded intake exists", async () => {
+    const requested = {
+      ...placement("no-uploaded-intake", "requested", "Requested", [
+        { label: "Record received version", available: true },
+      ]),
+      package: artworkPackage(),
+      requiredAssetCount: 1,
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [requested],
+      groups: [group("requested", [requested])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain('aria-label="Upload artwork asset');
+    expect(html).not.toContain(
+      'aria-label="Record received artwork version',
+    );
+    expect(html).toContain("Action available: Record received version");
+  });
+
+  it.each([
+    ["unauthorized", "requested", false, [], []],
+    ["canceled", "requested", true, [{ label: "Record received version", available: true }], []],
+    ["inconsistent", "requested", false, [{ label: "Record received version", available: true }], ["Package integrity warning"]],
+    ["not requested", "not_requested", false, [{ label: "Request artwork", available: true }], []],
+    ["received", "received", false, [{ label: "Request revision", available: true }], []],
+    ["approved", "approved", false, [{ label: "Mark print ready", available: true }], []],
+    ["print ready", "print_ready", false, [], []],
+  ] as const)(
+    "does not add consumption to %s placement even when an uploaded row is present",
+    async (_label, status, isCanceled, actions, warnings) => {
+      const blocked = {
+        ...placement(
+          "blocked-consumption",
+          status,
+          status.replaceAll("_", " "),
+          [...actions],
+        ),
+        isCanceled,
+        package: status === "not_requested" ? null : artworkPackage(),
+        warnings: [...warnings],
+      };
+      mocks.getArtworkWorkspace.mockResolvedValue({
+        placements: [blocked],
+        groups: [group(status, [blocked])],
+      });
+      mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map([[
+        "blocked-consumption",
+        [recoveryRow({
+          placementId: "blocked-consumption",
+          status: "uploaded",
+          reservationState: null,
+          uploadedAtLabel: "Jan 1, 2028, 10:05 AM",
+          canRetryFinalize: false,
+          canAbandon: false,
+        })],
+      ]]));
+
+      const html = renderToStaticMarkup(await ArtworkPage());
+
+      expect(html).not.toContain(
+        'aria-label="Record received artwork version',
+      );
+      expect(html).not.toContain(
+        'aria-label="Submit revised artwork version',
+      );
+    },
+  );
 
   it("renders the creator recovery row separately from the working upload form", async () => {
     const uploadable = {

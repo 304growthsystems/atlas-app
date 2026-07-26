@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, createAdvertiser, createCampaign, finalizeArtworkAssetUpload, recordPlacementArtworkVersion, requestPlacementArtwork, reserveArtworkAssetUpload, transitionArtwork } from "./actions";
+import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createCampaign, finalizeArtworkAssetUpload, recordPlacementArtworkVersion, requestPlacementArtwork, reserveArtworkAssetUpload, transitionArtwork } from "./actions";
 
 const advertiserForm = () => {
   const form = new FormData();
@@ -817,5 +817,512 @@ describe("artwork asset upload actions", () => {
 
     expect(result.success).not.toBe(true);
     expect(mocks.context).not.toHaveBeenCalled();
+  });
+});
+
+describe("consumeArtworkAssetIntakesIntoVersion", () => {
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const placementId = "80000000-0000-4000-8000-000000000001";
+  const campaignId = "50000000-0000-4000-8000-000000000001";
+  const intakeId = (index: number) =>
+    `81000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  const validInput = {
+    placementId,
+    intakeIds: [intakeId(2), intakeId(1)],
+    submissionSource: "advertiser_supplied",
+    notes: "  Final supplied artwork  ",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function arrangeConsumption({
+    rpcData = [{
+      version_id: "91000000-0000-4000-8000-000000000001",
+      version_number: 1,
+      consumed_intake_count: 2,
+      artwork_status: "received",
+      replayed: false,
+    }],
+    rpcError = null,
+    placement = { id: placementId, campaign_id: campaignId },
+    placementError = null,
+  }: {
+    rpcData?: unknown;
+    rpcError?: unknown;
+    placement?: unknown;
+    placementError?: unknown;
+  } = {}) {
+    const rpc = vi.fn().mockResolvedValue({
+      data: rpcData,
+      error: rpcError,
+    });
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: placement,
+      error: placementError,
+    });
+    const placementIdEq = vi.fn(() => ({ maybeSingle }));
+    const organizationEq = vi.fn(() => ({ eq: placementIdEq }));
+    const select = vi.fn(() => ({ eq: organizationEq }));
+    const from = vi.fn(() => ({ select }));
+
+    mocks.context.mockResolvedValue({
+      supabase: { from, rpc },
+      organizationId,
+      membership: {
+        id: "30000000-0000-4000-8000-000000000001",
+        role: "owner",
+      },
+    });
+
+    return { from, select, organizationEq, placementIdEq, rpc };
+  }
+
+  function expectSafeGenericConsumptionFailure(result: unknown) {
+    expect(result).toEqual({
+      ok: false,
+      message: "The artwork version could not be recorded.",
+      refreshRecommended: false,
+    });
+    const serialized = JSON.stringify(result);
+    for (const forbidden of [
+      "28000",
+      "42501",
+      "22023",
+      "55000",
+      "AUTH_REQUIRED",
+      "NOT_AUTHORIZED",
+      "ARTWORK_VERSION_STATE_CONFLICT",
+      "authorized",
+      "workflow",
+      "secret",
+      placementId,
+      campaignId,
+      ...validInput.intakeIds,
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  }
+
+  it("derives organization and campaign server-side and sends only exact ordered RPC arguments", async () => {
+    const { from, select, organizationEq, placementIdEq, rpc } =
+      arrangeConsumption();
+
+    const result = await consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    expect(from).toHaveBeenCalledWith("placements");
+    expect(select).toHaveBeenCalledWith("id,campaign_id");
+    expect(organizationEq).toHaveBeenCalledWith(
+      "organization_id",
+      organizationId,
+    );
+    expect(placementIdEq).toHaveBeenCalledWith("id", placementId);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith(
+      "consume_artwork_asset_intakes_into_version",
+      {
+        p_org_id: organizationId,
+        p_placement_id: placementId,
+        p_intake_ids: [intakeId(2), intakeId(1)],
+        p_submission_source: "advertiser_supplied",
+        p_notes: "Final supplied artwork",
+      },
+    );
+    const rpcPayload = JSON.stringify(rpc.mock.calls);
+    expect(rpcPayload).not.toContain("p_assets");
+    expect(rpcPayload).not.toContain("bucket");
+    expect(rpcPayload).not.toContain("path");
+    expect(rpcPayload).not.toContain("membership");
+    expect(result).toEqual({
+      ok: true,
+      message: "Artwork version recorded.",
+      replayed: false,
+      refreshRecommended: false,
+    });
+    expect(JSON.stringify(result)).not.toContain("91000000");
+    expect(JSON.stringify(result)).not.toContain(intakeId(1));
+  });
+
+  it("normalizes blank notes to null for exact replay compatibility", async () => {
+    const { rpc } = arrangeConsumption();
+
+    await consumeArtworkAssetIntakesIntoVersion({
+      ...validInput,
+      notes: "   ",
+    });
+
+    expect(rpc).toHaveBeenCalledWith(
+      "consume_artwork_asset_intakes_into_version",
+      expect.objectContaining({ p_notes: null }),
+    );
+  });
+
+  it("maps an exact replay to the accepted safe success", async () => {
+    arrangeConsumption({
+      rpcData: [{
+        version_id: "91000000-0000-4000-8000-000000000001",
+        version_number: 1,
+        consumed_intake_count: 2,
+        artwork_status: "received",
+        replayed: true,
+      }],
+    });
+
+    await expect(
+      consumeArtworkAssetIntakesIntoVersion(validInput),
+    ).resolves.toEqual({
+      ok: true,
+      message: "Artwork version was already recorded.",
+      replayed: true,
+      refreshRecommended: false,
+    });
+  });
+
+  it("revalidates only artwork and the trusted placement campaign on success", async () => {
+    arrangeConsumption();
+
+    await consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    expect(mocks.revalidatePath.mock.calls).toEqual([
+      ["/artwork"],
+      [`/campaigns/${campaignId}`],
+    ]);
+  });
+
+  it.each([
+    ["duplicate IDs", { intakeIds: [intakeId(1), intakeId(1)] }, "intakeIds"],
+    ["no IDs", { intakeIds: [] }, "intakeIds"],
+    ["too many IDs", { intakeIds: Array.from({ length: 51 }, (_, index) => intakeId(index + 1)) }, "intakeIds"],
+    ["invalid source", { submissionSource: "email" }, "submissionSource"],
+    ["overlong notes", { notes: "x".repeat(2001) }, "notes"],
+  ])("rejects %s before trusted context", async (_label, override, field) => {
+    const result = await consumeArtworkAssetIntakesIntoVersion({
+      ...validInput,
+      ...override,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.fieldErrors?.[field]).toBeTruthy();
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it("rejects browser organization, auth, asset, and Storage fields without reflecting their names", async () => {
+    const result = await consumeArtworkAssetIntakesIntoVersion({
+      ...validInput,
+      organizationId: "attacker",
+      membershipId: "attacker",
+      assets: [{ storage_bucket: "secret", storage_object_path: "secret" }],
+    } as typeof validInput);
+
+    expect(result.ok).toBe(false);
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("organizationId");
+    expect(JSON.stringify(result)).not.toContain("membershipId");
+    expect(JSON.stringify(result)).not.toContain("storage");
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+
+  it("fails safely when the placement is outside the active organization", async () => {
+    const { rpc } = arrangeConsumption({ placement: null });
+
+    await expect(
+      consumeArtworkAssetIntakesIntoVersion(validInput),
+    ).resolves.toEqual({
+      ok: false,
+      message: "This artwork placement is no longer available.",
+      refreshRecommended: true,
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["28000", "AUTH_REQUIRED", "no longer authorized"],
+    ["42501", "NOT_AUTHORIZED", "no longer authorized"],
+    ["22023", "PLACEMENT_NOT_FOUND", "no longer available"],
+    ["55000", "PLACEMENT_CANCELED", "canceled placement"],
+    ["55000", "ARTWORK_VERSION_STATE_CONFLICT", "workflow changed"],
+    ["22023", "ARTWORK_INTAKE_INVALID", "current artwork requirements"],
+    ["22023", "ARTWORK_INTAKE_NOT_FOUND", "selected uploads are no longer available"],
+    ["55000", "ARTWORK_INTAKE_STATE_CONFLICT", "no longer uploaded"],
+    ["55000", "ARTWORK_UPLOAD_NOT_FOUND", "could not be verified"],
+    ["55000", "ARTWORK_UPLOAD_METADATA_MISMATCH", "finalized metadata"],
+  ])("maps exact database token %s/%s safely and recommends refresh", async (code, databaseMessage, safeText) => {
+    arrangeConsumption({
+      rpcError: {
+        code,
+        message: databaseMessage,
+        details: "internal details secret",
+        hint: "internal hint secret",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain(safeText);
+    expect(result.refreshRecommended).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("accepts only deliberate leading and trailing message whitespace", async () => {
+    arrangeConsumption({
+      rpcError: {
+        code: "55000",
+        message: " \tARTWORK_VERSION_STATE_CONFLICT\r\n",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    await expect(
+      consumeArtworkAssetIntakesIntoVersion(validInput),
+    ).resolves.toEqual({
+      ok: false,
+      message:
+        "The artwork workflow changed. Refresh the workspace and try again.",
+      refreshRecommended: true,
+    });
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    ["28000", "AUTH_REQUIRED secret"],
+    ["28000", "prefix AUTH_REQUIRED"],
+    ["28000", "AUTH_REQUIRED suffix"],
+    ["42501", "NOT_AUTHORIZED_BUT_DIFFERENT"],
+    ["55000", "ARTWORK_VERSION_STATE_CONFLICT additional text"],
+    ["28000", "auth_required"],
+    ["28000", "AUTH_REQUIRED\nsecret"],
+    ["55000", "AUTH_REQUIRED"],
+    ["XX000", "ARTWORK_VERSION_STATE_CONFLICT"],
+    ["55000", "UNKNOWN_CONSUMPTION_TOKEN"],
+  ])("keeps near-miss database failure %s/%s generic", async (code, databaseMessage) => {
+    arrangeConsumption({
+      rpcError: {
+        code,
+        message: databaseMessage,
+        details: "AUTH_REQUIRED",
+        hint: "ARTWORK_VERSION_STATE_CONFLICT",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The artwork version could not be recorded.",
+      refreshRecommended: false,
+    });
+    expect(JSON.stringify(result)).not.toContain(databaseMessage);
+    expect(result.message).not.toContain("authorized");
+    expect(result.message).not.toContain("workflow");
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    [
+      "numeric code",
+      { code: 55000, message: "ARTWORK_VERSION_STATE_CONFLICT" },
+    ],
+    [
+      "object code",
+      {
+        code: { value: "55000" },
+        message: "ARTWORK_VERSION_STATE_CONFLICT",
+      },
+    ],
+    [
+      "null code",
+      { code: null, message: "ARTWORK_VERSION_STATE_CONFLICT" },
+    ],
+    ["numeric message", { code: "55000", message: 55000 }],
+    [
+      "object message",
+      {
+        code: "55000",
+        message: { token: "ARTWORK_VERSION_STATE_CONFLICT" },
+      },
+    ],
+    ["null message", { code: "55000", message: null }],
+  ])("keeps a returned RPC error with %s generic", async (_label, rpcError) => {
+    arrangeConsumption({ rpcError });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const operation = consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    await expect(operation).resolves.toBeDefined();
+    expectSafeGenericConsumptionFailure(await operation);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    [
+      "details",
+      {
+        code: "28000",
+        message: "UNKNOWN_CONSUMPTION_TOKEN",
+        details: "AUTH_REQUIRED",
+      },
+    ],
+    [
+      "hint",
+      {
+        code: "55000",
+        message: "UNKNOWN_CONSUMPTION_TOKEN",
+        hint: "ARTWORK_VERSION_STATE_CONFLICT",
+      },
+    ],
+    [
+      "an arbitrary nested property",
+      {
+        code: "42501",
+        message: "UNKNOWN_CONSUMPTION_TOKEN",
+        metadata: { nested: { token: "NOT_AUTHORIZED" } },
+      },
+    ],
+  ])("does not trust an exact token found only in %s", async (_label, rpcError) => {
+    arrangeConsumption({ rpcError });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const operation = consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    await expect(operation).resolves.toBeDefined();
+    expectSafeGenericConsumptionFailure(await operation);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    [
+      "a native Error",
+      new Error(`raw RPC secret ${placementId} ARTWORK_VERSION_STATE_CONFLICT`),
+    ],
+    ["a partial PostgREST-shaped object", { code: "55000" }],
+    ["an empty object", {}],
+  ])("contains returned unexpected RPC error shape %s", async (_label, rpcError) => {
+    arrangeConsumption({ rpcError });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const operation = consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    await expect(operation).resolves.toBeDefined();
+    expectSafeGenericConsumptionFailure(await operation);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    [
+      "a null rejection from the mocked RPC boundary",
+      null,
+    ],
+    [
+      "an unexpected rejected RPC dependency promise",
+      new Error(`raw rejected RPC secret ${campaignId} 55000`),
+    ],
+  ])("contains %s", async (_label, rejection) => {
+    const { rpc } = arrangeConsumption();
+    rpc.mockRejectedValueOnce(rejection);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const operation = consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    await expect(operation).resolves.toBeDefined();
+    expectSafeGenericConsumptionFailure(await operation);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("contains a synchronously thrown RPC dependency exception", async () => {
+    const { rpc } = arrangeConsumption();
+    rpc.mockImplementationOnce(() => {
+      throw new Error(`raw thrown RPC secret ${intakeId(1)} 42501`);
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const operation = consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    await expect(operation).resolves.toBeDefined();
+    expectSafeGenericConsumptionFailure(await operation);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("contains a rejected trusted-context dependency promise", async () => {
+    mocks.context.mockRejectedValueOnce(
+      new Error(`raw context secret ${organizationId} AUTH_REQUIRED`),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const operation = consumeArtworkAssetIntakesIntoVersion(validInput);
+
+    await expect(operation).resolves.toBeDefined();
+    expectSafeGenericConsumptionFailure(await operation);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("maps unknown database and malformed success results generically", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    arrangeConsumption({
+      rpcError: {
+        code: "XX000",
+        message: "function table bucket path internal UUID secret",
+      },
+    });
+
+    const databaseFailure =
+      await consumeArtworkAssetIntakesIntoVersion(validInput);
+    expect(databaseFailure).toEqual({
+      ok: false,
+      message: "The artwork version could not be recorded.",
+      refreshRecommended: false,
+    });
+    expect(JSON.stringify(databaseFailure)).not.toContain("secret");
+
+    vi.clearAllMocks();
+    arrangeConsumption({
+      rpcData: [{
+        version_id: "91000000-0000-4000-8000-000000000001",
+        version_number: 1,
+        consumed_intake_count: 1,
+        artwork_status: "received",
+        replayed: false,
+      }],
+    });
+    const malformed = await consumeArtworkAssetIntakesIntoVersion(validInput);
+    expect(malformed).toEqual({
+      ok: false,
+      message: "The artwork version could not be recorded.",
+      refreshRecommended: true,
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });

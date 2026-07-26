@@ -365,6 +365,51 @@ export const artworkAssetIntakeLocatorSchema = z
   })
   .strict();
 
+const artworkConsumptionNotesSchema = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim().length === 0
+      ? null
+      : value,
+  z
+    .string({
+      error: "Notes must be text.",
+    })
+    .trim()
+    .min(1, "Notes cannot be blank.")
+    .max(2000, "Notes must be 2000 characters or fewer.")
+    .nullish()
+    .transform((value) => value ?? null),
+);
+
+export const artworkIntakeConsumptionSchema = z
+  .object({
+    placementId: z.uuid("Select a valid artwork placement."),
+    intakeIds: z
+      .array(z.uuid("Select a valid uploaded asset."))
+      .min(1, "Select at least one uploaded asset.")
+      .max(50, "Select no more than 50 uploaded assets."),
+    submissionSource: z.enum(artworkSubmissionSources, {
+      message: "Select a submission source.",
+    }),
+    notes: artworkConsumptionNotesSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const seen = new Set<string>();
+
+    value.intakeIds.forEach((intakeId, index) => {
+      if (seen.has(intakeId)) {
+        context.addIssue({
+          code: "custom",
+          path: ["intakeIds", index],
+          message: "Select each uploaded asset only once.",
+        });
+      }
+
+      seen.add(intakeId);
+    });
+  });
+
 export const artworkRequestSchema = z.object({
   placementId: z.uuid(),
 

@@ -4,6 +4,7 @@ import { ApplicationHeader } from "@/components/application-shell/application-he
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ArtworkAssetIntakeRecovery } from "@/components/artwork/artwork-asset-intake-recovery";
 import { ArtworkAssetUploadForm } from "@/components/artwork/artwork-asset-upload-form";
+import { ArtworkIntakeConsumptionForm } from "@/components/artwork/artwork-intake-consumption-form";
 import { RequestArtworkForm } from "@/components/artwork/request-artwork-form";
 import { ModuleEmptyState } from "@/components/modules/module-empty-state";
 import { getCurrentContext } from "@/lib/auth";
@@ -56,7 +57,24 @@ function ArtworkPlacementCard({
 }) {
   const canRequestArtwork = canRenderRequestArtworkForm(placement);
   const canUploadArtworkAsset = canRenderArtworkAssetUploadForm(placement);
-  const disabledActions = placement.actions.filter((action) => action.label !== "Request artwork");
+  const uploadedIntakes = intakeRecovery.filter(
+    (row) => row.status === "uploaded",
+  );
+  const canConsumeArtworkIntakes =
+    canRenderArtworkIntakeConsumptionForm(placement, intakeRecovery);
+  const workingConsumptionAction = canConsumeArtworkIntakes
+    ? placement.artworkStatus === "requested"
+      ? "Record received version"
+      : "Submit revised version"
+    : null;
+  const disabledActions = placement.actions.filter(
+    (action) =>
+      action.label !== "Request artwork"
+      && action.label !== workingConsumptionAction,
+  );
+  const intakeRowsOutsideConsumption = canConsumeArtworkIntakes
+    ? intakeRecovery.filter((row) => row.status !== "uploaded")
+    : intakeRecovery;
 
   return <article className="rounded-xl border border-slate-200 p-4">
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -83,11 +101,28 @@ function ArtworkPlacementCard({
     <div className="mt-4 flex flex-wrap items-center gap-3">
       {canRequestArtwork && <RequestArtworkForm placementId={placement.id} campaignName={placement.campaignName} advertiserName={placement.advertiserName} artworkStatus={placement.artworkStatusLabel} />}
       {canUploadArtworkAsset && placement.package && <ArtworkAssetUploadForm placementId={placement.id} campaignName={placement.campaignName} advertiserName={placement.advertiserName} artworkStatus={placement.artworkStatusLabel} requirementSummary={placement.package.requirementSummary} requiredAssetCount={placement.package.requiredAssetCount} />}
-      {disabledActions.length ? disabledActions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : !canRequestArtwork && <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
-      <span className="text-xs text-slate-500">{canUploadArtworkAsset ? "Version workflow remains read-only" : "Read-only workspace"}</span>
+      {disabledActions.length ? disabledActions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : !canRequestArtwork && !canConsumeArtworkIntakes && <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
+      <span className="text-xs text-slate-500">{canConsumeArtworkIntakes ? "Trusted intake version workflow available" : canUploadArtworkAsset ? "Version workflow remains read-only" : "Read-only workspace"}</span>
     </div>
-    {intakeRecovery.length > 0 && (
-      <ArtworkAssetIntakeSection rows={intakeRecovery} />
+    {canConsumeArtworkIntakes && placement.package && (
+      <ArtworkIntakeConsumptionForm
+        placementId={placement.id}
+        campaignName={placement.campaignName}
+        advertiserName={placement.advertiserName}
+        currentArtworkStatus={placement.artworkStatus as "requested" | "revision_required"}
+        requiredAssetCount={placement.package.requiredAssetCount}
+        uploadedIntakes={uploadedIntakes.map((row) => ({
+          intakeId: row.intakeId,
+          originalFilename: row.originalFilename,
+          assetRoleLabel: row.assetRoleLabel,
+          mimeType: row.expectedMimeType,
+          byteSizeLabel: row.expectedByteSizeLabel,
+          uploadedAtLabel: row.uploadedAtLabel ?? "Not available",
+        }))}
+      />
+    )}
+    {intakeRowsOutsideConsumption.length > 0 && (
+      <ArtworkAssetIntakeSection rows={intakeRowsOutsideConsumption} />
     )}
     <details className="mt-4 rounded-xl bg-slate-50 p-4">
       <summary className="cursor-pointer text-sm font-bold text-slate-900">Inspect package and version history</summary>
@@ -216,4 +251,12 @@ export function canRenderArtworkAssetUploadForm(
     && placement.actions.some(
       (action) => action.available && action.label === expectedAction,
     );
+}
+
+export function canRenderArtworkIntakeConsumptionForm(
+  placement: ArtworkPlacementViewModel,
+  intakeRecovery: ArtworkAssetIntakeRecoveryViewModel[],
+): boolean {
+  return canRenderArtworkAssetUploadForm(placement)
+    && intakeRecovery.some((row) => row.status === "uploaded");
 }

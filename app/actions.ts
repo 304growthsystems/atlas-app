@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation"; import { revalidatePath } from "next/cache"; import { createClient } from "@/lib/supabase/server"; import { getCurrentContext } from "@/lib/auth";
-import {advertiserSchema,advertiserStatusSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkRequestSchema,artworkStatusSchema,artworkVersionSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,pathKeyedValidationErrors,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
+import {advertiserSchema,advertiserStatusSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkRequestSchema,artworkStatusSchema,artworkVersionSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,pathKeyedValidationErrors,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
 const fields=(f:FormData)=>Object.fromEntries(f.entries()); const report=(op:string,e:unknown):ActionState=>{console.error(`${op} failed`,e);return{message:safeErrorMessage(e)}};
 export async function login(_:ActionState,f:FormData):Promise<ActionState>{const p=loginSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the sign-in details."};const s=await createClient();const{error}=await s.auth.signInWithPassword(p.data);if(error){console.error("Login failed",{code:error.code});return{message:"Unable to sign in. Check your credentials and try again."}}redirect("/dashboard")}
 export async function signup(_:ActionState,f:FormData):Promise<ActionState>{const p=signupSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the account details."};try{const s=await createClient();const{error}=await s.auth.signUp({...p.data,options:{emailRedirectTo:getAuthCallbackUrl()}});if(error){console.error("Signup failed",{code:error.code});return{message:"Unable to create the account. Check the form and try again."}}return{success:true,message:"If the account can be created, check your email for the next step."}}catch(e){return report("Signup",e)}}
@@ -331,6 +331,250 @@ export async function abandonArtworkAssetUpload(
       retryable: false,
       mayAbandon: false,
     };
+  }
+}
+
+export type ArtworkIntakeConsumptionInput = {
+  placementId: string;
+  intakeIds: string[];
+  submissionSource: string;
+  notes: string | null;
+};
+
+export type ArtworkIntakeConsumptionActionResult =
+  | {
+      ok: true;
+      message: string;
+      replayed: boolean;
+      refreshRecommended: false;
+    }
+  | {
+      ok: false;
+      message: string;
+      fieldErrors?: Record<string, string[]>;
+      formErrors?: string[];
+      refreshRecommended: boolean;
+    };
+
+function consumptionFailure(
+  message: string,
+  refreshRecommended: boolean,
+): ArtworkIntakeConsumptionActionResult {
+  return { ok: false, message, refreshRecommended };
+}
+
+const artworkIntakeConsumptionErrorCodes = {
+  AUTH_REQUIRED: "28000",
+  NOT_AUTHORIZED: "42501",
+  PLACEMENT_NOT_FOUND: "22023",
+  PLACEMENT_CANCELED: "55000",
+  ARTWORK_VERSION_STATE_CONFLICT: "55000",
+  ARTWORK_INTAKE_INVALID: "22023",
+  ARTWORK_INTAKE_NOT_FOUND: "22023",
+  ARTWORK_INTAKE_STATE_CONFLICT: "55000",
+  ARTWORK_UPLOAD_NOT_FOUND: "55000",
+  ARTWORK_UPLOAD_METADATA_MISMATCH: "55000",
+} as const;
+
+type ArtworkIntakeConsumptionErrorToken =
+  keyof typeof artworkIntakeConsumptionErrorCodes;
+
+function artworkIntakeConsumptionErrorToken(
+  error: unknown,
+): ArtworkIntakeConsumptionErrorToken | null {
+  if (
+    typeof error !== "object"
+    || error === null
+    || !("code" in error)
+    || !("message" in error)
+    || typeof error.code !== "string"
+    || typeof error.message !== "string"
+  ) {
+    return null;
+  }
+
+  const token = error.message.trim();
+  if (!Object.hasOwn(artworkIntakeConsumptionErrorCodes, token)) {
+    return null;
+  }
+
+  const acceptedToken = token as ArtworkIntakeConsumptionErrorToken;
+  return error.code === artworkIntakeConsumptionErrorCodes[acceptedToken]
+    ? acceptedToken
+    : null;
+}
+
+function mapArtworkIntakeConsumptionError(
+  error: unknown,
+): ArtworkIntakeConsumptionActionResult {
+  const token = artworkIntakeConsumptionErrorToken(error);
+
+  if (token === "AUTH_REQUIRED" || token === "NOT_AUTHORIZED") {
+    return consumptionFailure(
+      "You are no longer authorized to record this artwork version.",
+      true,
+    );
+  }
+  if (token === "PLACEMENT_NOT_FOUND") {
+    return consumptionFailure(
+      "This artwork placement is no longer available.",
+      true,
+    );
+  }
+  if (token === "PLACEMENT_CANCELED") {
+    return consumptionFailure(
+      "Artwork cannot be recorded for a canceled placement.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_VERSION_STATE_CONFLICT") {
+    return consumptionFailure(
+      "The artwork workflow changed. Refresh the workspace and try again.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_INTAKE_INVALID") {
+    return consumptionFailure(
+      "The selected uploads do not meet the current artwork requirements.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_INTAKE_NOT_FOUND") {
+    return consumptionFailure(
+      "One or more selected uploads are no longer available.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_INTAKE_STATE_CONFLICT") {
+    return consumptionFailure(
+      "One or more selected uploads are no longer uploaded.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_UPLOAD_NOT_FOUND") {
+    return consumptionFailure(
+      "An uploaded asset could not be verified.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_UPLOAD_METADATA_MISMATCH") {
+    return consumptionFailure(
+      "An uploaded asset did not match its finalized metadata.",
+      true,
+    );
+  }
+
+  return consumptionFailure(
+    "The artwork version could not be recorded.",
+    false,
+  );
+}
+
+export async function consumeArtworkAssetIntakesIntoVersion(
+  input: ArtworkIntakeConsumptionInput,
+): Promise<ArtworkIntakeConsumptionActionResult> {
+  const parsed = artworkIntakeConsumptionSchema.safeParse(input);
+  if (!parsed.success) {
+    const flattened = parsed.error.flatten();
+    return {
+      ok: false,
+      message: "Review the artwork version details.",
+      fieldErrors: flattened.fieldErrors,
+      formErrors: flattened.formErrors.length
+        ? ["The submitted artwork version details are invalid."]
+        : undefined,
+      refreshRecommended: false,
+    };
+  }
+
+  try {
+  const { supabase, organizationId } = await getCurrentContext();
+  const { data: placement, error: placementError } = await (
+    supabase as unknown as ArtworkLookupClient
+  )
+    .from("placements")
+    .select("id,campaign_id")
+    .eq("organization_id", organizationId)
+    .eq("id", parsed.data.placementId)
+    .maybeSingle();
+
+  if (placementError) {
+    console.error("Artwork intake consumption placement lookup failed");
+    return consumptionFailure(
+      "The artwork placement could not be verified.",
+      true,
+    );
+  }
+  if (!placement || typeof placement !== "object") {
+    return consumptionFailure(
+      "This artwork placement is no longer available.",
+      true,
+    );
+  }
+
+  const trustedPlacement = placement as {
+    id?: unknown;
+    campaign_id?: unknown;
+  };
+  if (
+    trustedPlacement.id !== parsed.data.placementId
+    || typeof trustedPlacement.campaign_id !== "string"
+  ) {
+    return consumptionFailure(
+      "This artwork placement is no longer available.",
+      true,
+    );
+  }
+
+  const { data, error } = await supabase.rpc(
+    "consume_artwork_asset_intakes_into_version",
+    {
+      p_org_id: organizationId,
+      p_placement_id: parsed.data.placementId,
+      p_intake_ids: parsed.data.intakeIds,
+      p_submission_source: parsed.data.submissionSource,
+      p_notes: parsed.data.notes,
+    },
+  );
+
+  if (error) {
+    console.error("Artwork intake consumption failed", { code: error.code });
+    return mapArtworkIntakeConsumptionError(error);
+  }
+
+  const result = Array.isArray(data) ? data[0] : data;
+  if (
+    !result
+    || typeof result.version_id !== "string"
+    || !Number.isInteger(result.version_number)
+    || result.version_number < 1
+    || result.consumed_intake_count !== parsed.data.intakeIds.length
+    || result.artwork_status !== "received"
+    || typeof result.replayed !== "boolean"
+  ) {
+    return consumptionFailure(
+      "The artwork version could not be recorded.",
+      true,
+    );
+  }
+
+  revalidatePath("/artwork");
+  revalidatePath(`/campaigns/${trustedPlacement.campaign_id}`);
+
+  return {
+    ok: true,
+    message: result.replayed
+      ? "Artwork version was already recorded."
+      : "Artwork version recorded.",
+    replayed: result.replayed,
+    refreshRecommended: false,
+  };
+  } catch {
+    console.error("Artwork intake consumption failed unexpectedly");
+    return consumptionFailure(
+      "The artwork version could not be recorded.",
+      false,
+    );
   }
 }
 
