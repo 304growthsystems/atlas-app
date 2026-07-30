@@ -44,6 +44,7 @@ function placement(overrides: Partial<ArtworkPlacementViewModel> = {}): ArtworkP
     canAccessArtworkAssets: false,
     canRequestCurrentArtworkRevision: false,
     canApproveCurrentArtwork: false,
+    canReleaseCurrentArtworkForPrint: false,
     actions: [{ label: "Request artwork", available: true }],
     warnings: [],
     ...overrides,

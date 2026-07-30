@@ -6,6 +6,7 @@ import { ArtworkAssetIntakeRecovery } from "@/components/artwork/artwork-asset-i
 import { ArtworkAssetAccessControls } from "@/components/artwork/artwork-asset-access-controls";
 import { ArtworkAssetUploadForm } from "@/components/artwork/artwork-asset-upload-form";
 import { ArtworkIntakeConsumptionForm } from "@/components/artwork/artwork-intake-consumption-form";
+import { ArtworkPrintReadyForm } from "@/components/artwork/artwork-print-ready-form";
 import { ArtworkReviewForm } from "@/components/artwork/artwork-review-form";
 import { RequestArtworkForm } from "@/components/artwork/request-artwork-form";
 import { ModuleEmptyState } from "@/components/modules/module-empty-state";
@@ -72,7 +73,8 @@ function ArtworkPlacementCard({
   const disabledActions = placement.actions.filter(
     (action) =>
       action.label !== "Request artwork"
-      && action.label !== workingConsumptionAction,
+      && action.label !== workingConsumptionAction
+      && action.label !== "Mark print ready",
   );
   const intakeRowsOutsideConsumption = canConsumeArtworkIntakes
     ? intakeRecovery.filter((row) => row.status !== "uploaded")
@@ -214,8 +216,9 @@ function ArtworkAssetIntakeSection({
 function CurrentVersion({ placement }: { placement: ArtworkPlacementViewModel }) {
   const version = placement.package?.currentVersion ?? null;
   const canRenderReview = canRenderArtworkReviewForm(placement);
+  const canRenderPrintReadyRelease = canRenderArtworkPrintReadyForm(placement);
 
-  return <section aria-label="Current version" className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="font-bold">Current version</h4>{version ? <><div className="mt-3 grid gap-3 md:grid-cols-2"><SummaryItem label="Version" value={`Version ${version.versionNumber}`} /><SummaryItem label="Submission source" value={version.submissionSource} /><SummaryItem label="Submitted" value={version.submittedAtLabel} /><SummaryItem label="Submitted by" value={version.submitter} /><SummaryItem label="Notes" value={version.notes ?? "No notes"} /><SummaryItem label="Asset count" value={String(version.assets.length)} /></div><AssetSummary version={version} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} />{canRenderReview && <ArtworkReviewForm placementId={placement.id} expectedVersionId={version.id} canRequestRevision={placement.canRequestCurrentArtworkRevision} canApprove={placement.canApproveCurrentArtwork} currentVersionLabel={`Version ${version.versionNumber}`} />}</> : <p className="mt-2 text-sm text-slate-500">No current version is available.</p>}</section>;
+  return <section aria-label="Current version" className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="font-bold">Current version</h4>{version ? <><div className="mt-3 grid gap-3 md:grid-cols-2"><SummaryItem label="Version" value={`Version ${version.versionNumber}`} /><SummaryItem label="Submission source" value={version.submissionSource} /><SummaryItem label="Submitted" value={version.submittedAtLabel} /><SummaryItem label="Submitted by" value={version.submitter} /><SummaryItem label="Notes" value={version.notes ?? "No notes"} /><SummaryItem label="Asset count" value={String(version.assets.length)} /></div><AssetSummary version={version} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} />{canRenderReview && <ArtworkReviewForm placementId={placement.id} expectedVersionId={version.id} canRequestRevision={placement.canRequestCurrentArtworkRevision} canApprove={placement.canApproveCurrentArtwork} currentVersionLabel={`Version ${version.versionNumber}`} />}{canRenderPrintReadyRelease && <ArtworkPrintReadyForm placementId={placement.id} expectedVersionId={version.id} canReleaseForPrint={placement.canReleaseCurrentArtworkForPrint} currentVersionLabel={`Version ${version.versionNumber}`} />}</> : <p className="mt-2 text-sm text-slate-500">No current version is available.</p>}</section>;
 }
 
 function VersionHistory({ versions, placementId, canAccessAssets }: { versions: ArtworkVersionViewModel[]; placementId: string; canAccessAssets: boolean }) {
@@ -279,4 +282,16 @@ export function canRenderArtworkReviewForm(
       placement.canRequestCurrentArtworkRevision
       || placement.canApproveCurrentArtwork
     );
+}
+
+export function canRenderArtworkPrintReadyForm(
+  placement: ArtworkPlacementViewModel,
+): boolean {
+  return placement.artworkStatus === "approved"
+    && !placement.isCanceled
+    && placement.warnings.length === 0
+    && placement.package !== null
+    && placement.package.currentVersion !== null
+    && placement.package.currentVersion.isCurrent
+    && placement.canReleaseCurrentArtworkForPrint;
 }

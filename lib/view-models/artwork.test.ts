@@ -141,24 +141,97 @@ describe("artwork workspace view model", () => {
     expect(labels(owner.actions)).toEqual(["Request revision", "Approve artwork"]);
     expect(owner.canRequestCurrentArtworkRevision).toBe(true);
     expect(owner.canApproveCurrentArtwork).toBe(true);
+    expect(owner.canReleaseCurrentArtworkForPrint).toBe(false);
     expect(labels(administrator.actions)).toEqual(["Request revision", "Approve artwork"]);
     expect(administrator.canRequestCurrentArtworkRevision).toBe(true);
     expect(administrator.canApproveCurrentArtwork).toBe(true);
+    expect(administrator.canReleaseCurrentArtworkForPrint).toBe(false);
     expect(labels(manager.actions)).toEqual(["Request revision"]);
     expect(manager.canRequestCurrentArtworkRevision).toBe(true);
     expect(manager.canApproveCurrentArtwork).toBe(false);
+    expect(manager.canReleaseCurrentArtworkForPrint).toBe(false);
     expect(labels(designer.actions)).toEqual(["Request revision"]);
     expect(designer.canRequestCurrentArtworkRevision).toBe(true);
     expect(designer.canApproveCurrentArtwork).toBe(false);
-    expect(labels(buildOne(consistentReceived("approved"), { id: "membership-designer", role: "designer", status: "active" }).actions)).toEqual(["Mark print ready"]);
+    const approvedDesigner = buildOne(consistentReceived("approved"), { id: "membership-designer", role: "designer", status: "active" });
+    expect(labels(approvedDesigner.actions)).toEqual(["Mark print ready"]);
+    expect(approvedDesigner.canReleaseCurrentArtworkForPrint).toBe(true);
     const finance = buildOne(consistentReceived(), { id: "membership-finance", role: "finance", status: "active" });
     const advertiser = buildOne(consistentReceived(), { id: "membership-advertiser", role: "advertiser", status: "active" });
     expect(finance.actions).toEqual([]);
     expect(finance.canRequestCurrentArtworkRevision).toBe(false);
     expect(finance.canApproveCurrentArtwork).toBe(false);
+    expect(finance.canReleaseCurrentArtworkForPrint).toBe(false);
     expect(advertiser.actions).toEqual([]);
     expect(advertiser.canRequestCurrentArtworkRevision).toBe(false);
     expect(advertiser.canApproveCurrentArtwork).toBe(false);
+    expect(advertiser.canReleaseCurrentArtworkForPrint).toBe(false);
+  });
+
+  it.each([
+    ["owner", { id: "membership-owner", role: "owner", status: "active" }, true],
+    ["administrator", { id: "membership-admin", role: "administrator", status: "active" }, true],
+    ["designer", { id: "membership-designer", role: "designer", status: "active" }, true],
+    ["sales manager", { id: "membership-manager", role: "sales_manager", status: "active" }, false],
+    ["placement-assigned salesperson", { id: "membership-sales-placement", role: "salesperson", status: "active" }, false],
+    ["opportunity-assigned salesperson", { id: "membership-sales-opportunity", role: "salesperson", status: "active" }, false],
+    ["unassigned salesperson", { id: "membership-unassigned", role: "salesperson", status: "active" }, false],
+    ["finance", { id: "membership-finance", role: "finance", status: "active" }, false],
+    ["advertiser", { id: "membership-advertiser", role: "advertiser", status: "active" }, false],
+    ["inactive owner", { id: "membership-owner", role: "owner", status: "inactive" }, false],
+  ] as const)("derives print-ready release eligibility for %s", (_label, actor, expected) => {
+    const item = buildOne(consistentReceived("approved"), actor);
+
+    expect(item.canReleaseCurrentArtworkForPrint).toBe(expected);
+  });
+
+  it.each<ArtworkStatus>([
+    "not_requested",
+    "requested",
+    "received",
+    "revision_required",
+    "print_ready",
+  ])("denies print-ready release eligibility for %s placements", (status) => {
+    const state = status === "not_requested"
+      ? { placements: [placement({ artwork_status: status })], packages: [], versions: [] }
+      : status === "requested"
+        ? { placements: [placement({ artwork_status: status })] }
+        : consistentReceived(status);
+
+    expect(buildOne(state).canReleaseCurrentArtworkForPrint).toBe(false);
+  });
+
+  it("fails print-ready release eligibility closed for invalid current-version state", () => {
+    const states = [
+      buildOne({ placements: [placement({ artwork_status: "approved", status: "canceled", canceled_at: "2026-07-19T11:00:00Z" })], packages: [artworkPackage({ current_version_id: "version-1" })], versions: [version()] }),
+      buildOne({ placements: [placement({ artwork_status: "approved" })], packages: [], versions: [] }),
+      buildOne({ placements: [placement({ artwork_status: "approved" })], packages: [artworkPackage({ id: "package-a" }), artworkPackage({ id: "package-b" })], versions: [] }),
+      buildOne({ placements: [placement({ artwork_status: "approved" })], packages: [artworkPackage({ current_version_id: null })], versions: [version()] }),
+      buildOne({ placements: [placement({ artwork_status: "approved" })], packages: [artworkPackage({ current_version_id: "missing-version" })], versions: [version()] }),
+      buildOne({ placements: [placement({ artwork_status: "approved" })], packages: [artworkPackage({ current_version_id: "version-other" })], versions: [version({ id: "version-other", artwork_package_id: "package-other" })] }),
+      buildOne({ ...consistentReceived("approved"), packages: [artworkPackage({ current_version_id: "version-a" })], versions: [version({ id: "version-b", version_number: 2, artwork_package_id: "package-1" }), version({ id: "version-a", version_number: 2, artwork_package_id: "package-1" })] }),
+      buildOne({ ...consistentReceived("approved"), versions: [version({ version_number: 0, submitted_at: "not-a-date" })] }),
+      buildOne({ ...consistentReceived("approved"), assets: [{ id: "bad-asset-id", artwork_version_id: "version-1", asset_role: "logo", original_filename: "logo.png", mime_type: "image/png", byte_size: 1536, metadata: {} }] }),
+    ];
+
+    for (const item of states) {
+      expect(item.canReleaseCurrentArtworkForPrint).toBe(false);
+    }
+  });
+
+  it("does not make historical versions print-ready release targets", () => {
+    const item = buildOne({
+      ...consistentReceived("approved"),
+      packages: [artworkPackage({ current_version_id: "version-2" })],
+      versions: [
+        version({ id: "version-1", version_number: 1 }),
+        version({ id: "version-2", version_number: 2 }),
+      ],
+    });
+
+    expect(item.canReleaseCurrentArtworkForPrint).toBe(true);
+    expect(item.package?.currentVersion?.id).toBe("version-2");
+    expect(item.package?.versions.find((entry) => entry.id === "version-1")?.isCurrent).toBe(false);
   });
 
   it("authorizes assigned Salespeople through placement or same-organization opportunity assignment only", () => {
