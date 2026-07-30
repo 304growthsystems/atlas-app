@@ -413,6 +413,35 @@ export const artworkIntakeConsumptionSchema = z
     });
   });
 
+export const artworkReviewSchema = z
+  .object({
+    placementId: z.uuid("Select a valid artwork placement."),
+    expectedVersionId: z.uuid("Select a valid artwork version."),
+    decision: z.enum(["request_revision", "approve"], {
+      message: "Select a supported artwork review decision.",
+    }),
+    notes: z.union([
+      z
+        .string({
+          error: "Review notes must be text.",
+        })
+        .refine(
+          (value) => codePointLength(value) <= 10_000,
+          "Review notes are too long.",
+        ),
+      z.null(),
+    ]),
+  })
+  .strict();
+
+export const artworkReviewResultSchema = z.object({
+  review_decision_id: z.uuid(),
+  artwork_version_id: z.uuid(),
+  decision: z.enum(["request_revision", "approve"]),
+  artwork_status: z.enum(["revision_required", "approved"]),
+  replayed: z.boolean(),
+});
+
 export const artworkRequestSchema = z.object({
   placementId: z.uuid(),
 

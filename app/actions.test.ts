@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/storage-admin", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, finalizeArtworkAssetUpload, requestPlacementArtwork, reserveArtworkAssetUpload, transitionArtwork } from "./actions";
+import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, finalizeArtworkAssetUpload, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork } from "./actions";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
   safeArtworkDownloadFilename,
@@ -165,12 +165,12 @@ describe("transitionArtwork", () => {
     placementAssignedMembershipId = membershipId,
     opportunityAssignedMembershipId = membershipId,
     opportunityId = "70000000-0000-4000-8000-000000000001",
-    artworkStatus = "received",
+    artworkStatus = "approved",
     lookupError = null,
     opportunityLookupError = null,
     opportunityMissing = false,
     rpcError = null,
-    rpcData = [{ authoritative_placement_id: "80000000-0000-4000-8000-000000000001", campaign_id: "50000000-0000-4000-8000-000000000001", artwork_status: "revision_required" }],
+    rpcData = [{ authoritative_placement_id: "80000000-0000-4000-8000-000000000001", campaign_id: "50000000-0000-4000-8000-000000000001", artwork_status: "print_ready" }],
   }: { role?: string; membershipId?: string; placementAssignedMembershipId?: string; opportunityAssignedMembershipId?: string; opportunityId?: string; artworkStatus?: string; lookupError?: unknown; opportunityLookupError?: unknown; opportunityMissing?: boolean; rpcError?: unknown; rpcData?: unknown } = {}) {
     const rpc = vi.fn().mockResolvedValue({ data: rpcData, error: rpcError });
     const placementMaybeSingle = vi.fn().mockResolvedValue({
@@ -216,12 +216,12 @@ describe("transitionArtwork", () => {
   it("sends the active organization and placement to the authoritative RPC", async () => {
     const { rpc } = arrangeContext();
 
-    await transitionArtwork({}, artworkForm());
+    await transitionArtwork({}, artworkForm({ status: "print_ready" }));
 
     expect(rpc).toHaveBeenCalledWith("transition_artwork_status", {
       org_id: "20000000-0000-4000-8000-000000000001",
       placement_id: "80000000-0000-4000-8000-000000000001",
-      new_status: "revision_required",
+      new_status: "print_ready",
     });
   });
 
@@ -234,30 +234,39 @@ describe("transitionArtwork", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it.each(["revision_required", "approved"])(
+    "blocks the generic received-to-%s review bypass before context lookup",
+    async (status) => {
+      const state = await transitionArtwork({}, artworkForm({ status }));
+
+      expect(state).toEqual({
+        message: "Use the artwork review workflow to review received artwork.",
+      });
+      expect(mocks.context).not.toHaveBeenCalled();
+    },
+  );
+
   it("denies unauthorized application-level transitions before the RPC", async () => {
     const { rpc } = arrangeContext({ role: "finance" });
 
-    const state = await transitionArtwork({}, artworkForm());
+    const state = await transitionArtwork(
+      {},
+      artworkForm({ status: "print_ready" }),
+    );
 
     expect(state).toEqual({ message: "You are not authorized to perform that artwork transition." });
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("allows a salesperson assigned through the linked opportunity precheck", async () => {
-    const membershipId = "30000000-0000-4000-8000-000000000010";
-    const { rpc, opportunityEqOrganization, opportunityEqOpportunity } = arrangeContext({
-      role: "salesperson",
-      membershipId,
-      placementAssignedMembershipId: "30000000-0000-4000-8000-000000000003",
-      opportunityAssignedMembershipId: membershipId,
-      opportunityId: "70000000-0000-4000-8000-000000000010",
+  it("does not load assignment context for a generic review-edge bypass", async () => {
+    arrangeContext({ role: "salesperson" });
+
+    const state = await transitionArtwork({}, artworkForm());
+
+    expect(state).toEqual({
+      message: "Use the artwork review workflow to review received artwork.",
     });
-
-    await transitionArtwork({}, artworkForm());
-
-    expect(opportunityEqOrganization).toHaveBeenCalledWith("organization_id", "20000000-0000-4000-8000-000000000001");
-    expect(opportunityEqOpportunity).toHaveBeenCalledWith("id", "70000000-0000-4000-8000-000000000010");
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.context).not.toHaveBeenCalled();
   });
 
   it("does not broaden assignment when the linked opportunity is not in the active organization", async () => {
@@ -268,7 +277,10 @@ describe("transitionArtwork", () => {
       opportunityMissing: true,
     });
 
-    const state = await transitionArtwork({}, artworkForm());
+    const state = await transitionArtwork(
+      {},
+      artworkForm({ status: "print_ready" }),
+    );
 
     expect(state).toEqual({ message: "Invalid artwork status request." });
     expect(rpc).not.toHaveBeenCalled();
@@ -278,7 +290,10 @@ describe("transitionArtwork", () => {
     const { rpc } = arrangeContext({ rpcError: { message: "INVALID_ARTWORK_TRANSITION internal details" } });
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
-    const state = await transitionArtwork({}, artworkForm());
+    const state = await transitionArtwork(
+      {},
+      artworkForm({ status: "print_ready" }),
+    );
 
     expect(state).toEqual({ message: "That artwork status transition is not permitted." });
     expect(rpc).toHaveBeenCalledTimes(1);
@@ -289,9 +304,11 @@ describe("transitionArtwork", () => {
   it("revalidates artwork and campaign paths after success", async () => {
     arrangeContext();
 
-    await expect(transitionArtwork({}, artworkForm())).resolves.toEqual({
+    await expect(
+      transitionArtwork({}, artworkForm({ status: "print_ready" })),
+    ).resolves.toEqual({
       success: true,
-      message: "Artwork moved to revision required.",
+      message: "Artwork moved to print ready.",
     });
 
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/artwork");
@@ -1518,6 +1535,591 @@ describe("consumeArtworkAssetIntakesIntoVersion", () => {
       message: "The artwork version could not be recorded.",
       refreshRecommended: true,
     });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});
+
+describe("reviewCurrentArtworkVersion", () => {
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const membershipId = "30000000-0000-4000-8000-000000000001";
+  const placementId = "80000000-0000-4000-8000-000000000001";
+  const versionId = "91000000-0000-4000-8000-000000000001";
+  const decisionId = "92000000-0000-4000-8000-000000000001";
+  const validRevisionInput = {
+    placementId,
+    expectedVersionId: versionId,
+    decision: "request_revision" as const,
+    notes: "  Please replace the low-resolution logo.  ",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function arrangeReview({
+    rpcData = [{
+      review_decision_id: decisionId,
+      artwork_version_id: versionId,
+      decision: "request_revision",
+      artwork_status: "revision_required",
+      replayed: false,
+    }],
+    rpcError = null,
+  }: {
+    rpcData?: unknown;
+    rpcError?: unknown;
+  } = {}) {
+    const rpc = vi.fn().mockResolvedValue({
+      data: rpcData,
+      error: rpcError,
+    });
+    const mutations = {
+      insert: vi.fn(),
+      update: vi.fn(),
+      upsert: vi.fn(),
+      delete: vi.fn(),
+    };
+    const from = vi.fn(() => mutations);
+
+    mocks.context.mockResolvedValue({
+      supabase: { rpc, from },
+      user: { id: "10000000-0000-4000-8000-000000000001" },
+      organizationId,
+      membership: {
+        id: membershipId,
+        organization_id: organizationId,
+        role: "owner",
+      },
+    });
+
+    return { rpc, from, mutations };
+  }
+
+  it("derives trusted context and sends the exact revision RPC argument object", async () => {
+    const { rpc, from, mutations } = arrangeReview();
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(mocks.context).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("review_current_artwork_version", {
+      p_org_id: organizationId,
+      p_placement_id: placementId,
+      p_expected_version_id: versionId,
+      p_decision: "request_revision",
+      p_notes: "  Please replace the low-resolution logo.  ",
+    });
+    expect(from).not.toHaveBeenCalled();
+    expect(mutations.insert).not.toHaveBeenCalled();
+    expect(mutations.update).not.toHaveBeenCalled();
+    expect(mutations.upsert).not.toHaveBeenCalled();
+    expect(mutations.delete).not.toHaveBeenCalled();
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+      "transition_artwork_status",
+    );
+    expect(result).toEqual({
+      ok: true,
+      message: "Artwork revision was requested.",
+      decision: "request_revision",
+      artworkStatus: "revision_required",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it("accepts exactly 10,000 raw Unicode/newline characters without rewriting notes", async () => {
+    const notes = "😀\n".repeat(5_000);
+    const { rpc } = arrangeReview();
+
+    const result = await reviewCurrentArtworkVersion({
+      ...validRevisionInput,
+      notes,
+    });
+
+    expect(Array.from(notes)).toHaveLength(10_000);
+    expect(notes).toHaveLength(15_000);
+    expect(rpc).toHaveBeenCalledWith("review_current_artwork_version", {
+      p_org_id: organizationId,
+      p_placement_id: placementId,
+      p_expected_version_id: versionId,
+      p_decision: "request_revision",
+      p_notes: notes,
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("accepts approval with null notes and returns only the safe result", async () => {
+    const { rpc } = arrangeReview({
+      rpcData: [{
+        review_decision_id: decisionId,
+        artwork_version_id: versionId,
+        decision: "approve",
+        artwork_status: "approved",
+        replayed: false,
+        organization_id: organizationId,
+        reviewing_membership_id: membershipId,
+        reviewer_id: "secret-reviewer",
+        artwork_package_id: "secret-package",
+        storage_bucket: "secret-bucket",
+        storage_object_path: "secret-path",
+        audit_event: { details: "secret-audit" },
+      }],
+    });
+
+    const result = await reviewCurrentArtworkVersion({
+      placementId,
+      expectedVersionId: versionId,
+      decision: "approve",
+      notes: null,
+    });
+
+    expect(rpc).toHaveBeenCalledWith("review_current_artwork_version", {
+      p_org_id: organizationId,
+      p_placement_id: placementId,
+      p_expected_version_id: versionId,
+      p_decision: "approve",
+      p_notes: null,
+    });
+    expect(result).toEqual({
+      ok: true,
+      message: "Artwork was approved.",
+      decision: "approve",
+      artworkStatus: "approved",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    const serialized = JSON.stringify(result);
+    for (const forbidden of [
+      decisionId,
+      versionId,
+      organizationId,
+      membershipId,
+      "reviewer",
+      "package",
+      "storage",
+      "audit",
+      "secret",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it.each([
+    [
+      "revision request",
+      {
+        decision: "request_revision" as const,
+        notes: "Please revise the logo.",
+      },
+      {
+        decision: "request_revision",
+        artwork_status: "revision_required",
+      },
+      "This artwork revision request was already recorded.",
+    ],
+    [
+      "approval",
+      {
+        decision: "approve" as const,
+        notes: null,
+      },
+      {
+        decision: "approve",
+        artwork_status: "approved",
+      },
+      "This artwork approval was already recorded.",
+    ],
+  ])("treats an exact %s replay as success without a second RPC", async (
+    _label,
+    input,
+    row,
+    message,
+  ) => {
+    const { rpc } = arrangeReview({
+      rpcData: [{
+        review_decision_id: decisionId,
+        artwork_version_id: versionId,
+        ...row,
+        replayed: true,
+        reviewer: "secret-reviewer",
+        audit: "secret-audit",
+      }],
+    });
+
+    const result = await reviewCurrentArtworkVersion({
+      placementId,
+      expectedVersionId: versionId,
+      ...input,
+    });
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      ok: true,
+      message,
+      decision: input.decision,
+      artworkStatus: row.artwork_status,
+      replayed: true,
+      refreshRecommended: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it.each([
+    ["missing placement ID", { placementId: undefined }],
+    ["malformed placement ID", { placementId: "not-a-uuid" }],
+    ["missing expected version", { expectedVersionId: undefined }],
+    ["malformed expected version", { expectedVersionId: "not-a-uuid" }],
+    ["invalid decision", { decision: "revision_required" }],
+    ["case-variant decision", { decision: "Approve" }],
+    ["whitespace-padded decision", { decision: " approve " }],
+    ["missing notes", { notes: undefined }],
+    ["notes of the wrong type", { notes: 123 }],
+    ["excessive raw notes", { notes: "😀".repeat(10_001) }],
+  ])("rejects %s before loading trusted context", async (_label, override) => {
+    const input: Record<string, unknown> = {
+      ...validRevisionInput,
+      ...override,
+    };
+    for (const [key, value] of Object.entries(override)) {
+      if (value === undefined) delete input[key];
+    }
+
+    const result = await reviewCurrentArtworkVersion(
+      input as Parameters<typeof reviewCurrentArtworkVersion>[0],
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Review the artwork review details.",
+      refreshRecommended: false,
+    });
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["organizationId", "attacker-organization"],
+    ["membershipId", "attacker-membership"],
+    ["role", "owner"],
+    ["reviewerId", "attacker-reviewer"],
+    ["artworkStatus", "approved"],
+    ["packageId", "attacker-package"],
+    ["status", "received"],
+    ["replayed", "true"],
+    ["storageMetadata", "attacker-storage-metadata"],
+    ["arbitraryUnknownKey", "attacker-arbitrary-value"],
+  ])("rejects the unknown browser field %s", async (key, value) => {
+    const result = await reviewCurrentArtworkVersion({
+      ...validRevisionInput,
+      [key]: value,
+    } as Parameters<typeof reviewCurrentArtworkVersion>[0]);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Review the artwork review details.",
+      refreshRecommended: false,
+    });
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain(value);
+  });
+
+  it.each([
+    [
+      "28000",
+      "AUTH_REQUIRED",
+      "You are no longer authorized to review this artwork.",
+      true,
+    ],
+    [
+      "42501",
+      "NOT_AUTHORIZED",
+      "You are no longer authorized to review this artwork.",
+      true,
+    ],
+    [
+      "22023",
+      "PLACEMENT_NOT_FOUND",
+      "The artwork is no longer available for review.",
+      true,
+    ],
+    [
+      "55000",
+      "PLACEMENT_CANCELED",
+      "The artwork is no longer available for review.",
+      true,
+    ],
+    [
+      "22023",
+      "ARTWORK_REVIEW_INVALID",
+      "Revision notes are required and must be 2,000 characters or fewer.",
+      false,
+    ],
+    [
+      "55000",
+      "ARTWORK_ASSET_STATE_CONFLICT",
+      "The current artwork files could not be verified for approval.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_UPLOAD_NOT_FOUND",
+      "One or more artwork files are missing.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_UPLOAD_METADATA_MISMATCH",
+      "One or more artwork files no longer match their recorded metadata.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_REVIEW_REQUIRED",
+      "The artwork review could not be completed.",
+      true,
+    ],
+  ])("maps only the exact database pair %s/%s", async (
+    code,
+    databaseMessage,
+    safeMessage,
+    refreshRecommended,
+  ) => {
+    arrangeReview({
+      rpcError: {
+        code,
+        message: databaseMessage,
+        details: "internal SQL details secret",
+        hint: "internal SQL hint secret",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: safeMessage,
+      refreshRecommended,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    [
+      "historical expected version, existing decision, or non-received status",
+      "ARTWORK_REVIEW_STATE_CONFLICT",
+      "This artwork review is no longer current because the version, decision, or status has changed. Refresh the page and review the latest artwork state.",
+    ],
+    [
+      "null or invalid authoritative current-version pointer",
+      "ARTWORK_VERSION_STATE_CONFLICT",
+      "This artwork version is no longer current. Refresh the page and review the latest version.",
+    ],
+  ])("maps migration 014's %s condition from %s", async (
+    _databaseCondition,
+    databaseMessage,
+    safeMessage,
+  ) => {
+    arrangeReview({
+      rpcError: {
+        code: "55000",
+        message: databaseMessage,
+        details: "internal SQL details secret",
+        hint: "internal SQL hint secret",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: safeMessage,
+      refreshRecommended: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    ["leading whitespace", "55000", " ARTWORK_REVIEW_STATE_CONFLICT"],
+    ["trailing whitespace", "55000", "ARTWORK_REVIEW_STATE_CONFLICT "],
+    ["newline before token", "55000", "\nARTWORK_REVIEW_STATE_CONFLICT"],
+    ["newline after token", "55000", "ARTWORK_REVIEW_STATE_CONFLICT\n"],
+    ["case variation", "55000", "artwork_review_state_conflict"],
+    ["correct token with wrong SQLSTATE", "22023", "ARTWORK_REVIEW_STATE_CONFLICT"],
+    ["correct SQLSTATE with unknown token", "55000", "UNKNOWN_REVIEW_TOKEN"],
+    ["token only in details", "55000", "UNKNOWN_REVIEW_TOKEN"],
+    ["token only in hint", "55000", "UNKNOWN_REVIEW_TOKEN"],
+  ])("keeps the %s near miss generic", async (
+    label,
+    code,
+    databaseMessage,
+  ) => {
+    arrangeReview({
+      rpcError: {
+        code,
+        message: databaseMessage,
+        details:
+          label === "token only in details"
+            ? "ARTWORK_REVIEW_STATE_CONFLICT"
+            : "secret details",
+        hint:
+          label === "token only in hint"
+            ? "ARTWORK_REVIEW_STATE_CONFLICT"
+            : "secret hint",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The artwork review could not be completed.",
+      refreshRecommended: false,
+    });
+    expect(JSON.stringify(result)).not.toContain(databaseMessage);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("keeps non-string top-level error messages generic", async () => {
+    arrangeReview({
+      rpcError: {
+        code: "55000",
+        message: { token: "ARTWORK_REVIEW_STATE_CONFLICT" },
+        details: "secret details",
+        hint: "secret hint",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The artwork review could not be completed.",
+      refreshRecommended: false,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("rejects contradictory rows, malformed replay values, and missing result fields", async () => {
+    const baseRow = {
+      review_decision_id: decisionId,
+      artwork_version_id: versionId,
+      decision: "request_revision",
+      artwork_status: "revision_required",
+      replayed: false,
+    };
+    const malformedRows = [
+      { ...baseRow, decision: "approve", artwork_status: "revision_required" },
+      { ...baseRow, replayed: "false" },
+      { ...baseRow, review_decision_id: "not-a-uuid" },
+      {
+        review_decision_id: decisionId,
+        artwork_version_id: versionId,
+        decision: "request_revision",
+        replayed: false,
+      },
+    ];
+
+    for (const row of malformedRows) {
+      vi.clearAllMocks();
+      arrangeReview({ rpcData: [row] });
+
+      const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+      expect(result).toEqual({
+        ok: false,
+        message: "The artwork review could not be completed.",
+        refreshRecommended: true,
+      });
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("requires exactly one RPC result row and rejects non-array result objects", async () => {
+    const validRow = {
+      review_decision_id: decisionId,
+      artwork_version_id: versionId,
+      decision: "request_revision",
+      artwork_status: "revision_required",
+      replayed: false,
+    };
+
+    for (const rpcData of [[], [validRow, validRow], validRow]) {
+      vi.clearAllMocks();
+      arrangeReview({ rpcData });
+
+      const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+      expect(result).toEqual({
+        ok: false,
+        message: "The artwork review could not be completed.",
+        refreshRecommended: true,
+      });
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("contains malformed RPC success data without exposing it", async () => {
+    arrangeReview({
+      rpcData: [{
+        review_decision_id: decisionId,
+        artwork_version_id: "93000000-0000-4000-8000-000000000001",
+        decision: "approve",
+        artwork_status: "approved",
+        replayed: false,
+        raw_database_error: "secret SQL",
+      }],
+    });
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The artwork review could not be completed.",
+      refreshRecommended: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("contains an unexpected trusted-context failure", async () => {
+    mocks.context.mockRejectedValueOnce(
+      new Error("secret organization membership profile failure"),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The artwork review could not be completed.",
+      refreshRecommended: false,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });

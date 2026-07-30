@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation"; import { revalidatePath } from "next/cache"; import { createClient } from "@/lib/supabase/server"; import { getCurrentContext } from "@/lib/auth";
-import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkRequestSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
+import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkRequestSchema,artworkReviewResultSchema,artworkReviewSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
 import { acceptedArtworkAssetMimeTypes, ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS, inlineSafeArtworkMimeTypes, safeArtworkDownloadFilename, type ArtworkAssetAccessMode } from "@/lib/artwork-asset-access";
 import { createStorageAdminClient } from "@/lib/supabase/storage-admin";
 const fields=(f:FormData)=>Object.fromEntries(f.entries()); const report=(op:string,e:unknown):ActionState=>{console.error(`${op} failed`,e);return{message:safeErrorMessage(e)}};
@@ -21,7 +21,7 @@ export async function updateAdvertiser(_:ActionState,f:FormData):Promise<ActionS
 export async function changeAdvertiserStatus(_:ActionState,f:FormData):Promise<ActionState>{const p=advertiserStatusSchema.safeParse({id:f.get("advertiserId"),status:f.get("status")});if(!p.success)return{message:"Invalid status request."};const{supabase,organizationId,membership}=await getCurrentContext();if(!canManageFirstSlice(membership.role))return{message:"You are not authorized to change advertiser status."};const{error}=await supabase.rpc("change_advertiser_status",{org_id:organizationId,advertiser_id:p.data.id,new_status:p.data.status});if(error)return report("Advertiser status",error);revalidatePath(`/advertisers/${p.data.id}`);return{success:true,message:"Advertiser status updated."}}
 export async function updateCampaign(_:ActionState,f:FormData):Promise<ActionState>{const input=campaignInput(f),values={...input};const p=campaignSchema.safeParse(input);if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the highlighted fields.",values};const id=String(f.get("campaignId"));const{supabase,organizationId,membership}=await getCurrentContext();if(!canManageFirstSlice(membership.role))return{message:"You are not authorized to edit campaigns.",values};const d=p.data;const{data,error}=await supabase.rpc("update_campaign_with_slots",{org_id:organizationId,campaign_id:id,payload:{name:d.name,territory:d.territory,product_type:d.productType,publication_date:d.publicationDate,sales_deadline:d.salesDeadline,artwork_deadline:d.artworkDeadline,proof_deadline:d.proofDeadline,print_deadline:d.printDeadline,mailing_quantity:d.mailingQuantity,estimated_printing_cost_cents:d.estimatedPrintingCost,estimated_postage_cost_cents:d.estimatedPostageCost,slot_count:d.slotCount,standard_slot_price_cents:d.standardSlotPrice,category_exclusivity_enabled:d.categoryExclusivity}});if(error)return{...report("Campaign update",error),values};if(typeof data!=="string")return{message:"The campaign was updated but its identifier was not returned.",values};revalidatePath(`/campaigns/${data}`);redirect(`/campaigns/${data}?updated=1`)}
 export async function transitionCampaign(_:ActionState,f:FormData):Promise<ActionState>{const p=campaignStatusSchema.safeParse({id:f.get("campaignId"),status:f.get("status")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Invalid status request."};const{supabase,organizationId,membership}=await getCurrentContext();const current=String(f.get("currentStatus"));if(!permittedCampaignTransitions(membership.role,current).includes(p.data.status))return{message:"You are not authorized to perform that campaign transition."};const{data,error}=await supabase.rpc("transition_campaign_status",{org_id:organizationId,campaign_id:p.data.id,new_status:p.data.status});if(error)return report("Campaign transition",error);const result=Array.isArray(data)?data[0]:data;if(!result?.authoritative_campaign_id||!result?.status)return{message:"The campaign changed but its authoritative result was unavailable."};revalidatePath(`/campaigns/${result.authoritative_campaign_id}`);return{success:true,message:`Campaign moved to ${String(result.status).replaceAll("_"," ")}.`}}
-export async function transitionArtwork(_:ActionState,f:FormData):Promise<ActionState>{const p=artworkStatusSchema.safeParse({placementId:f.get("placementId"),status:f.get("status")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Invalid artwork status request."};const{supabase,organizationId,membership}=await getCurrentContext();const{data:placement,error:lookupError}=await supabase.from("placements").select("id,campaign_id,artwork_status,assigned_membership_id,opportunity_id").eq("organization_id",organizationId).eq("id",p.data.placementId).maybeSingle();if(lookupError)return report("Artwork lookup",lookupError);if(!placement)return{message:"Invalid artwork status request."};const{data:opportunity,error:opportunityLookupError}=await supabase.from("opportunities").select("assigned_membership_id").eq("organization_id",organizationId).eq("id",String(placement.opportunity_id)).maybeSingle();if(opportunityLookupError)return report("Artwork lookup",opportunityLookupError);if(!opportunity)return{message:"Invalid artwork status request."};const isAssigned=placement.assigned_membership_id===membership.id||opportunity.assigned_membership_id===membership.id;if(!permittedArtworkTransitions(membership.role,String(placement.artwork_status),isAssigned).includes(p.data.status))return{message:"You are not authorized to perform that artwork transition."};const{data,error}=await supabase.rpc("transition_artwork_status",{org_id:organizationId,placement_id:p.data.placementId,new_status:p.data.status});if(error)return report("Artwork transition",error);const result=Array.isArray(data)?data[0]:data;if(!result?.authoritative_placement_id||!result?.campaign_id||!result?.artwork_status)return{message:"The artwork status changed but its authoritative result was unavailable."};revalidatePath("/artwork");revalidatePath(`/campaigns/${result.campaign_id}`);return{success:true,message:`Artwork moved to ${String(result.artwork_status).replaceAll("_"," ")}.`}}
+export async function transitionArtwork(_:ActionState,f:FormData):Promise<ActionState>{const p=artworkStatusSchema.safeParse({placementId:f.get("placementId"),status:f.get("status")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Invalid artwork status request."};if(p.data.status==="revision_required"||p.data.status==="approved")return{message:"Use the artwork review workflow to review received artwork."};const{supabase,organizationId,membership}=await getCurrentContext();const{data:placement,error:lookupError}=await supabase.from("placements").select("id,campaign_id,artwork_status,assigned_membership_id,opportunity_id").eq("organization_id",organizationId).eq("id",p.data.placementId).maybeSingle();if(lookupError)return report("Artwork lookup",lookupError);if(!placement)return{message:"Invalid artwork status request."};const{data:opportunity,error:opportunityLookupError}=await supabase.from("opportunities").select("assigned_membership_id").eq("organization_id",organizationId).eq("id",String(placement.opportunity_id)).maybeSingle();if(opportunityLookupError)return report("Artwork lookup",opportunityLookupError);if(!opportunity)return{message:"Invalid artwork status request."};const isAssigned=placement.assigned_membership_id===membership.id||opportunity.assigned_membership_id===membership.id;if(!permittedArtworkTransitions(membership.role,String(placement.artwork_status),isAssigned).includes(p.data.status))return{message:"You are not authorized to perform that artwork transition."};const{data,error}=await supabase.rpc("transition_artwork_status",{org_id:organizationId,placement_id:p.data.placementId,new_status:p.data.status});if(error)return report("Artwork transition",error);const result=Array.isArray(data)?data[0]:data;if(!result?.authoritative_placement_id||!result?.campaign_id||!result?.artwork_status)return{message:"The artwork status changed but its authoritative result was unavailable."};revalidatePath("/artwork");revalidatePath(`/campaigns/${result.campaign_id}`);return{success:true,message:`Artwork moved to ${String(result.artwork_status).replaceAll("_"," ")}.`}}
 type ArtworkPlacement={id:string;campaign_id:string;artwork_status?:string;assigned_membership_id:string|null;opportunity_id:string|null};
 type ArtworkLookupClient={from:(table:string)=>{select:(columns:string)=>{eq:(column:string,value:string)=>{eq:(column:string,value:string)=>{maybeSingle:()=>PromiseLike<{data:unknown;error:unknown}>}}}}};
 type ArtworkWorkflowResolution={placement:ArtworkPlacement;isAssigned:boolean;state?:never}|{state:ActionState;placement?:never;isAssigned?:never};
@@ -803,6 +803,213 @@ export async function consumeArtworkAssetIntakesIntoVersion(
     console.error("Artwork intake consumption failed unexpectedly");
     return consumptionFailure(
       "The artwork version could not be recorded.",
+      false,
+    );
+  }
+}
+
+export type ArtworkReviewInput = {
+  placementId: string;
+  expectedVersionId: string;
+  decision: "request_revision" | "approve";
+  notes: string | null;
+};
+
+export type ArtworkReviewActionResult =
+  | {
+      ok: true;
+      message: string;
+      decision: "request_revision" | "approve";
+      artworkStatus: "revision_required" | "approved";
+      replayed: boolean;
+      refreshRecommended: true;
+    }
+  | {
+      ok: false;
+      message: string;
+      refreshRecommended: boolean;
+    };
+
+function artworkReviewFailure(
+  message: string,
+  refreshRecommended: boolean,
+): ArtworkReviewActionResult {
+  return { ok: false, message, refreshRecommended };
+}
+
+const artworkReviewErrorCodes = {
+  AUTH_REQUIRED: "28000",
+  NOT_AUTHORIZED: "42501",
+  PLACEMENT_NOT_FOUND: "22023",
+  PLACEMENT_CANCELED: "55000",
+  ARTWORK_REVIEW_STATE_CONFLICT: "55000",
+  ARTWORK_VERSION_STATE_CONFLICT: "55000",
+  ARTWORK_REVIEW_INVALID: "22023",
+  ARTWORK_ASSET_STATE_CONFLICT: "55000",
+  ARTWORK_UPLOAD_NOT_FOUND: "55000",
+  ARTWORK_UPLOAD_METADATA_MISMATCH: "55000",
+  ARTWORK_REVIEW_REQUIRED: "55000",
+} as const;
+
+type ArtworkReviewErrorToken = keyof typeof artworkReviewErrorCodes;
+
+function artworkReviewErrorToken(
+  error: unknown,
+): ArtworkReviewErrorToken | null {
+  if (
+    typeof error !== "object"
+    || error === null
+    || !("code" in error)
+    || !("message" in error)
+    || typeof error.code !== "string"
+    || typeof error.message !== "string"
+  ) {
+    return null;
+  }
+
+  if (!Object.hasOwn(artworkReviewErrorCodes, error.message)) return null;
+
+  const token = error.message as ArtworkReviewErrorToken;
+  return error.code === artworkReviewErrorCodes[token] ? token : null;
+}
+
+function mapArtworkReviewError(
+  error: unknown,
+): ArtworkReviewActionResult {
+  const token = artworkReviewErrorToken(error);
+
+  if (token === "AUTH_REQUIRED" || token === "NOT_AUTHORIZED") {
+    return artworkReviewFailure(
+      "You are no longer authorized to review this artwork.",
+      true,
+    );
+  }
+  if (token === "PLACEMENT_NOT_FOUND" || token === "PLACEMENT_CANCELED") {
+    return artworkReviewFailure(
+      "The artwork is no longer available for review.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_REVIEW_STATE_CONFLICT") {
+    return artworkReviewFailure(
+      "This artwork review is no longer current because the version, decision, or status has changed. Refresh the page and review the latest artwork state.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_VERSION_STATE_CONFLICT") {
+    return artworkReviewFailure(
+      "This artwork version is no longer current. Refresh the page and review the latest version.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_REVIEW_INVALID") {
+    return artworkReviewFailure(
+      "Revision notes are required and must be 2,000 characters or fewer.",
+      false,
+    );
+  }
+  if (token === "ARTWORK_ASSET_STATE_CONFLICT") {
+    return artworkReviewFailure(
+      "The current artwork files could not be verified for approval.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_UPLOAD_NOT_FOUND") {
+    return artworkReviewFailure(
+      "One or more artwork files are missing.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_UPLOAD_METADATA_MISMATCH") {
+    return artworkReviewFailure(
+      "One or more artwork files no longer match their recorded metadata.",
+      true,
+    );
+  }
+  if (token === "ARTWORK_REVIEW_REQUIRED") {
+    return artworkReviewFailure(
+      "The artwork review could not be completed.",
+      true,
+    );
+  }
+
+  return artworkReviewFailure(
+    "The artwork review could not be completed.",
+    false,
+  );
+}
+
+export async function reviewCurrentArtworkVersion(
+  input: ArtworkReviewInput,
+): Promise<ArtworkReviewActionResult> {
+  const parsed = artworkReviewSchema.safeParse(input);
+  if (!parsed.success) {
+    return artworkReviewFailure(
+      "Review the artwork review details.",
+      false,
+    );
+  }
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc(
+      "review_current_artwork_version",
+      {
+        p_org_id: organizationId,
+        p_placement_id: parsed.data.placementId,
+        p_expected_version_id: parsed.data.expectedVersionId,
+        p_decision: parsed.data.decision,
+        p_notes: parsed.data.notes,
+      },
+    );
+
+    if (error) {
+      console.error("Artwork review failed", { code: error.code });
+      return mapArtworkReviewError(error);
+    }
+
+    const result =
+      Array.isArray(data) && data.length === 1
+        ? artworkReviewResultSchema.safeParse(data[0])
+        : null;
+    const expectedStatus =
+      parsed.data.decision === "request_revision"
+        ? "revision_required"
+        : "approved";
+
+    if (
+      !result
+      || !result.success
+      || result.data.artwork_version_id !== parsed.data.expectedVersionId
+      || result.data.decision !== parsed.data.decision
+      || result.data.artwork_status !== expectedStatus
+    ) {
+      return artworkReviewFailure(
+        "The artwork review could not be completed.",
+        true,
+      );
+    }
+
+    revalidatePath("/artwork");
+
+    return {
+      ok: true,
+      message: result.data.replayed
+        ? parsed.data.decision === "request_revision"
+          ? "This artwork revision request was already recorded."
+          : "This artwork approval was already recorded."
+        : parsed.data.decision === "request_revision"
+          ? "Artwork revision was requested."
+          : "Artwork was approved.",
+      decision: parsed.data.decision,
+      artworkStatus: expectedStatus,
+      replayed: result.data.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Artwork review failed unexpectedly");
+    return artworkReviewFailure(
+      "The artwork review could not be completed.",
       false,
     );
   }
