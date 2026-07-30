@@ -442,6 +442,22 @@ export const artworkReviewResultSchema = z.object({
   replayed: z.boolean(),
 });
 
+export const artworkPrintReadyReleaseSchema = z
+  .object({
+    placementId: z.uuid("Select a valid artwork placement."),
+    expectedVersionId: z.uuid("Select a valid artwork version."),
+  })
+  .strict();
+
+export const artworkPrintReadyReleaseResultSchema = z
+  .object({
+    print_ready_release_id: z.uuid(),
+    artwork_version_id: z.uuid(),
+    artwork_status: z.literal("print_ready"),
+    replayed: z.boolean(),
+  })
+  .strict();
+
 export const artworkRequestSchema = z.object({
   placementId: z.uuid(),
 

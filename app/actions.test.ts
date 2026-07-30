@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/storage-admin", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, finalizeArtworkAssetUpload, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork } from "./actions";
+import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, finalizeArtworkAssetUpload, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork } from "./actions";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
   safeArtworkDownloadFilename,
@@ -213,16 +213,19 @@ describe("transitionArtwork", () => {
     expect(mocks.context).not.toHaveBeenCalled();
   });
 
-  it("sends the active organization and placement to the authoritative RPC", async () => {
+  it("blocks the generic approved-to-print-ready release bypass before context lookup", async () => {
     const { rpc } = arrangeContext();
 
-    await transitionArtwork({}, artworkForm({ status: "print_ready" }));
+    const state = await transitionArtwork(
+      {},
+      artworkForm({ status: "print_ready" }),
+    );
 
-    expect(rpc).toHaveBeenCalledWith("transition_artwork_status", {
-      org_id: "20000000-0000-4000-8000-000000000001",
-      placement_id: "80000000-0000-4000-8000-000000000001",
-      new_status: "print_ready",
+    expect(state).toEqual({
+      message: "Use the print-ready release workflow to release approved artwork.",
     });
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("does not permit dedicated workflow edges through the generic action", async () => {
@@ -246,12 +249,15 @@ describe("transitionArtwork", () => {
     },
   );
 
-  it("denies unauthorized application-level transitions before the RPC", async () => {
-    const { rpc } = arrangeContext({ role: "finance" });
+  it("denies unauthorized non-release transitions before the RPC", async () => {
+    const { rpc } = arrangeContext({
+      role: "finance",
+      artworkStatus: "not_requested",
+    });
 
     const state = await transitionArtwork(
       {},
-      artworkForm({ status: "print_ready" }),
+      artworkForm({ status: "requested" }),
     );
 
     expect(state).toEqual({ message: "You are not authorized to perform that artwork transition." });
@@ -275,45 +281,16 @@ describe("transitionArtwork", () => {
       membershipId: "30000000-0000-4000-8000-000000000010",
       placementAssignedMembershipId: "30000000-0000-4000-8000-000000000003",
       opportunityMissing: true,
+      artworkStatus: "not_requested",
     });
 
     const state = await transitionArtwork(
       {},
-      artworkForm({ status: "print_ready" }),
+      artworkForm({ status: "requested" }),
     );
 
     expect(state).toEqual({ message: "Invalid artwork status request." });
     expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it("maps database errors without leaking details", async () => {
-    const { rpc } = arrangeContext({ rpcError: { message: "INVALID_ARTWORK_TRANSITION internal details" } });
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    const state = await transitionArtwork(
-      {},
-      artworkForm({ status: "print_ready" }),
-    );
-
-    expect(state).toEqual({ message: "That artwork status transition is not permitted." });
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
-    consoleError.mockRestore();
-  });
-
-  it("revalidates artwork and campaign paths after success", async () => {
-    arrangeContext();
-
-    await expect(
-      transitionArtwork({}, artworkForm({ status: "print_ready" })),
-    ).resolves.toEqual({
-      success: true,
-      message: "Artwork moved to print ready.",
-    });
-
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/artwork");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/campaigns/50000000-0000-4000-8000-000000000001");
-    expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
   const requestForm = (overrides: Record<string, string | undefined> = {}) => {
@@ -2121,6 +2098,602 @@ describe("reviewCurrentArtworkVersion", () => {
     });
     expect(JSON.stringify(result)).not.toContain("secret");
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});
+
+describe("releaseCurrentArtworkVersionForPrint", () => {
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const membershipId = "30000000-0000-4000-8000-000000000001";
+  const placementId = "80000000-0000-4000-8000-000000000001";
+  const versionId = "91000000-0000-4000-8000-000000000001";
+  const releaseId = "92000000-0000-4000-8000-000000000001";
+  const validInput = { placementId, expectedVersionId: versionId };
+  const validRow = {
+    print_ready_release_id: releaseId,
+    artwork_version_id: versionId,
+    artwork_status: "print_ready",
+    replayed: false,
+  };
+  const genericFailure = {
+    ok: false,
+    message: "The artwork could not be released as print ready.",
+    refreshRecommended: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function arrangeRelease({
+    rpcData = [validRow],
+    rpcError = null,
+  }: {
+    rpcData?: unknown;
+    rpcError?: unknown;
+  } = {}) {
+    const rpc = vi.fn().mockResolvedValue({
+      data: rpcData,
+      error: rpcError,
+    });
+    const mutations = {
+      insert: vi.fn(),
+      update: vi.fn(),
+      upsert: vi.fn(),
+      delete: vi.fn(),
+    };
+    const from = vi.fn(() => mutations);
+
+    mocks.context.mockResolvedValue({
+      supabase: { rpc, from },
+      user: { id: "10000000-0000-4000-8000-000000000001" },
+      profile: { id: "10000000-0000-4000-8000-000000000001" },
+      organizationId,
+      membership: {
+        id: membershipId,
+        organization_id: organizationId,
+        role: "salesperson",
+      },
+    });
+
+    return { rpc, from, mutations };
+  }
+
+  it("derives trusted context and calls only the dedicated RPC once with exact arguments", async () => {
+    const { rpc, from, mutations } = arrangeRelease();
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(mocks.context).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith(
+      "release_current_artwork_version_for_print",
+      {
+        p_org_id: organizationId,
+        p_placement_id: placementId,
+        p_expected_version_id: versionId,
+      },
+    );
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+      "transition_artwork_status",
+    );
+    expect(from).not.toHaveBeenCalled();
+    expect(mutations.insert).not.toHaveBeenCalled();
+    expect(mutations.update).not.toHaveBeenCalled();
+    expect(mutations.upsert).not.toHaveBeenCalled();
+    expect(mutations.delete).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      ok: true,
+      message: "Artwork was released as print ready.",
+      artworkStatus: "print_ready",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it("treats exact replay as success without a second RPC or leaking release data", async () => {
+    const { rpc } = arrangeRelease({
+      rpcData: [{ ...validRow, replayed: true }],
+    });
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      ok: true,
+      message: "This artwork was already released as print ready.",
+      artworkStatus: "print_ready",
+      replayed: true,
+      refreshRecommended: true,
+    });
+    expect(JSON.stringify(result)).not.toContain(releaseId);
+    expect(JSON.stringify(result)).not.toContain(versionId);
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it.each([
+    ["missing placement", { placementId: undefined }],
+    ["malformed placement", { placementId: "not-a-uuid" }],
+    ["null placement", { placementId: null }],
+    ["array placement", { placementId: [placementId] }],
+    ["missing expected version", { expectedVersionId: undefined }],
+    ["malformed expected version", { expectedVersionId: "not-a-uuid" }],
+    ["null expected version", { expectedVersionId: null }],
+    ["array expected version", { expectedVersionId: [versionId] }],
+  ])("rejects %s before trusted-context lookup", async (_label, override) => {
+    const input: Record<string, unknown> = { ...validInput, ...override };
+    for (const [key, value] of Object.entries(override)) {
+      if (value === undefined) delete input[key];
+    }
+
+    const result = await releaseCurrentArtworkVersionForPrint(
+      input as Parameters<typeof releaseCurrentArtworkVersionForPrint>[0],
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Review the print-ready release details.",
+      refreshRecommended: false,
+    });
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["organizationId", "attacker-organization"],
+    ["organization", "attacker-organization"],
+    ["membershipId", "attacker-membership"],
+    ["membership", "attacker-membership"],
+    ["role", "owner"],
+    ["packageId", "attacker-package"],
+    ["package", "attacker-package"],
+    ["approvalDecisionId", "attacker-approval"],
+    ["reviewDecision", "attacker-review"],
+    ["printReadyReleaseId", "attacker-release"],
+    ["releaseId", "attacker-release"],
+    ["releaser", "attacker-releaser"],
+    ["replayed", true],
+    ["artworkStatus", "approved"],
+    ["status", "approved"],
+    ["asset", "attacker-asset"],
+    ["storageBucket", "attacker-bucket"],
+    ["bucket", "attacker-bucket"],
+    ["storageObjectPath", "attacker-path"],
+    ["path", "attacker-path"],
+    ["storageMetadata", { size: 1 }],
+  ])("rejects the unknown browser field %s", async (key, value) => {
+    const result = await releaseCurrentArtworkVersionForPrint({
+      ...validInput,
+      [key]: value,
+    } as Parameters<typeof releaseCurrentArtworkVersionForPrint>[0]);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Review the print-ready release details.",
+      refreshRecommended: false,
+    });
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain(String(value));
+  });
+
+  it.each([
+    ["null input", null],
+    ["array input", [validInput]],
+  ])("rejects %s before trusted-context lookup", async (_label, input) => {
+    const result = await releaseCurrentArtworkVersionForPrint(
+      input as unknown as Parameters<
+        typeof releaseCurrentArtworkVersionForPrint
+      >[0],
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Review the print-ready release details.",
+      refreshRecommended: false,
+    });
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "28000",
+      "AUTH_REQUIRED",
+      "You are no longer authorized to release this artwork for printing.",
+      true,
+    ],
+    [
+      "42501",
+      "NOT_AUTHORIZED",
+      "You are no longer authorized to release this artwork for printing.",
+      true,
+    ],
+    [
+      "22023",
+      "PLACEMENT_NOT_FOUND",
+      "The artwork is no longer available for print-ready release.",
+      true,
+    ],
+    [
+      "55000",
+      "PLACEMENT_CANCELED",
+      "The artwork is no longer available for print-ready release.",
+      true,
+    ],
+    [
+      "22023",
+      "ARTWORK_PRINT_READY_INVALID",
+      "Review the print-ready release details.",
+      false,
+    ],
+    [
+      "55000",
+      "ARTWORK_PRINT_READY_STATE_CONFLICT",
+      "The print-ready release state has changed or could not be verified. Refresh the page and review the current artwork.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_VERSION_STATE_CONFLICT",
+      "The current artwork version could not be verified. Refresh the page and review the latest version.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_REVIEW_STATE_CONFLICT",
+      "The required artwork approval could not be verified.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_ASSET_STATE_CONFLICT",
+      "The current artwork files could not be verified for printing.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_UPLOAD_NOT_FOUND",
+      "One or more artwork files are missing.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_UPLOAD_METADATA_MISMATCH",
+      "One or more artwork files no longer match their recorded metadata.",
+      true,
+    ],
+    [
+      "55000",
+      "ARTWORK_PRINT_READY_RELEASE_REQUIRED",
+      "The artwork could not be released as print ready.",
+      false,
+    ],
+    [
+      "55000",
+      "ARTWORK_PRINT_READY_RELEASE_IMMUTABLE",
+      "The artwork could not be released as print ready.",
+      false,
+    ],
+  ])("maps only the exact database pair %s/%s", async (
+    code,
+    databaseMessage,
+    safeMessage,
+    refreshRecommended,
+  ) => {
+    arrangeRelease({
+      rpcError: {
+        code,
+        message: databaseMessage,
+        details: "secret SQL details",
+        hint: "secret SQL hint",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: safeMessage,
+      refreshRecommended,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    [
+      "leading whitespace",
+      { code: "55000", message: " ARTWORK_PRINT_READY_STATE_CONFLICT" },
+    ],
+    [
+      "trailing whitespace",
+      { code: "55000", message: "ARTWORK_PRINT_READY_STATE_CONFLICT " },
+    ],
+    [
+      "newline before",
+      { code: "55000", message: "\nARTWORK_PRINT_READY_STATE_CONFLICT" },
+    ],
+    [
+      "newline after",
+      { code: "55000", message: "ARTWORK_PRINT_READY_STATE_CONFLICT\n" },
+    ],
+    [
+      "tab",
+      { code: "55000", message: "ARTWORK_PRINT_READY_STATE_CONFLICT\t" },
+    ],
+    [
+      "case variation",
+      { code: "55000", message: "artwork_print_ready_state_conflict" },
+    ],
+    [
+      "correct token with wrong SQLSTATE",
+      { code: "22023", message: "ARTWORK_PRINT_READY_STATE_CONFLICT" },
+    ],
+    [
+      "correct SQLSTATE with unknown token",
+      { code: "55000", message: "UNKNOWN_RELEASE_TOKEN" },
+    ],
+    [
+      "token only in details",
+      {
+        code: "55000",
+        message: "UNKNOWN_RELEASE_TOKEN",
+        details: "ARTWORK_PRINT_READY_STATE_CONFLICT",
+      },
+    ],
+    [
+      "token only in hint",
+      {
+        code: "55000",
+        message: "UNKNOWN_RELEASE_TOKEN",
+        hint: "ARTWORK_PRINT_READY_STATE_CONFLICT",
+      },
+    ],
+    [
+      "non-string message",
+      {
+        code: "55000",
+        message: { token: "ARTWORK_PRINT_READY_STATE_CONFLICT" },
+      },
+    ],
+    [
+      "non-string SQLSTATE",
+      { code: 55000, message: "ARTWORK_PRINT_READY_STATE_CONFLICT" },
+    ],
+    [
+      "number message",
+      { code: "55000", message: 55000 },
+    ],
+    [
+      "null message",
+      { code: "55000", message: null },
+    ],
+  ])("keeps the %s near miss generic", async (_label, rpcError) => {
+    arrangeRelease({ rpcError });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(result).toEqual(genericFailure);
+    expect(JSON.stringify(result)).not.toContain(
+      "ARTWORK_PRINT_READY_STATE_CONFLICT",
+    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("keeps inherited and accessor error fields generic without invoking accessors", async () => {
+    const accessorCode = vi.fn(() => "55000");
+    const accessorMessage = vi.fn(() => "ARTWORK_PRINT_READY_STATE_CONFLICT");
+    const accessorError = {};
+    Object.defineProperties(accessorError, {
+      code: { enumerable: true, get: accessorCode },
+      message: { enumerable: true, get: accessorMessage },
+    });
+    const inheritedError = Object.create({
+      code: "55000",
+      message: "ARTWORK_PRINT_READY_STATE_CONFLICT",
+    }) as Record<string, unknown>;
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    for (const rpcError of [inheritedError, accessorError]) {
+      vi.clearAllMocks();
+      arrangeRelease({ rpcError });
+
+      const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+      expect(result).toEqual(genericFailure);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+    expect(accessorCode).not.toHaveBeenCalled();
+    expect(accessorMessage).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("rejects every missing RPC result field without revalidation", async () => {
+    for (const field of Object.keys(validRow)) {
+      vi.clearAllMocks();
+      const row: Record<string, unknown> = { ...validRow };
+      delete row[field];
+      arrangeRelease({ rpcData: [row] });
+
+      const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+      expect(result).toEqual(genericFailure);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("requires exactly one plain own-property RPC result row", async () => {
+    const inheritedRow = Object.assign(
+      Object.create({ inherited: "secret" }) as Record<string, unknown>,
+      validRow,
+    );
+    const accessorRead = vi.fn(() => releaseId);
+    const accessorRow = { ...validRow } as Record<string, unknown>;
+    Object.defineProperty(accessorRow, "print_ready_release_id", {
+      enumerable: true,
+      get: accessorRead,
+    });
+    const nonEnumerableRow = { ...validRow };
+    Object.defineProperty(nonEnumerableRow, "print_ready_release_id", {
+      enumerable: false,
+      value: releaseId,
+    });
+
+    for (const rpcData of [
+      [],
+      [validRow, validRow],
+      null,
+      [null],
+      [[...Object.values(validRow)]],
+      [inheritedRow],
+      [accessorRow],
+      [nonEnumerableRow],
+      [{ ...validRow, unexpected_field: "contradiction" }],
+    ]) {
+      vi.clearAllMocks();
+      arrangeRelease({ rpcData });
+
+      const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+      expect(result).toEqual(genericFailure);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+    expect(accessorRead).not.toHaveBeenCalled();
+  });
+
+  it("accepts a deliberate null-prototype RPC result row", async () => {
+    const nullPrototypeRow = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      validRow,
+    );
+    arrangeRelease({ rpcData: [nullPrototypeRow] });
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(result).toEqual({
+      ok: true,
+      message: "Artwork was released as print ready.",
+      artworkStatus: "print_ready",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+  });
+
+  it.each([
+    ["malformed release ID", { print_ready_release_id: "not-a-uuid" }],
+    ["malformed version ID", { artwork_version_id: "not-a-uuid" }],
+    [
+      "wrong version ID",
+      { artwork_version_id: "93000000-0000-4000-8000-000000000001" },
+    ],
+    ["wrong artwork status", { artwork_status: "approved" }],
+    ["nonboolean replay", { replayed: "false" }],
+  ])("rejects %s without revalidation", async (_label, override) => {
+    arrangeRelease({ rpcData: [{ ...validRow, ...override }] });
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(result).toEqual(genericFailure);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("returns minimal success and failure shapes without database or context leakage", async () => {
+    arrangeRelease();
+    const success = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    vi.clearAllMocks();
+    arrangeRelease({
+      rpcError: {
+        code: "55000",
+        message: "UNKNOWN_RELEASE_TOKEN",
+        details: "secret database approval package storage audit",
+        hint: releaseId,
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const failure = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(Object.keys(success).sort()).toEqual([
+      "artworkStatus",
+      "message",
+      "ok",
+      "refreshRecommended",
+      "replayed",
+    ]);
+    expect(Object.keys(failure).sort()).toEqual([
+      "message",
+      "ok",
+      "refreshRecommended",
+    ]);
+    const serialized = JSON.stringify({ success, failure });
+    for (const forbidden of [
+      releaseId,
+      versionId,
+      organizationId,
+      membershipId,
+      "approval",
+      "package",
+      "storage",
+      "audit",
+      "database",
+      "55000",
+      "UNKNOWN_RELEASE_TOKEN",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    consoleError.mockRestore();
+  });
+
+  it("contains unexpected trusted-context failures without revalidation", async () => {
+    mocks.context.mockRejectedValueOnce(
+      new Error("secret organization membership profile failure"),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(result).toEqual(genericFailure);
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("preserves terminal success if artwork revalidation throws", async () => {
+    const { rpc } = arrangeRelease();
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("secret cache failure");
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await releaseCurrentArtworkVersionForPrint(validInput);
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+    expect(result).toEqual({
+      ok: true,
+      message: "Artwork was released as print ready.",
+      artworkStatus: "print_ready",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
     consoleError.mockRestore();
   });
 });
