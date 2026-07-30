@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   getArtworkWorkspace: vi.fn(),
   getArtworkAssetIntakeRecovery: vi.fn(),
+  artworkReviewForm: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -125,6 +126,24 @@ vi.mock("@/components/artwork/artwork-asset-access-controls", () => ({
     </div>
   ),
 }));
+vi.mock("@/components/artwork/artwork-review-form", () => ({
+  ArtworkReviewForm: (props: {
+    placementId: string;
+    expectedVersionId: string;
+    canRequestRevision: boolean;
+    canApprove: boolean;
+    currentVersionLabel?: string;
+  }) => {
+    mocks.artworkReviewForm(props);
+    return (
+      <section aria-label="Mock artwork review">
+        {props.canRequestRevision && <button type="button">Request revision</button>}
+        {props.canApprove && <button type="button">Approve current version</button>}
+        {props.currentVersionLabel && <p>{props.currentVersionLabel}</p>}
+      </section>
+    );
+  },
+}));
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -164,6 +183,8 @@ function placement(
     assignee: "Parker Placement",
     package: null,
     canAccessArtworkAssets: false,
+    canRequestCurrentArtworkRevision: false,
+    canApproveCurrentArtwork: false,
     actions,
     warnings: [],
   };
@@ -230,9 +251,29 @@ function immutableVersion(
   };
 }
 
+function reviewPlacement(
+  overrides: Partial<ArtworkPlacementViewModel> = {},
+): ArtworkPlacementViewModel {
+  const current = immutableVersion(2, [immutableAsset(2)], true);
+  return {
+    ...placement("reviewable", "received", "Received", []),
+    package: {
+      ...artworkPackage(),
+      currentVersion: current,
+      versions: [current],
+    },
+    canAccessArtworkAssets: true,
+    canRequestCurrentArtworkRevision: true,
+    canApproveCurrentArtwork: true,
+    currentVersionNumber: 2,
+    ...overrides,
+  };
+}
+
 describe("artwork page action integrity", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.artworkReviewForm.mockClear();
     mocks.getCurrentContext.mockResolvedValue({
       supabase: {},
       organizationId: "20000000-0000-4000-8000-000000000001",
@@ -278,6 +319,119 @@ describe("artwork page action integrity", () => {
     expect(html).not.toContain("storage_bucket");
     expect(html).not.toContain("storage_object_path");
     expect(html).not.toContain("sha256");
+  });
+
+  it.each([
+    ["Owner", true, true],
+    ["Administrator", true, true],
+    ["Sales Manager", true, false],
+    ["Designer", true, false],
+    ["placement-assigned Salesperson", true, false],
+    ["opportunity-assigned Salesperson", true, false],
+  ])("passes %s review eligibility to the current-version review component", async (_label, canRequestRevision, canApprove) => {
+    const row = reviewPlacement({
+      canRequestCurrentArtworkRevision: canRequestRevision,
+      canApproveCurrentArtwork: canApprove,
+    });
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [row],
+      groups: [group("received", [row])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain('aria-label="Mock artwork review"');
+    expect(mocks.artworkReviewForm).toHaveBeenCalledTimes(1);
+    expect(mocks.artworkReviewForm).toHaveBeenCalledWith({
+      placementId: row.id,
+      expectedVersionId: row.package?.currentVersion?.id,
+      canRequestRevision,
+      canApprove,
+      currentVersionLabel: "Version 2",
+    });
+  });
+
+  it.each([
+    ["Finance", false, false],
+    ["Advertiser", false, false],
+    ["unassigned Salesperson", false, false],
+    ["unrelated-opportunity Salesperson", false, false],
+  ])("does not render review controls for %s", async (_label, canRequestRevision, canApprove) => {
+    const row = reviewPlacement({
+      canRequestCurrentArtworkRevision: canRequestRevision,
+      canApproveCurrentArtwork: canApprove,
+    });
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [row],
+      groups: [group("received", [row])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).not.toContain('aria-label="Mock artwork review"');
+    expect(mocks.artworkReviewForm).not.toHaveBeenCalled();
+  });
+
+  it("renders one review component for the current version and none beside historical versions", async () => {
+    const current = immutableVersion(2, [immutableAsset(2)], true);
+    const historical = immutableVersion(1, [immutableAsset(1)], false);
+    const row = reviewPlacement({
+      package: {
+        ...artworkPackage(),
+        currentVersion: current,
+        versions: [current, historical],
+      },
+    });
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [row],
+      groups: [group("received", [row])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html.match(/aria-label="Mock artwork review"/g)).toHaveLength(1);
+    expect(mocks.artworkReviewForm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["canceled placement", { isCanceled: true, placementStatus: "canceled", warnings: ["This placement is canceled and shown for historical context."] }],
+    ["revision_required", { artworkStatus: "revision_required", artworkStatusLabel: "Revision required" }],
+    ["approved", { artworkStatus: "approved", artworkStatusLabel: "Approved" }],
+    ["print_ready", { artworkStatus: "print_ready", artworkStatusLabel: "Print ready" }],
+    ["requested", { artworkStatus: "requested", artworkStatusLabel: "Requested" }],
+    ["missing package", { package: null }],
+    ["null current pointer", { package: { ...artworkPackage(), currentVersion: null, versions: [] } }],
+    ["inconsistent current pointer", { package: { ...artworkPackage(), currentVersion: { ...immutableVersion(3, [immutableAsset(3)], false), isCurrent: false }, versions: [immutableVersion(3, [immutableAsset(3)], false)] } }],
+    ["integrity warning", { warnings: ["One or more artwork asset records could not be verified. Secure asset access is unavailable until the data is corrected."] }],
+  ])("does not render review controls for %s", async (_label, overrides) => {
+    const row = reviewPlacement(overrides as Partial<ArtworkPlacementViewModel>);
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [row],
+      groups: [group(row.artworkStatus, [row])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).not.toContain('aria-label="Mock artwork review"');
+    expect(mocks.artworkReviewForm).not.toHaveBeenCalled();
+  });
+
+  it("keeps secure asset controls available when review controls are denied", async () => {
+    const row = reviewPlacement({
+      canRequestCurrentArtworkRevision: false,
+      canApproveCurrentArtwork: false,
+      canAccessArtworkAssets: true,
+    });
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [row],
+      groups: [group("received", [row])],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("View asset-2.png securely");
+    expect(html).toContain("Download asset-2.png securely");
+    expect(html).not.toContain('aria-label="Mock artwork review"');
   });
 
   it("keeps canceled placement history read-only while preserving secure asset access", async () => {

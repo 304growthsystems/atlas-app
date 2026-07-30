@@ -134,13 +134,31 @@ describe("artwork workspace view model", () => {
   });
 
   it("applies role-aware actions only after consistency and assignment checks pass", () => {
-    expect(labels(buildOne(consistentReceived(), { id: "membership-owner", role: "owner", status: "active" }).actions)).toEqual(["Request revision", "Approve artwork"]);
-    expect(labels(buildOne(consistentReceived(), { id: "membership-admin", role: "administrator", status: "active" }).actions)).toEqual(["Request revision", "Approve artwork"]);
-    expect(labels(buildOne(consistentReceived(), { id: "membership-manager", role: "sales_manager", status: "active" }).actions)).toEqual(["Request revision"]);
-    expect(labels(buildOne(consistentReceived(), { id: "membership-designer", role: "designer", status: "active" }).actions)).toEqual(["Request revision"]);
+    const owner = buildOne(consistentReceived(), { id: "membership-owner", role: "owner", status: "active" });
+    const administrator = buildOne(consistentReceived(), { id: "membership-admin", role: "administrator", status: "active" });
+    const manager = buildOne(consistentReceived(), { id: "membership-manager", role: "sales_manager", status: "active" });
+    const designer = buildOne(consistentReceived(), { id: "membership-designer", role: "designer", status: "active" });
+    expect(labels(owner.actions)).toEqual(["Request revision", "Approve artwork"]);
+    expect(owner.canRequestCurrentArtworkRevision).toBe(true);
+    expect(owner.canApproveCurrentArtwork).toBe(true);
+    expect(labels(administrator.actions)).toEqual(["Request revision", "Approve artwork"]);
+    expect(administrator.canRequestCurrentArtworkRevision).toBe(true);
+    expect(administrator.canApproveCurrentArtwork).toBe(true);
+    expect(labels(manager.actions)).toEqual(["Request revision"]);
+    expect(manager.canRequestCurrentArtworkRevision).toBe(true);
+    expect(manager.canApproveCurrentArtwork).toBe(false);
+    expect(labels(designer.actions)).toEqual(["Request revision"]);
+    expect(designer.canRequestCurrentArtworkRevision).toBe(true);
+    expect(designer.canApproveCurrentArtwork).toBe(false);
     expect(labels(buildOne(consistentReceived("approved"), { id: "membership-designer", role: "designer", status: "active" }).actions)).toEqual(["Mark print ready"]);
-    expect(buildOne(consistentReceived(), { id: "membership-finance", role: "finance", status: "active" }).actions).toEqual([]);
-    expect(buildOne(consistentReceived(), { id: "membership-advertiser", role: "advertiser", status: "active" }).actions).toEqual([]);
+    const finance = buildOne(consistentReceived(), { id: "membership-finance", role: "finance", status: "active" });
+    const advertiser = buildOne(consistentReceived(), { id: "membership-advertiser", role: "advertiser", status: "active" });
+    expect(finance.actions).toEqual([]);
+    expect(finance.canRequestCurrentArtworkRevision).toBe(false);
+    expect(finance.canApproveCurrentArtwork).toBe(false);
+    expect(advertiser.actions).toEqual([]);
+    expect(advertiser.canRequestCurrentArtworkRevision).toBe(false);
+    expect(advertiser.canApproveCurrentArtwork).toBe(false);
   });
 
   it("authorizes assigned Salespeople through placement or same-organization opportunity assignment only", () => {
@@ -148,12 +166,38 @@ describe("artwork workspace view model", () => {
     const received = raw(consistentReceived());
 
     expect(labels(buildArtworkWorkspace(requested, { id: "membership-sales-placement", role: "salesperson", status: "active" }, now).placements[0].actions)).toEqual(["Record received version"]);
-    expect(labels(buildArtworkWorkspace(received, { id: "membership-sales-placement", role: "salesperson", status: "active" }, now).placements[0].actions)).toEqual(["Request revision"]);
+    const placementAssigned = buildArtworkWorkspace(received, { id: "membership-sales-placement", role: "salesperson", status: "active" }, now).placements[0];
+    expect(labels(placementAssigned.actions)).toEqual(["Request revision"]);
+    expect(placementAssigned.canRequestCurrentArtworkRevision).toBe(true);
+    expect(placementAssigned.canApproveCurrentArtwork).toBe(false);
     expect(labels(buildArtworkWorkspace(requested, { id: "membership-sales-opportunity", role: "salesperson", status: "active" }, now).placements[0].actions)).toEqual(["Record received version"]);
-    expect(labels(buildArtworkWorkspace(received, { id: "membership-sales-opportunity", role: "salesperson", status: "active" }, now).placements[0].actions)).toEqual(["Request revision"]);
+    const opportunityAssigned = buildArtworkWorkspace(received, { id: "membership-sales-opportunity", role: "salesperson", status: "active" }, now).placements[0];
+    expect(labels(opportunityAssigned.actions)).toEqual(["Request revision"]);
+    expect(opportunityAssigned.canRequestCurrentArtworkRevision).toBe(true);
+    expect(opportunityAssigned.canApproveCurrentArtwork).toBe(false);
     expect(buildArtworkWorkspace(requested, { id: "membership-other", role: "salesperson", status: "active" }, now).placements[0].actions).toEqual([]);
     expect(buildArtworkWorkspace(requested, { id: "membership-sales-placement", role: "salesperson", status: "archived" }, now).placements[0].actions).toEqual([]);
     expect(buildArtworkWorkspace(raw({ opportunities: [{ id: "unrelated-opportunity", assigned_membership_id: "membership-sales-opportunity" }] }), { id: "membership-sales-opportunity", role: "salesperson", status: "active" }, now).placements[0].actions).toEqual([]);
+  });
+
+  it("fails current artwork review eligibility closed for invalid page state", () => {
+    const states = [
+      buildOne(consistentReceived("revision_required")),
+      buildOne(consistentReceived("approved")),
+      buildOne(consistentReceived("print_ready")),
+      buildOne({ placements: [placement({ artwork_status: "received", status: "canceled", canceled_at: "2026-07-19T11:00:00Z" })], packages: [artworkPackage({ current_version_id: "version-1" })], versions: [version()] }),
+      buildOne({ placements: [placement({ artwork_status: "received" })], packages: [], versions: [] }),
+      buildOne({ placements: [placement({ artwork_status: "received" })], packages: [artworkPackage({ id: "package-a" }), artworkPackage({ id: "package-b" })], versions: [] }),
+      buildOne({ placements: [placement({ artwork_status: "received" })], packages: [artworkPackage({ current_version_id: null })], versions: [version()] }),
+      buildOne({ placements: [placement({ artwork_status: "received" })], packages: [artworkPackage({ current_version_id: "missing-version" })], versions: [version()] }),
+      buildOne({ placements: [placement({ artwork_status: "received" })], packages: [artworkPackage({ current_version_id: "version-other" })], versions: [version({ id: "version-other", artwork_package_id: "package-other" })] }),
+      buildOne({ ...consistentReceived(), assets: [{ id: "bad-asset-id", artwork_version_id: "version-1", asset_role: "logo", original_filename: "logo.png", mime_type: "image/png", byte_size: 1536, metadata: {} }] }),
+    ];
+
+    for (const item of states) {
+      expect(item.canRequestCurrentArtworkRevision).toBe(false);
+      expect(item.canApproveCurrentArtwork).toBe(false);
+    }
   });
 
   it("marks only uncanceled requested placements with valid past package due dates as overdue", () => {

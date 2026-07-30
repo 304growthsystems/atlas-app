@@ -42,6 +42,8 @@ function placement(overrides: Partial<ArtworkPlacementViewModel> = {}): ArtworkP
     assignee: "Parker Placement",
     package: null,
     canAccessArtworkAssets: false,
+    canRequestCurrentArtworkRevision: false,
+    canApproveCurrentArtwork: false,
     actions: [{ label: "Request artwork", available: true }],
     warnings: [],
     ...overrides,

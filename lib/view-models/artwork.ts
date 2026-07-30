@@ -128,6 +128,8 @@ export interface ArtworkPlacementViewModel {
   assignee: string;
   package: ArtworkPackageViewModel | null;
   canAccessArtworkAssets: boolean;
+  canRequestCurrentArtworkRevision: boolean;
+  canApproveCurrentArtwork: boolean;
   actions: ArtworkActionViewModel[];
   warnings: string[];
 }
@@ -249,6 +251,20 @@ export function buildArtworkWorkspace(raw: ArtworkWorkspaceRawData, membership: 
       && packageConsistency.isConsistent
       && !duplicateVersionNumbers
       && !hasInvalidAssets;
+    const permittedReviewTransitions = recognizedArtworkStatus
+      ? permittedArtworkTransitions(membership.role, recognizedArtworkStatus, isAssigned)
+      : [];
+    const canReviewCurrentArtwork =
+      actorIsActive
+      && !isCanceled
+      && recognizedArtworkStatus === "received"
+      && artworkPackage !== null
+      && currentVersion !== null
+      && currentVersion.id === currentVersionId
+      && packageConsistency.isConsistent
+      && !duplicateVersionNumbers
+      && !hasInvalidAssets
+      && canViewArtworkHistory(membership.role, isAssigned);
 
     return {
       id: placement.id,
@@ -282,6 +298,10 @@ export function buildArtworkWorkspace(raw: ArtworkWorkspaceRawData, membership: 
         versions: mappedVersions,
       } : null,
       canAccessArtworkAssets,
+      canRequestCurrentArtworkRevision: canReviewCurrentArtwork
+        && permittedReviewTransitions.includes("revision_required"),
+      canApproveCurrentArtwork: canReviewCurrentArtwork
+        && permittedReviewTransitions.includes("approved"),
       actions: canDisplayWorkflowActions && recognizedArtworkStatus ? nextArtworkActions(recognizedArtworkStatus, membership.role, isAssigned) : [],
       warnings,
     } satisfies ArtworkPlacementViewModel;

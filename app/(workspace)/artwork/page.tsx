@@ -6,6 +6,7 @@ import { ArtworkAssetIntakeRecovery } from "@/components/artwork/artwork-asset-i
 import { ArtworkAssetAccessControls } from "@/components/artwork/artwork-asset-access-controls";
 import { ArtworkAssetUploadForm } from "@/components/artwork/artwork-asset-upload-form";
 import { ArtworkIntakeConsumptionForm } from "@/components/artwork/artwork-intake-consumption-form";
+import { ArtworkReviewForm } from "@/components/artwork/artwork-review-form";
 import { RequestArtworkForm } from "@/components/artwork/request-artwork-form";
 import { ModuleEmptyState } from "@/components/modules/module-empty-state";
 import { getCurrentContext } from "@/lib/auth";
@@ -128,7 +129,7 @@ function ArtworkPlacementCard({
     <details className="mt-4 rounded-xl bg-slate-50 p-4">
       <summary className="cursor-pointer text-sm font-bold text-slate-900">Inspect package and version history</summary>
       <div className="mt-4 space-y-4">
-        {placement.package ? <><section aria-label="Package information" className="grid gap-3 md:grid-cols-2"><SummaryItem label="Requirement summary" value={placement.package.requirementSummary} /><SummaryItem label="Required asset count" value={String(placement.package.requiredAssetCount)} /><SummaryItem label="Requested" value={placement.package.requestedAtLabel} /><SummaryItem label="Due" value={placement.package.dueAtLabel} /><SummaryItem label="Requested by" value={placement.package.requestedBy} /><SummaryItem label="Current status" value={placement.artworkStatusLabel} /></section><CurrentVersion version={placement.package.currentVersion} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} /><VersionHistory versions={placement.package.versions} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} /></> : <p className="text-sm text-slate-500">No artwork package is available for this placement.</p>}
+        {placement.package ? <><section aria-label="Package information" className="grid gap-3 md:grid-cols-2"><SummaryItem label="Requirement summary" value={placement.package.requirementSummary} /><SummaryItem label="Required asset count" value={String(placement.package.requiredAssetCount)} /><SummaryItem label="Requested" value={placement.package.requestedAtLabel} /><SummaryItem label="Due" value={placement.package.dueAtLabel} /><SummaryItem label="Requested by" value={placement.package.requestedBy} /><SummaryItem label="Current status" value={placement.artworkStatusLabel} /></section><CurrentVersion placement={placement} /><VersionHistory versions={placement.package.versions} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} /></> : <p className="text-sm text-slate-500">No artwork package is available for this placement.</p>}
       </div>
     </details>
   </article>;
@@ -210,8 +211,11 @@ function ArtworkAssetIntakeSection({
   );
 }
 
-function CurrentVersion({ version, placementId, canAccessAssets }: { version: ArtworkVersionViewModel | null; placementId: string; canAccessAssets: boolean }) {
-  return <section aria-label="Current version" className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="font-bold">Current version</h4>{version ? <><div className="mt-3 grid gap-3 md:grid-cols-2"><SummaryItem label="Version" value={`Version ${version.versionNumber}`} /><SummaryItem label="Submission source" value={version.submissionSource} /><SummaryItem label="Submitted" value={version.submittedAtLabel} /><SummaryItem label="Submitted by" value={version.submitter} /><SummaryItem label="Notes" value={version.notes ?? "No notes"} /><SummaryItem label="Asset count" value={String(version.assets.length)} /></div><AssetSummary version={version} placementId={placementId} canAccessAssets={canAccessAssets} /></> : <p className="mt-2 text-sm text-slate-500">No current version is available.</p>}</section>;
+function CurrentVersion({ placement }: { placement: ArtworkPlacementViewModel }) {
+  const version = placement.package?.currentVersion ?? null;
+  const canRenderReview = canRenderArtworkReviewForm(placement);
+
+  return <section aria-label="Current version" className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="font-bold">Current version</h4>{version ? <><div className="mt-3 grid gap-3 md:grid-cols-2"><SummaryItem label="Version" value={`Version ${version.versionNumber}`} /><SummaryItem label="Submission source" value={version.submissionSource} /><SummaryItem label="Submitted" value={version.submittedAtLabel} /><SummaryItem label="Submitted by" value={version.submitter} /><SummaryItem label="Notes" value={version.notes ?? "No notes"} /><SummaryItem label="Asset count" value={String(version.assets.length)} /></div><AssetSummary version={version} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} />{canRenderReview && <ArtworkReviewForm placementId={placement.id} expectedVersionId={version.id} canRequestRevision={placement.canRequestCurrentArtworkRevision} canApprove={placement.canApproveCurrentArtwork} currentVersionLabel={`Version ${version.versionNumber}`} />}</> : <p className="mt-2 text-sm text-slate-500">No current version is available.</p>}</section>;
 }
 
 function VersionHistory({ versions, placementId, canAccessAssets }: { versions: ArtworkVersionViewModel[]; placementId: string; canAccessAssets: boolean }) {
@@ -260,4 +264,19 @@ export function canRenderArtworkIntakeConsumptionForm(
 ): boolean {
   return canRenderArtworkAssetUploadForm(placement)
     && intakeRecovery.some((row) => row.status === "uploaded");
+}
+
+export function canRenderArtworkReviewForm(
+  placement: ArtworkPlacementViewModel,
+): boolean {
+  return placement.artworkStatus === "received"
+    && !placement.isCanceled
+    && placement.warnings.length === 0
+    && placement.package !== null
+    && placement.package.currentVersion !== null
+    && placement.package.currentVersion.isCurrent
+    && (
+      placement.canRequestCurrentArtworkRevision
+      || placement.canApproveCurrentArtwork
+    );
 }
