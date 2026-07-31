@@ -1635,13 +1635,6 @@ describe("reviewCurrentArtworkVersion", () => {
         decision: "approve",
         artwork_status: "approved",
         replayed: false,
-        organization_id: organizationId,
-        reviewing_membership_id: membershipId,
-        reviewer_id: "secret-reviewer",
-        artwork_package_id: "secret-package",
-        storage_bucket: "secret-bucket",
-        storage_object_path: "secret-path",
-        audit_event: { details: "secret-audit" },
       }],
     });
 
@@ -1684,6 +1677,32 @@ describe("reviewCurrentArtworkVersion", () => {
     expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
   });
 
+  it("preserves committed review success when path revalidation throws", async () => {
+    arrangeReview();
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("unexpected revalidation failure");
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+    expect(result).toEqual({
+      ok: true,
+      message: "Artwork revision was requested.",
+      decision: "request_revision",
+      artworkStatus: "revision_required",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
+    expect(consoleError).toHaveBeenCalledWith(
+      "Artwork review revalidation failed",
+    );
+    consoleError.mockRestore();
+  });
+
   it.each([
     [
       "revision request",
@@ -1721,8 +1740,6 @@ describe("reviewCurrentArtworkVersion", () => {
         artwork_version_id: versionId,
         ...row,
         replayed: true,
-        reviewer: "secret-reviewer",
-        audit: "secret-audit",
       }],
     });
 
@@ -1741,7 +1758,6 @@ describe("reviewCurrentArtworkVersion", () => {
       replayed: true,
       refreshRecommended: true,
     });
-    expect(JSON.stringify(result)).not.toContain("secret");
     expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
   });
 
@@ -1999,6 +2015,40 @@ describe("reviewCurrentArtworkVersion", () => {
     consoleError.mockRestore();
   });
 
+  it("keeps inherited and accessor error fields generic without invoking accessors", async () => {
+    const accessorCode = vi.fn(() => "55000");
+    const accessorMessage = vi.fn(() => "ARTWORK_REVIEW_STATE_CONFLICT");
+    const accessorError = {};
+    Object.defineProperties(accessorError, {
+      code: { enumerable: true, get: accessorCode },
+      message: { enumerable: true, get: accessorMessage },
+    });
+    const inheritedError = Object.create({
+      code: "55000",
+      message: "ARTWORK_REVIEW_STATE_CONFLICT",
+    }) as Record<string, unknown>;
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    for (const rpcError of [inheritedError, accessorError]) {
+      vi.clearAllMocks();
+      arrangeReview({ rpcError });
+
+      const result = await reviewCurrentArtworkVersion(validRevisionInput);
+
+      expect(result).toEqual({
+        ok: false,
+        message: "The artwork review could not be completed.",
+        refreshRecommended: false,
+      });
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+    expect(accessorCode).not.toHaveBeenCalled();
+    expect(accessorMessage).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   it("rejects contradictory rows, malformed replay values, and missing result fields", async () => {
     const baseRow = {
       review_decision_id: decisionId,
@@ -2011,6 +2061,7 @@ describe("reviewCurrentArtworkVersion", () => {
       { ...baseRow, decision: "approve", artwork_status: "revision_required" },
       { ...baseRow, replayed: "false" },
       { ...baseRow, review_decision_id: "not-a-uuid" },
+      { ...baseRow, unexpected_database_field: "secret" },
       {
         review_decision_id: decisionId,
         artwork_version_id: versionId,

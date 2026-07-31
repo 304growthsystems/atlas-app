@@ -457,7 +457,7 @@ describe("mounted artwork review failures", () => {
     expect(mocks.review).toHaveBeenCalledTimes(2);
   });
 
-  it("rejects arrays, inherited fields, accessors, and contradictory extra fields", async () => {
+  it("rejects arrays, inherited fields, accessors, symbols, and contradictory extra fields", async () => {
     const inherited = Object.create(success("approve"));
     const arrayResult = Object.assign([], success("approve"));
     const accessor = {
@@ -470,8 +470,18 @@ describe("mounted artwork review failures", () => {
       ...success("approve"),
       raw_database_error: "ARTWORK_REVIEW_STATE_CONFLICT",
     };
+    const symbolField = {
+      ...success("approve"),
+      [Symbol("unexpected")]: "unsafe",
+    };
 
-    for (const malformed of [inherited, arrayResult, accessor, extraField]) {
+    for (const malformed of [
+      inherited,
+      arrayResult,
+      accessor,
+      symbolField,
+      extraField,
+    ]) {
       mocks.review.mockResolvedValueOnce(malformed);
       const view = renderForm();
 

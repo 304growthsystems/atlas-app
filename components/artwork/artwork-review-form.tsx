@@ -77,11 +77,21 @@ function hasExactOwnDataProperties(
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) return false;
 
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const keys = Object.keys(descriptors).sort();
+  const ownKeys = Reflect.ownKeys(value);
+  const sortedExpectedKeys = [...expectedKeys].sort();
   if (
-    keys.length !== expectedKeys.length
-    || keys.some((key, index) => key !== [...expectedKeys].sort()[index])
+    ownKeys.length !== expectedKeys.length
+    || ownKeys.some(
+      (key) => typeof key !== "string" || !expectedKeys.includes(key),
+    )
+  ) {
+    return false;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const sortedOwnKeys = Object.keys(descriptors).sort();
+  if (
+    sortedOwnKeys.some((key, index) => key !== sortedExpectedKeys[index])
   ) {
     return false;
   }
@@ -89,8 +99,10 @@ function hasExactOwnDataProperties(
   return expectedKeys.every((key) => {
     const descriptor = descriptors[key];
     return descriptor !== undefined
-      && "value" in descriptor
-      && descriptor.enumerable;
+      && Object.hasOwn(descriptor, "value")
+      && descriptor.enumerable
+      && typeof descriptor.get === "undefined"
+      && typeof descriptor.set === "undefined";
   });
 }
 

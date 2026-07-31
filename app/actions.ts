@@ -859,18 +859,29 @@ function artworkReviewErrorToken(
   if (
     typeof error !== "object"
     || error === null
-    || !("code" in error)
-    || !("message" in error)
-    || typeof error.code !== "string"
-    || typeof error.message !== "string"
   ) {
     return null;
   }
 
-  if (!Object.hasOwn(artworkReviewErrorCodes, error.message)) return null;
+  const descriptors = Object.getOwnPropertyDescriptors(error);
+  const codeDescriptor = descriptors.code;
+  const messageDescriptor = descriptors.message;
+  if (
+    codeDescriptor === undefined
+    || messageDescriptor === undefined
+    || !Object.hasOwn(codeDescriptor, "value")
+    || !Object.hasOwn(messageDescriptor, "value")
+    || codeDescriptor.enumerable !== true
+    || messageDescriptor.enumerable !== true
+    || typeof codeDescriptor.value !== "string"
+    || typeof messageDescriptor.value !== "string"
+    || !Object.hasOwn(artworkReviewErrorCodes, messageDescriptor.value)
+  ) {
+    return null;
+  }
 
-  const token = error.message as ArtworkReviewErrorToken;
-  return error.code === artworkReviewErrorCodes[token] ? token : null;
+  const token = messageDescriptor.value as ArtworkReviewErrorToken;
+  return codeDescriptor.value === artworkReviewErrorCodes[token] ? token : null;
 }
 
 function mapArtworkReviewError(
@@ -939,6 +950,55 @@ function mapArtworkReviewError(
   );
 }
 
+const artworkReviewResultFields = [
+  "review_decision_id",
+  "artwork_version_id",
+  "decision",
+  "artwork_status",
+  "replayed",
+] as const;
+
+function isPlainArtworkReviewResultRow(
+  value: unknown,
+): value is Record<string, unknown> {
+  if (
+    typeof value !== "object"
+    || value === null
+    || Array.isArray(value)
+  ) {
+    return false;
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return false;
+  }
+
+  const ownKeys = Reflect.ownKeys(value);
+  if (
+    ownKeys.length !== artworkReviewResultFields.length
+    || ownKeys.some(
+      (key) =>
+        typeof key !== "string"
+        || !artworkReviewResultFields.includes(
+          key as (typeof artworkReviewResultFields)[number],
+        ),
+    )
+  ) {
+    return false;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  return artworkReviewResultFields.every((field) => {
+    const descriptor = descriptors[field];
+    return descriptor !== undefined
+      && Object.hasOwn(descriptor, "value")
+      && descriptor.enumerable === true
+      && typeof descriptor.get === "undefined"
+      && typeof descriptor.set === "undefined";
+  });
+}
+
 export async function reviewCurrentArtworkVersion(
   input: ArtworkReviewInput,
 ): Promise<ArtworkReviewActionResult> {
@@ -964,14 +1024,15 @@ export async function reviewCurrentArtworkVersion(
     );
 
     if (error) {
-      console.error("Artwork review failed", { code: error.code });
+      console.error("Artwork review failed");
       return mapArtworkReviewError(error);
     }
 
-    const result =
-      Array.isArray(data) && data.length === 1
-        ? artworkReviewResultSchema.safeParse(data[0])
-        : null;
+    const row =
+      Array.isArray(data) && data.length === 1 ? data[0] : null;
+    const result = isPlainArtworkReviewResultRow(row)
+      ? artworkReviewResultSchema.safeParse(row)
+      : null;
     const expectedStatus =
       parsed.data.decision === "request_revision"
         ? "revision_required"
@@ -990,7 +1051,11 @@ export async function reviewCurrentArtworkVersion(
       );
     }
 
-    revalidatePath("/artwork");
+    try {
+      revalidatePath("/artwork");
+    } catch {
+      console.error("Artwork review revalidation failed");
+    }
 
     return {
       ok: true,
