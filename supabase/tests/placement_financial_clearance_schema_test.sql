@@ -71,7 +71,8 @@ select columns_are(
     'advertiser_id',
     'allocated_amount_cents',
     'allocated_by_membership_id',
-    'created_at'
+    'created_at',
+    'operation_id'
   ],
   'allocation columns are exact'
 );
@@ -87,7 +88,8 @@ select columns_are(
     'reason',
     'recorded_by_membership_id',
     'effective_at',
-    'created_at'
+    'created_at',
+    'operation_id'
   ],
   'reversal columns are exact'
 );
@@ -102,7 +104,8 @@ select columns_are(
     'advertiser_id',
     'waiving_membership_id',
     'reason',
-    'created_at'
+    'created_at',
+    'operation_id'
   ],
   'waiver columns are exact'
 );
