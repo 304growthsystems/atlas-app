@@ -40,7 +40,8 @@ select columns_are(
     'payment_method',
     'reference',
     'recorded_by_membership_id',
-    'created_at'
+    'created_at',
+    'operation_id'
   ],
   'receipt columns are exact'
 );
