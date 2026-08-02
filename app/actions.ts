@@ -1,6 +1,21 @@
 "use server";
 import { redirect } from "next/navigation"; import { revalidatePath } from "next/cache"; import { createClient } from "@/lib/supabase/server"; import { getCurrentContext } from "@/lib/auth";
 import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkPrintReadyReleaseResultSchema,artworkPrintReadyReleaseSchema,artworkRequestSchema,artworkReviewResultSchema,artworkReviewSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
+import {
+  allocatePaymentReceiptSchema,
+  clearPaymentReceiptSchema,
+  ensurePlacementPaymentRequirementSchema,
+  pathKeyedValidationErrors,
+  paymentAllocationResultSchema,
+  paymentAllocationReversalResultSchema,
+  paymentReceiptClearanceResultSchema,
+  paymentReceiptResultSchema,
+  placementPaymentRequirementResultSchema,
+  placementPaymentWaiverResultSchema,
+  recordPaymentAllocationReversalSchema,
+  recordPaymentReceiptSchema,
+  waivePlacementPaymentRequirementSchema,
+} from "@/lib/validation";
 import { acceptedArtworkAssetMimeTypes, ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS, inlineSafeArtworkMimeTypes, safeArtworkDownloadFilename, type ArtworkAssetAccessMode } from "@/lib/artwork-asset-access";
 import { createStorageAdminClient } from "@/lib/supabase/storage-admin";
 const fields=(f:FormData)=>Object.fromEntries(f.entries()); const report=(op:string,e:unknown):ActionState=>{console.error(`${op} failed`,e);return{message:safeErrorMessage(e)}};
@@ -1338,6 +1353,653 @@ export async function releaseCurrentArtworkVersionForPrint(
     console.error("Artwork print-ready release failed unexpectedly");
     return artworkPrintReadyReleaseFailure(
       "The artwork could not be released as print ready.",
+      false,
+    );
+  }
+}
+
+export type EnsurePlacementPaymentRequirementInput = {
+  placementId: string;
+};
+
+export type RecordPaymentReceiptInput = {
+  operationId: string;
+  advertiserId: string;
+  grossAmount: string;
+  currency: string;
+  receivedAt: string;
+  paymentMethod: "cash" | "check" | "ach" | "card" | "money_order" | "other";
+  reference?: string | null;
+};
+
+export type ClearPaymentReceiptInput = {
+  receiptId: string;
+  clearedAt: string;
+  clearanceReference?: string | null;
+};
+
+export type AllocatePaymentReceiptInput = {
+  operationId: string;
+  receiptId: string;
+  placementId: string;
+  allocatedAmount: string;
+};
+
+export type RecordPaymentAllocationReversalInput = {
+  operationId: string;
+  paymentAllocationId: string;
+  reversalType: "refund" | "dispute" | "chargeback";
+  reversalAmount: string;
+  effectiveAt: string;
+  reason: string;
+};
+
+export type WaivePlacementPaymentRequirementInput = {
+  operationId: string;
+  placementId: string;
+  reason: string;
+};
+
+export type FinancialMutationActionResult =
+  | {
+      ok: true;
+      message: string;
+      replayed: boolean;
+      refreshRecommended: true;
+    }
+  | {
+      ok: false;
+      message: string;
+      fieldErrors?: Record<string, string[]>;
+      formErrors?: string[];
+      refreshRecommended: boolean;
+    };
+
+const financialRpcErrorCodes = {
+  AUTH_REQUIRED: "28000",
+  NOT_AUTHORIZED: "42501",
+  PAYMENT_ALLOCATION_INVALID: "22023",
+  PAYMENT_ALLOCATION_NOT_FOUND: "22023",
+  PAYMENT_ALLOCATION_REVERSAL_INVALID: "22023",
+  PAYMENT_RECEIPT_ADVERTISER_NOT_FOUND: "22023",
+  PAYMENT_RECEIPT_CLEARANCE_INVALID: "22023",
+  PAYMENT_RECEIPT_INVALID: "22023",
+  PAYMENT_RECEIPT_NOT_FOUND: "22023",
+  PLACEMENT_NOT_FOUND: "22023",
+  PLACEMENT_PAYMENT_REQUIREMENT_INVALID: "22023",
+  PLACEMENT_PAYMENT_WAIVER_INVALID: "22023",
+  PAYMENT_ALLOCATION_OVERREVERSED: "23514",
+  PAYMENT_RECEIPT_OVERALLOCATED: "23514",
+  PAYMENT_ALLOCATION_ADVERTISER_MISMATCH: "55000",
+  PAYMENT_ALLOCATION_CURRENCY_MISMATCH: "55000",
+  PAYMENT_ALLOCATION_IDEMPOTENCY_CONFLICT: "55000",
+  PAYMENT_ALLOCATION_PLACEMENT_INVALID_STATE: "55000",
+  PAYMENT_ALLOCATION_RECEIPT_NOT_CLEARED: "55000",
+  PAYMENT_ALLOCATION_RELATIONSHIP_CONFLICT: "55000",
+  PAYMENT_ALLOCATION_REVERSAL_IDEMPOTENCY_CONFLICT: "55000",
+  PAYMENT_RECEIPT_CLEARANCE_CONFLICT: "55000",
+  PAYMENT_RECEIPT_IDEMPOTENCY_CONFLICT: "55000",
+  PAYMENT_RECEIPT_STATE_CONFLICT: "55000",
+  PLACEMENT_CANCELED: "55000",
+  PLACEMENT_PAYMENT_RELATIONSHIP_CONFLICT: "55000",
+  PLACEMENT_PAYMENT_REQUIREMENT_CONFLICT: "55000",
+  PLACEMENT_PAYMENT_REQUIREMENT_INVALID_STATE: "55000",
+  PLACEMENT_PAYMENT_REQUIREMENT_NOT_FOUND: "55000",
+  PLACEMENT_PAYMENT_WAIVER_ALREADY_EXISTS: "55000",
+  PLACEMENT_PAYMENT_WAIVER_IDEMPOTENCY_CONFLICT: "55000",
+  PLACEMENT_PAYMENT_WAIVER_INVALID_STATE: "55000",
+} as const;
+
+type FinancialRpcErrorToken = keyof typeof financialRpcErrorCodes;
+
+function financialFailure(
+  message: string,
+  refreshRecommended: boolean,
+  fieldErrors?: Record<string, string[]>,
+  formErrors?: string[],
+): FinancialMutationActionResult {
+  return {
+    ok: false,
+    message,
+    ...(fieldErrors ? { fieldErrors } : {}),
+    ...(formErrors ? { formErrors } : {}),
+    refreshRecommended,
+  };
+}
+
+function financialValidationFailure(error: z.ZodError): FinancialMutationActionResult {
+  const validation = pathKeyedValidationErrors(error);
+  return financialFailure(
+    "Review the financial transaction details.",
+    false,
+    validation.errors,
+    validation.formErrors,
+  );
+}
+
+function financialRpcErrorToken(error: unknown): FinancialRpcErrorToken | null {
+  if (typeof error !== "object" || error === null) return null;
+
+  const descriptors = Object.getOwnPropertyDescriptors(error);
+  const code = descriptors.code;
+  const message = descriptors.message;
+  if (
+    !code
+    || !message
+    || !Object.hasOwn(code, "value")
+    || !Object.hasOwn(message, "value")
+    || code.enumerable !== true
+    || message.enumerable !== true
+    || typeof code.value !== "string"
+    || typeof message.value !== "string"
+  ) {
+    return null;
+  }
+
+  const token = message.value.trim();
+  if (!Object.hasOwn(financialRpcErrorCodes, token)) return null;
+
+  const accepted = token as FinancialRpcErrorToken;
+  return code.value === financialRpcErrorCodes[accepted] ? accepted : null;
+}
+
+function mapFinancialRpcError(error: unknown): FinancialMutationActionResult {
+  const token = financialRpcErrorToken(error);
+
+  if (token === "AUTH_REQUIRED" || token === "NOT_AUTHORIZED") {
+    return financialFailure(
+      "You are no longer authorized to manage this financial transaction.",
+      true,
+    );
+  }
+  if (
+    token === "PLACEMENT_NOT_FOUND"
+    || token === "PAYMENT_RECEIPT_ADVERTISER_NOT_FOUND"
+    || token === "PAYMENT_RECEIPT_NOT_FOUND"
+    || token === "PAYMENT_ALLOCATION_NOT_FOUND"
+    || token === "PLACEMENT_PAYMENT_REQUIREMENT_NOT_FOUND"
+  ) {
+    return financialFailure(
+      "The related financial record is no longer available.",
+      true,
+    );
+  }
+  if (token === "PLACEMENT_CANCELED") {
+    return financialFailure(
+      "Financial changes cannot be recorded for a canceled placement.",
+      true,
+    );
+  }
+  if (token === "PAYMENT_RECEIPT_OVERALLOCATED") {
+    return financialFailure(
+      "The allocation exceeds the receipt amount still available.",
+      true,
+    );
+  }
+  if (token === "PAYMENT_ALLOCATION_OVERREVERSED") {
+    return financialFailure(
+      "The reversal exceeds the allocation amount still reversible.",
+      true,
+    );
+  }
+  if (token === "PAYMENT_ALLOCATION_RECEIPT_NOT_CLEARED") {
+    return financialFailure(
+      "The allocation cannot be reversed until its receipt is cleared.",
+      true,
+    );
+  }
+  if (token?.endsWith("_INVALID")) {
+    return financialFailure(
+      "Review the financial transaction details.",
+      false,
+    );
+  }
+  if (token === "PLACEMENT_PAYMENT_WAIVER_ALREADY_EXISTS") {
+    return financialFailure(
+      "This payment requirement has already been waived.",
+      true,
+    );
+  }
+  if (token) {
+    return financialFailure(
+      "The financial state changed. Refresh the payment workspace and try again.",
+      true,
+    );
+  }
+
+  return financialFailure(
+    "The financial transaction could not be completed.",
+    false,
+  );
+}
+
+function exactFinancialRpcRow(
+  data: unknown,
+  fields: readonly string[],
+): Record<string, unknown> | null {
+  if (!Array.isArray(data) || data.length !== 1) return null;
+
+  const row = data[0];
+  if (typeof row !== "object" || row === null || Array.isArray(row)) {
+    return null;
+  }
+
+  const prototype = Object.getPrototypeOf(row);
+  if (prototype !== Object.prototype && prototype !== null) return null;
+
+  const ownKeys = Reflect.ownKeys(row);
+  if (
+    ownKeys.length !== fields.length
+    || ownKeys.some((key) => typeof key !== "string" || !fields.includes(key))
+  ) {
+    return null;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(row);
+  return fields.every((field) => {
+    const descriptor = descriptors[field];
+    return descriptor !== undefined
+      && Object.hasOwn(descriptor, "value")
+      && descriptor.enumerable === true
+      && typeof descriptor.get === "undefined"
+      && typeof descriptor.set === "undefined";
+  })
+    ? row as Record<string, unknown>
+    : null;
+}
+
+function revalidatePaymentsAfterFinancialMutation(): void {
+  try {
+    revalidatePath("/payments");
+  } catch {
+    console.error("Financial payment revalidation failed");
+  }
+}
+
+const requirementResultFields = [
+  "payment_requirement_id",
+  "placement_id",
+  "required_amount_cents",
+  "currency",
+  "requirement_basis",
+  "replayed",
+] as const;
+
+export async function ensurePlacementPaymentRequirement(
+  input: EnsurePlacementPaymentRequirementInput,
+): Promise<FinancialMutationActionResult> {
+  const parsed = ensurePlacementPaymentRequirementSchema.safeParse(input);
+  if (!parsed.success) return financialValidationFailure(parsed.error);
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc(
+      "ensure_placement_payment_requirement",
+      {
+        p_org_id: organizationId,
+        p_placement_id: parsed.data.placementId,
+      },
+    );
+    if (error) {
+      console.error("Placement payment requirement failed");
+      return mapFinancialRpcError(error);
+    }
+
+    const row = exactFinancialRpcRow(data, requirementResultFields);
+    const result = row
+      ? placementPaymentRequirementResultSchema.safeParse(row)
+      : null;
+    if (
+      !result
+      || !result.success
+      || result.data.placement_id !== parsed.data.placementId
+    ) {
+      return financialFailure(
+        "The payment requirement could not be verified.",
+        true,
+      );
+    }
+
+    revalidatePaymentsAfterFinancialMutation();
+    return {
+      ok: true,
+      message: result.data.replayed
+        ? "The payment requirement was already established."
+        : "Payment requirement established.",
+      replayed: result.data.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Placement payment requirement failed unexpectedly");
+    return financialFailure(
+      "The payment requirement could not be established.",
+      false,
+    );
+  }
+}
+
+const receiptResultFields = [
+  "receipt_id",
+  "advertiser_id",
+  "gross_amount_cents",
+  "currency",
+  "payment_method",
+  "received_at",
+  "cleared",
+  "replayed",
+] as const;
+
+export async function recordPaymentReceipt(
+  input: RecordPaymentReceiptInput,
+): Promise<FinancialMutationActionResult> {
+  const parsed = recordPaymentReceiptSchema.safeParse(input);
+  if (!parsed.success) return financialValidationFailure(parsed.error);
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc("record_payment_receipt", {
+      p_org_id: organizationId,
+      p_operation_id: parsed.data.operationId,
+      p_advertiser_id: parsed.data.advertiserId,
+      p_gross_amount_cents: parsed.data.grossAmount,
+      p_currency: parsed.data.currency,
+      p_received_at: parsed.data.receivedAt,
+      p_payment_method: parsed.data.paymentMethod,
+      p_reference: parsed.data.reference,
+    });
+    if (error) {
+      console.error("Payment receipt recording failed");
+      return mapFinancialRpcError(error);
+    }
+
+    const row = exactFinancialRpcRow(data, receiptResultFields);
+    const result = row ? paymentReceiptResultSchema.safeParse(row) : null;
+    if (
+      !result
+      || !result.success
+      || result.data.advertiser_id !== parsed.data.advertiserId
+      || result.data.currency !== parsed.data.currency
+      || result.data.payment_method !== parsed.data.paymentMethod
+    ) {
+      return financialFailure(
+        "The recorded payment receipt could not be verified.",
+        true,
+      );
+    }
+
+    revalidatePaymentsAfterFinancialMutation();
+    return {
+      ok: true,
+      message: result.data.replayed
+        ? "This payment receipt was already recorded."
+        : "Payment receipt recorded.",
+      replayed: result.data.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Payment receipt recording failed unexpectedly");
+    return financialFailure(
+      "The payment receipt could not be recorded.",
+      false,
+    );
+  }
+}
+
+const clearanceResultFields = [
+  "receipt_clearance_id",
+  "receipt_id",
+  "gross_amount_cents",
+  "currency",
+  "cleared_at",
+  "replayed",
+] as const;
+
+export async function clearPaymentReceipt(
+  input: ClearPaymentReceiptInput,
+): Promise<FinancialMutationActionResult> {
+  const parsed = clearPaymentReceiptSchema.safeParse(input);
+  if (!parsed.success) return financialValidationFailure(parsed.error);
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc("clear_payment_receipt", {
+      p_org_id: organizationId,
+      p_receipt_id: parsed.data.receiptId,
+      p_cleared_at: parsed.data.clearedAt,
+      p_clearance_reference: parsed.data.clearanceReference,
+    });
+    if (error) {
+      console.error("Payment receipt clearance failed");
+      return mapFinancialRpcError(error);
+    }
+
+    const row = exactFinancialRpcRow(data, clearanceResultFields);
+    const result = row
+      ? paymentReceiptClearanceResultSchema.safeParse(row)
+      : null;
+    if (
+      !result
+      || !result.success
+      || result.data.receipt_id !== parsed.data.receiptId
+    ) {
+      return financialFailure(
+        "The payment receipt clearance could not be verified.",
+        true,
+      );
+    }
+
+    revalidatePaymentsAfterFinancialMutation();
+    return {
+      ok: true,
+      message: result.data.replayed
+        ? "This payment receipt was already cleared."
+        : "Payment receipt cleared.",
+      replayed: result.data.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Payment receipt clearance failed unexpectedly");
+    return financialFailure(
+      "The payment receipt could not be cleared.",
+      false,
+    );
+  }
+}
+
+const allocationResultFields = [
+  "payment_allocation_id",
+  "receipt_id",
+  "payment_requirement_id",
+  "placement_id",
+  "allocated_amount_cents",
+  "currency",
+  "receipt_cleared",
+  "replayed",
+] as const;
+
+export async function allocatePaymentReceiptToPlacement(
+  input: AllocatePaymentReceiptInput,
+): Promise<FinancialMutationActionResult> {
+  const parsed = allocatePaymentReceiptSchema.safeParse(input);
+  if (!parsed.success) return financialValidationFailure(parsed.error);
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc(
+      "allocate_payment_receipt_to_placement",
+      {
+        p_org_id: organizationId,
+        p_operation_id: parsed.data.operationId,
+        p_receipt_id: parsed.data.receiptId,
+        p_placement_id: parsed.data.placementId,
+        p_allocated_amount_cents: parsed.data.allocatedAmount,
+      },
+    );
+    if (error) {
+      console.error("Payment allocation failed");
+      return mapFinancialRpcError(error);
+    }
+
+    const row = exactFinancialRpcRow(data, allocationResultFields);
+    const result = row ? paymentAllocationResultSchema.safeParse(row) : null;
+    if (
+      !result
+      || !result.success
+      || result.data.receipt_id !== parsed.data.receiptId
+      || result.data.placement_id !== parsed.data.placementId
+    ) {
+      return financialFailure(
+        "The payment allocation could not be verified.",
+        true,
+      );
+    }
+
+    revalidatePaymentsAfterFinancialMutation();
+    return {
+      ok: true,
+      message: result.data.replayed
+        ? "This payment allocation was already recorded."
+        : "Payment allocated to the placement.",
+      replayed: result.data.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Payment allocation failed unexpectedly");
+    return financialFailure(
+      "The payment could not be allocated.",
+      false,
+    );
+  }
+}
+
+const reversalResultFields = [
+  "reversal_id",
+  "payment_allocation_id",
+  "reversal_type",
+  "reversal_amount_cents",
+  "currency",
+  "effective_at",
+  "replayed",
+] as const;
+
+export async function recordPaymentAllocationReversal(
+  input: RecordPaymentAllocationReversalInput,
+): Promise<FinancialMutationActionResult> {
+  const parsed = recordPaymentAllocationReversalSchema.safeParse(input);
+  if (!parsed.success) return financialValidationFailure(parsed.error);
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc(
+      "record_payment_allocation_reversal",
+      {
+        p_org_id: organizationId,
+        p_operation_id: parsed.data.operationId,
+        p_payment_allocation_id: parsed.data.paymentAllocationId,
+        p_reversal_type: parsed.data.reversalType,
+        p_reversal_amount_cents: parsed.data.reversalAmount,
+        p_effective_at: parsed.data.effectiveAt,
+        p_reason: parsed.data.reason,
+      },
+    );
+    if (error) {
+      console.error("Payment allocation reversal failed");
+      return mapFinancialRpcError(error);
+    }
+
+    const row = exactFinancialRpcRow(data, reversalResultFields);
+    const result = row
+      ? paymentAllocationReversalResultSchema.safeParse(row)
+      : null;
+    if (
+      !result
+      || !result.success
+      || result.data.payment_allocation_id !== parsed.data.paymentAllocationId
+      || result.data.reversal_type !== parsed.data.reversalType
+    ) {
+      return financialFailure(
+        "The payment reversal could not be verified.",
+        true,
+      );
+    }
+
+    revalidatePaymentsAfterFinancialMutation();
+    return {
+      ok: true,
+      message: result.data.replayed
+        ? "This payment reversal was already recorded."
+        : "Payment reversal recorded.",
+      replayed: result.data.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Payment allocation reversal failed unexpectedly");
+    return financialFailure(
+      "The payment reversal could not be recorded.",
+      false,
+    );
+  }
+}
+
+const waiverResultFields = [
+  "waiver_id",
+  "payment_requirement_id",
+  "placement_id",
+  "required_amount_cents",
+  "currency",
+  "replayed",
+] as const;
+
+export async function waivePlacementPaymentRequirement(
+  input: WaivePlacementPaymentRequirementInput,
+): Promise<FinancialMutationActionResult> {
+  const parsed = waivePlacementPaymentRequirementSchema.safeParse(input);
+  if (!parsed.success) return financialValidationFailure(parsed.error);
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc(
+      "waive_placement_payment_requirement",
+      {
+        p_org_id: organizationId,
+        p_operation_id: parsed.data.operationId,
+        p_placement_id: parsed.data.placementId,
+        p_reason: parsed.data.reason,
+      },
+    );
+    if (error) {
+      console.error("Placement payment waiver failed");
+      return mapFinancialRpcError(error);
+    }
+
+    const row = exactFinancialRpcRow(data, waiverResultFields);
+    const result = row
+      ? placementPaymentWaiverResultSchema.safeParse(row)
+      : null;
+    if (
+      !result
+      || !result.success
+      || result.data.placement_id !== parsed.data.placementId
+    ) {
+      return financialFailure(
+        "The payment requirement waiver could not be verified.",
+        true,
+      );
+    }
+
+    revalidatePaymentsAfterFinancialMutation();
+    return {
+      ok: true,
+      message: result.data.replayed
+        ? "This payment requirement waiver was already recorded."
+        : "Payment requirement waived.",
+      replayed: result.data.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Placement payment waiver failed unexpectedly");
+    return financialFailure(
+      "The payment requirement could not be waived.",
       false,
     );
   }

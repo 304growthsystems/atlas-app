@@ -7,6 +7,7 @@ import {
 import { artworkAssetAccessModes } from "@/lib/artwork-asset-access";
 
 import { dollarsToCents } from "@/lib/money";
+import { parsePositiveFinancialAmountToCents } from "@/lib/financial-money";
 
 const optionalText = z.string().trim().max(200).optional().default("");
 
@@ -454,6 +455,200 @@ export const artworkPrintReadyReleaseResultSchema = z
     print_ready_release_id: z.uuid(),
     artwork_version_id: z.uuid(),
     artwork_status: z.literal("print_ready"),
+    replayed: z.boolean(),
+  })
+  .strict();
+
+const financialAmountSchema = z
+  .unknown()
+  .transform((value, context) => {
+    try {
+      return parsePositiveFinancialAmountToCents(value);
+    } catch (error) {
+      context.addIssue({
+        code: "custom",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Enter a valid positive dollar amount.",
+      });
+      return z.NEVER;
+    }
+  });
+
+const financialTimestampSchema = z
+  .string({ error: "Enter a timestamp." })
+  .trim()
+  .pipe(z.iso.datetime({ offset: true }));
+
+const nullableFinancialText = (maximum: number, message: string) =>
+  z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim().length === 0
+        ? null
+        : value,
+    z
+      .string({ error: message })
+      .trim()
+      .min(1, message)
+      .max(maximum, message)
+      .nullable()
+      .transform((value) => value ?? null),
+  ).optional().default(null);
+
+const financialReasonSchema = z
+  .string({ error: "Enter a reason." })
+  .trim()
+  .min(1, "Enter a reason.")
+  .max(1000, "Reason must be 1,000 characters or fewer.");
+
+export const ensurePlacementPaymentRequirementSchema = z
+  .object({
+    placementId: z.uuid("Select a valid placement."),
+  })
+  .strict();
+
+export const recordPaymentReceiptSchema = z
+  .object({
+    operationId: z.uuid("The payment operation is invalid."),
+    advertiserId: z.uuid("Select a valid advertiser."),
+    grossAmount: financialAmountSchema,
+    currency: z
+      .string({ error: "Enter a currency." })
+      .trim()
+      .regex(/^[A-Z]{3}$/, "Enter a three-letter uppercase currency code."),
+    receivedAt: financialTimestampSchema,
+    paymentMethod: z.enum(
+      ["cash", "check", "ach", "card", "money_order", "other"],
+      { message: "Select a supported payment method." },
+    ),
+    reference: nullableFinancialText(
+      160,
+      "Payment reference must be 160 characters or fewer.",
+    ),
+  })
+  .strict();
+
+export const clearPaymentReceiptSchema = z
+  .object({
+    receiptId: z.uuid("Select a valid payment receipt."),
+    clearedAt: financialTimestampSchema,
+    clearanceReference: nullableFinancialText(
+      2000,
+      "Clearance reference must be 2,000 characters or fewer.",
+    ),
+  })
+  .strict();
+
+export const allocatePaymentReceiptSchema = z
+  .object({
+    operationId: z.uuid("The allocation operation is invalid."),
+    receiptId: z.uuid("Select a valid payment receipt."),
+    placementId: z.uuid("Select a valid placement."),
+    allocatedAmount: financialAmountSchema,
+  })
+  .strict();
+
+export const recordPaymentAllocationReversalSchema = z
+  .object({
+    operationId: z.uuid("The reversal operation is invalid."),
+    paymentAllocationId: z.uuid("Select a valid payment allocation."),
+    reversalType: z.enum(["refund", "dispute", "chargeback"], {
+      message: "Select a supported reversal type.",
+    }),
+    reversalAmount: financialAmountSchema,
+    effectiveAt: financialTimestampSchema,
+    reason: financialReasonSchema,
+  })
+  .strict();
+
+export const waivePlacementPaymentRequirementSchema = z
+  .object({
+    operationId: z.uuid("The waiver operation is invalid."),
+    placementId: z.uuid("Select a valid placement."),
+    reason: financialReasonSchema,
+  })
+  .strict();
+
+const financialRpcAmountSchema = z.union([
+  z.string().regex(/^[1-9]\d*$/),
+  z.number().int().positive(),
+]);
+
+export const placementPaymentRequirementResultSchema = z
+  .object({
+    payment_requirement_id: z.uuid(),
+    placement_id: z.uuid(),
+    required_amount_cents: financialRpcAmountSchema,
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    requirement_basis: z.literal("full_sale_price"),
+    replayed: z.boolean(),
+  })
+  .strict();
+
+export const paymentReceiptResultSchema = z
+  .object({
+    receipt_id: z.uuid(),
+    advertiser_id: z.uuid(),
+    gross_amount_cents: financialRpcAmountSchema,
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    payment_method: z.enum([
+      "cash",
+      "check",
+      "ach",
+      "card",
+      "money_order",
+      "other",
+    ]),
+    received_at: financialTimestampSchema,
+    cleared: z.boolean(),
+    replayed: z.boolean(),
+  })
+  .strict();
+
+export const paymentReceiptClearanceResultSchema = z
+  .object({
+    receipt_clearance_id: z.uuid(),
+    receipt_id: z.uuid(),
+    gross_amount_cents: financialRpcAmountSchema,
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    cleared_at: financialTimestampSchema,
+    replayed: z.boolean(),
+  })
+  .strict();
+
+export const paymentAllocationResultSchema = z
+  .object({
+    payment_allocation_id: z.uuid(),
+    receipt_id: z.uuid(),
+    payment_requirement_id: z.uuid(),
+    placement_id: z.uuid(),
+    allocated_amount_cents: financialRpcAmountSchema,
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    receipt_cleared: z.boolean(),
+    replayed: z.boolean(),
+  })
+  .strict();
+
+export const paymentAllocationReversalResultSchema = z
+  .object({
+    reversal_id: z.uuid(),
+    payment_allocation_id: z.uuid(),
+    reversal_type: z.enum(["refund", "dispute", "chargeback"]),
+    reversal_amount_cents: financialRpcAmountSchema,
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    effective_at: financialTimestampSchema,
+    replayed: z.boolean(),
+  })
+  .strict();
+
+export const placementPaymentWaiverResultSchema = z
+  .object({
+    waiver_id: z.uuid(),
+    payment_requirement_id: z.uuid(),
+    placement_id: z.uuid(),
+    required_amount_cents: financialRpcAmountSchema,
+    currency: z.string().regex(/^[A-Z]{3}$/),
     replayed: z.boolean(),
   })
   .strict();

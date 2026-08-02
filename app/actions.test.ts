@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/storage-admin", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, finalizeArtworkAssetUpload, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
   safeArtworkDownloadFilename,
@@ -408,6 +408,319 @@ describe("transitionArtwork", () => {
     });
   });
 
+});
+
+describe("controlled financial actions", () => {
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const operationId = "21000000-0000-4000-8000-000000000001";
+  const advertiserId = "22000000-0000-4000-8000-000000000001";
+  const placementId = "23000000-0000-4000-8000-000000000001";
+  const requirementId = "24000000-0000-4000-8000-000000000001";
+  const receiptId = "25000000-0000-4000-8000-000000000001";
+  const clearanceId = "26000000-0000-4000-8000-000000000001";
+  const allocationId = "27000000-0000-4000-8000-000000000001";
+  const reversalId = "28000000-0000-4000-8000-000000000001";
+  const waiverId = "29000000-0000-4000-8000-000000000001";
+  const occurredAt = "2026-07-30T12:00:00.000Z";
+
+  beforeEach(() => vi.clearAllMocks());
+
+  function arrangeFinancial(data: unknown, error: unknown = null) {
+    const rpc = vi.fn().mockResolvedValue({ data, error });
+    mocks.context.mockResolvedValue({
+      supabase: { rpc },
+      organizationId,
+      membership: { role: "finance" },
+    });
+    return rpc;
+  }
+
+  it("establishes a placement requirement using only trusted organization context", async () => {
+    const rpc = arrangeFinancial([{
+      payment_requirement_id: requirementId,
+      placement_id: placementId,
+      required_amount_cents: 50000,
+      currency: "USD",
+      requirement_basis: "full_sale_price",
+      replayed: false,
+    }]);
+
+    await expect(
+      ensurePlacementPaymentRequirement({ placementId }),
+    ).resolves.toEqual({
+      ok: true,
+      message: "Payment requirement established.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(rpc).toHaveBeenCalledWith(
+      "ensure_placement_payment_requirement",
+      { p_org_id: organizationId, p_placement_id: placementId },
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/payments");
+  });
+
+  it("records the full bigint receipt amount as a canonical base-10 string", async () => {
+    const rpc = arrangeFinancial([{
+      receipt_id: receiptId,
+      advertiser_id: advertiserId,
+      gross_amount_cents: "9223372036854775807",
+      currency: "USD",
+      payment_method: "ach",
+      received_at: occurredAt,
+      cleared: false,
+      replayed: false,
+    }]);
+
+    await expect(recordPaymentReceipt({
+      operationId,
+      advertiserId,
+      grossAmount: " 92233720368547758.07 ",
+      currency: "USD",
+      receivedAt: occurredAt,
+      paymentMethod: "ach",
+      reference: "  bank trace  ",
+    })).resolves.toMatchObject({ ok: true, replayed: false });
+
+    expect(rpc).toHaveBeenCalledWith("record_payment_receipt", {
+      p_org_id: organizationId,
+      p_operation_id: operationId,
+      p_advertiser_id: advertiserId,
+      p_gross_amount_cents: "9223372036854775807",
+      p_currency: "USD",
+      p_received_at: occurredAt,
+      p_payment_method: "ach",
+      p_reference: "bank trace",
+    });
+  });
+
+  it("clears a receipt and normalizes an omitted clearance reference to null", async () => {
+    const rpc = arrangeFinancial([{
+      receipt_clearance_id: clearanceId,
+      receipt_id: receiptId,
+      gross_amount_cents: 10050,
+      currency: "USD",
+      cleared_at: occurredAt,
+      replayed: true,
+    }]);
+
+    await expect(clearPaymentReceipt({
+      receiptId,
+      clearedAt: occurredAt,
+    })).resolves.toEqual({
+      ok: true,
+      message: "This payment receipt was already cleared.",
+      replayed: true,
+      refreshRecommended: true,
+    });
+    expect(rpc).toHaveBeenCalledWith("clear_payment_receipt", {
+      p_org_id: organizationId,
+      p_receipt_id: receiptId,
+      p_cleared_at: occurredAt,
+      p_clearance_reference: null,
+    });
+  });
+
+  it("allocates a receipt using string-only cents conversion", async () => {
+    const rpc = arrangeFinancial([{
+      payment_allocation_id: allocationId,
+      receipt_id: receiptId,
+      payment_requirement_id: requirementId,
+      placement_id: placementId,
+      allocated_amount_cents: 10050,
+      currency: "USD",
+      receipt_cleared: true,
+      replayed: false,
+    }]);
+
+    await expect(allocatePaymentReceiptToPlacement({
+      operationId,
+      receiptId,
+      placementId,
+      allocatedAmount: "100.5",
+    })).resolves.toMatchObject({ ok: true, replayed: false });
+    expect(rpc).toHaveBeenCalledWith(
+      "allocate_payment_receipt_to_placement",
+      {
+        p_org_id: organizationId,
+        p_operation_id: operationId,
+        p_receipt_id: receiptId,
+        p_placement_id: placementId,
+        p_allocated_amount_cents: "10050",
+      },
+    );
+  });
+
+  it("records a normalized allocation reversal", async () => {
+    const rpc = arrangeFinancial([{
+      reversal_id: reversalId,
+      payment_allocation_id: allocationId,
+      reversal_type: "refund",
+      reversal_amount_cents: 1,
+      currency: "USD",
+      effective_at: occurredAt,
+      replayed: false,
+    }]);
+
+    await expect(recordPaymentAllocationReversal({
+      operationId,
+      paymentAllocationId: allocationId,
+      reversalType: "refund",
+      reversalAmount: "0.01",
+      effectiveAt: occurredAt,
+      reason: "  Duplicate payment  ",
+    })).resolves.toMatchObject({ ok: true, replayed: false });
+    expect(rpc).toHaveBeenCalledWith(
+      "record_payment_allocation_reversal",
+      {
+        p_org_id: organizationId,
+        p_operation_id: operationId,
+        p_payment_allocation_id: allocationId,
+        p_reversal_type: "refund",
+        p_reversal_amount_cents: "1",
+        p_effective_at: occurredAt,
+        p_reason: "Duplicate payment",
+      },
+    );
+  });
+
+  it("waives a requirement with an idempotent operation identifier", async () => {
+    const rpc = arrangeFinancial([{
+      waiver_id: waiverId,
+      payment_requirement_id: requirementId,
+      placement_id: placementId,
+      required_amount_cents: 50000,
+      currency: "USD",
+      replayed: false,
+    }]);
+
+    await expect(waivePlacementPaymentRequirement({
+      operationId,
+      placementId,
+      reason: "  Contractual exception  ",
+    })).resolves.toMatchObject({ ok: true, replayed: false });
+    expect(rpc).toHaveBeenCalledWith(
+      "waive_placement_payment_requirement",
+      {
+        p_org_id: organizationId,
+        p_operation_id: operationId,
+        p_placement_id: placementId,
+        p_reason: "Contractual exception",
+      },
+    );
+  });
+
+  it.each([
+    ["receipt zero", () => recordPaymentReceipt({ operationId, advertiserId, grossAmount: "0", currency: "USD", receivedAt: occurredAt, paymentMethod: "cash" })],
+    ["receipt number", () => recordPaymentReceipt({ operationId, advertiserId, grossAmount: 1 as unknown as string, currency: "USD", receivedAt: occurredAt, paymentMethod: "cash" })],
+    ["allocation plus sign", () => allocatePaymentReceiptToPlacement({ operationId, receiptId, placementId, allocatedAmount: "+1" })],
+    ["allocation exponent", () => allocatePaymentReceiptToPlacement({ operationId, receiptId, placementId, allocatedAmount: "1e2" })],
+    ["reversal too precise", () => recordPaymentAllocationReversal({ operationId, paymentAllocationId: allocationId, reversalType: "refund", reversalAmount: "1.001", effectiveAt: occurredAt, reason: "Correction" })],
+    ["reversal above bigint", () => recordPaymentAllocationReversal({ operationId, paymentAllocationId: allocationId, reversalType: "refund", reversalAmount: "92233720368547758.08", effectiveAt: occurredAt, reason: "Correction" })],
+  ])("rejects invalid monetary input before trusted context: %s", async (_label, invoke) => {
+    const result = await invoke();
+    expect(result.ok).toBe(false);
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("strictly rejects browser-supplied organization and actor fields", async () => {
+    const result = await recordPaymentReceipt({
+      operationId,
+      advertiserId,
+      grossAmount: "1.00",
+      currency: "USD",
+      receivedAt: occurredAt,
+      paymentMethod: "cash",
+      organizationId: "attacker",
+      actorMembershipId: "attacker",
+    } as Parameters<typeof recordPaymentReceipt>[0]);
+
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).not.toContain("organizationId");
+    expect(JSON.stringify(result)).not.toContain("actorMembershipId");
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it("maps an exact over-allocation error without exposing database details", async () => {
+    arrangeFinancial(null, {
+      code: "23514",
+      message: "PAYMENT_RECEIPT_OVERALLOCATED",
+      details: "secret available balance",
+      hint: "secret receipt",
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await allocatePaymentReceiptToPlacement({
+      operationId,
+      receiptId,
+      placementId,
+      allocatedAmount: "10.00",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The allocation exceeds the receipt amount still available.",
+      refreshRecommended: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("keeps near-miss database tokens generic", async () => {
+    arrangeFinancial(null, {
+      code: "23514",
+      message: "PAYMENT_RECEIPT_OVERALLOCATED secret",
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await allocatePaymentReceiptToPlacement({
+      operationId,
+      receiptId,
+      placementId,
+      allocatedAmount: "10.00",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The financial transaction could not be completed.",
+      refreshRecommended: false,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    consoleError.mockRestore();
+  });
+
+  it("rejects an untrusted or malformed authoritative RPC row", async () => {
+    arrangeFinancial([{
+      receipt_id: receiptId,
+      advertiser_id: advertiserId,
+      gross_amount_cents: 100,
+      currency: "USD",
+      payment_method: "cash",
+      received_at: occurredAt,
+      cleared: false,
+      replayed: false,
+      unexpected: "secret",
+    }]);
+
+    const result = await recordPaymentReceipt({
+      operationId,
+      advertiserId,
+      grossAmount: "1",
+      currency: "USD",
+      receivedAt: occurredAt,
+      paymentMethod: "cash",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: "The recorded payment receipt could not be verified.",
+      refreshRecommended: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
 });
 
 describe("createArtworkAssetAccess", () => {
