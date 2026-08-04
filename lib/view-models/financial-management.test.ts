@@ -149,6 +149,12 @@ function withInheritedKey<T extends object>(value: T): T {
   return Object.assign(Object.create(prototype), value);
 }
 
+function omitKey<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
+  const { [key]: omitted, ...rest } = value as T & Record<PropertyKey, unknown>;
+  void omitted;
+  return rest as Omit<T, K>;
+}
+
 describe("financial management row validation", () => {
   it.each([
     ["plain object", basePlacementRow()],
@@ -159,7 +165,7 @@ describe("financial management row validation", () => {
 
   it.each([
     ["extra key", { ...basePlacementRow(), secret: true }],
-    ["missing key", (() => { const row = basePlacementRow(); delete row.evidence_conflict_detected; return row; })()],
+    ["missing key", omitKey(basePlacementRow(), "evidence_conflict_detected")],
     ["accessor", withAccessor(basePlacementRow(), "advertiser_name", "Atlas Dental")],
     ["inherited enumerable key", withInheritedKey(basePlacementRow())],
     ["symbol key", (() => { const row = basePlacementRow(); return Object.assign(row, { [Symbol("secret")]: 1 }); })()],
@@ -183,7 +189,7 @@ describe("financial management row validation", () => {
 
   it.each([
     ["extra key", { ...baseReceiptRow(), secret: true }],
-    ["missing key", (() => { const row = baseReceiptRow(); delete row.allocation_count; return row; })()],
+    ["missing key", omitKey(baseReceiptRow(), "allocation_count")],
     ["accessor", withAccessor(baseReceiptRow(), "advertiser_name", "Atlas Dental")],
     ["inherited enumerable key", withInheritedKey(baseReceiptRow())],
     ["symbol key", (() => { const row = baseReceiptRow(); return Object.assign(row, { [Symbol("secret")]: 1 }); })()],
@@ -208,7 +214,7 @@ describe("financial management row validation", () => {
 
   it.each([
     ["extra key", { ...baseAllocationRow(), secret: true }],
-    ["missing key", (() => { const row = baseAllocationRow(); delete row.reversal_count; return row; })()],
+    ["missing key", omitKey(baseAllocationRow(), "reversal_count")],
     ["accessor", withAccessor(baseAllocationRow(), "campaign_name", "Spring Campaign")],
     ["inherited enumerable key", withInheritedKey(baseAllocationRow())],
     ["symbol key", (() => { const row = baseAllocationRow(); return Object.assign(row, { [Symbol("secret")]: 1 }); })()],
@@ -232,7 +238,7 @@ describe("financial management row validation", () => {
 
   it.each([
     ["extra key", { ...baseAdvertiserOptionRow(), secret: true }],
-    ["missing key", (() => { const row = baseAdvertiserOptionRow(); delete row.advertiser_name; return row; })()],
+    ["missing key", omitKey(baseAdvertiserOptionRow(), "advertiser_name")],
     ["accessor", withAccessor(baseAdvertiserOptionRow(), "advertiser_name", "Atlas Dental")],
     ["inherited enumerable key", withInheritedKey(baseAdvertiserOptionRow())],
     ["symbol key", (() => { const row = baseAdvertiserOptionRow(); return Object.assign(row, { [Symbol("secret")]: 1 }); })()],
