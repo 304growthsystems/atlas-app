@@ -21,6 +21,20 @@ export function requireQueryData<T>(operation: string, result: { data: T | null;
   return result.data as T;
 }
 
+export function requireQueryArrayData(operation: string, result: { data: unknown; error: unknown }, maxRows = 2000): unknown[] {
+  if (result.error) {
+    const error = result.error as { code?: unknown; message?: unknown };
+    console.error("Supabase query failed", { operation, code: error?.code, message: error?.message });
+    throw new ApplicationQueryError(operation);
+  }
+
+  if (!Array.isArray(result.data) || result.data.length > maxRows) {
+    throw new ApplicationQueryError(operation);
+  }
+
+  return result.data;
+}
+
 type QueryResult<T> = { data: T | null; error: unknown };
 interface QueryChain<T> extends PromiseLike<QueryResult<T>> {
   eq(column: string, value: unknown): QueryChain<T>;

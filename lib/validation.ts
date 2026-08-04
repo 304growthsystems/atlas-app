@@ -302,6 +302,23 @@ export const campaignStatusSchema = z.object({
 // Backward-compatible name used by existing campaign validation tests.
 export const statusSchema = campaignStatusSchema;
 
+export const placementStatuses = [
+  "held",
+  "reserved",
+  "confirmed",
+  "completed",
+  "canceled",
+] as const;
+
+export const paymentMethods = [
+  "cash",
+  "check",
+  "ach",
+  "card",
+  "money_order",
+  "other",
+] as const;
+
 export const artworkStatuses = [
   "not_requested",
   "requested",
@@ -434,6 +451,92 @@ export const artworkReviewSchema = z
     ]),
   })
   .strict();
+
+export const POSTGRES_BIGINT_MAX = "9223372036854775807";
+
+export function isCanonicalUuid(value: unknown): value is string {
+  return typeof value === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+}
+
+export function isCanonicalCurrencyCode(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Z]{3}$/.test(value);
+}
+
+export function isCanonicalIsoTimestamp(value: unknown): value is string {
+  return typeof value === "string" && z.iso.datetime({ offset: true }).safeParse(value).success;
+}
+
+export function isCanonicalNonNegativeBigintString(value: unknown): value is string {
+  return typeof value === "string"
+    && /^(0|[1-9][0-9]*)$/.test(value)
+    && (
+      value.length < POSTGRES_BIGINT_MAX.length
+      || (value.length === POSTGRES_BIGINT_MAX.length && value <= POSTGRES_BIGINT_MAX)
+    );
+}
+
+export function isCanonicalPositiveBigintString(value: unknown): value is string {
+  return isCanonicalNonNegativeBigintString(value) && value !== "0";
+}
+
+export function parseCanonicalNonNegativeBigintString(value: unknown): string {
+  if (!isCanonicalNonNegativeBigintString(value)) {
+    throw new Error("Enter a canonical non-negative integer string.");
+  }
+
+  return value;
+}
+
+export function parseCanonicalPositiveBigintString(value: unknown): string {
+  if (!isCanonicalPositiveBigintString(value)) {
+    throw new Error("Enter a canonical positive integer string.");
+  }
+
+  return value;
+}
+
+export function isStrictPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+export function hasExactOwnDataKeys(
+  value: unknown,
+  exactKeys: readonly string[],
+): value is Record<string, unknown> {
+  if (!isStrictPlainObject(value)) {
+    return false;
+  }
+
+  if (Object.getOwnPropertySymbols(value).length > 0) {
+    return false;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const ownKeys = Object.keys(descriptors);
+
+  if (ownKeys.length !== exactKeys.length) {
+    return false;
+  }
+
+  for (const key of exactKeys) {
+    if (!Object.hasOwn(value, key)) {
+      return false;
+    }
+
+    const descriptor = descriptors[key];
+    if (!descriptor || !Object.hasOwn(descriptor, "value") || "get" in descriptor || "set" in descriptor) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 export const artworkReviewResultSchema = z.object({
   review_decision_id: z.uuid(),

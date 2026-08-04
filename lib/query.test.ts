@@ -6,6 +6,7 @@ import {
   ApplicationQueryError,
   getArtworkAssetIntakeRecovery,
   getArtworkWorkspace,
+  requireQueryArrayData,
 } from "./query";
 
 const organizationId = "organization-1";
@@ -777,5 +778,30 @@ describe("getArtworkAssetIntakeRecovery", () => {
     ).rejects.toBeInstanceOf(ApplicationQueryError);
 
     consoleError.mockRestore();
+  });
+});
+
+describe("requireQueryArrayData", () => {
+  it.each([
+    ["empty array", { data: [], error: null }, []],
+    ["populated array", { data: [{ id: 1 }], error: null }, [{ id: 1 }]],
+  ])("returns a valid top-level array for %s", (_label, response, expected) => {
+    expect(requireQueryArrayData("array op", response)).toEqual(expected);
+  });
+
+  it.each([
+    ["null data", { data: null, error: null }],
+    ["primitive data", { data: 1, error: null }],
+    ["object data", { data: { id: 1 }, error: null }],
+    ["oversized array", { data: Array.from({ length: 2001 }, () => ({})), error: null }],
+  ])("rejects malformed top-level RPC data: %s", (_label, response) => {
+    expect(() => requireQueryArrayData("array op", response)).toThrow(ApplicationQueryError);
+  });
+
+  it.each([
+    ["raw Supabase error", { data: null, error: { code: "PGRST", message: "broken" } }],
+    ["unknown error", { data: null, error: new Error("boom") }],
+  ])("maps RPC failures to the safe query error: %s", (_label, response) => {
+    expect(() => requireQueryArrayData("array op", response)).toThrow(ApplicationQueryError);
   });
 });
