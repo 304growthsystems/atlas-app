@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { ClearPaymentReceiptForm } from "@/components/payments/clear-payment-receipt-form";
+import { EnsurePaymentRequirementForm } from "@/components/payments/ensure-payment-requirement-form";
+import { RecordPaymentReceiptForm } from "@/components/payments/record-payment-receipt-form";
 import {
   loadFinancialManagementPageData,
   type FinancialManagementSummary,
@@ -8,6 +11,7 @@ import {
   type ReceiptViewModel,
   type AllocationViewModel,
 } from "@/lib/view-models/financial-management";
+import { isCanonicalUuid } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "Payments" };
 
@@ -57,6 +61,19 @@ const historicalPlacementStatuses = new Set<PlacementFinancialStatusViewModel["p
   "canceled",
 ]);
 
+function canRenderRequirementControl(
+  row: PlacementFinancialStatusViewModel,
+): boolean {
+  return row.managementState === "requirement_missing"
+    && row.requirement.present === false
+    && row.evidenceConflictDetected === false
+    && isCanonicalUuid(row.placementId);
+}
+
+function canRenderClearanceControl(row: ReceiptViewModel): boolean {
+  return row.cleared === false && isCanonicalUuid(row.receiptId);
+}
+
 export default async function PaymentsPage() {
   const page = await loadFinancialManagementPageData();
   const advertiserOptionCount = page.advertiserOptions.length;
@@ -68,8 +85,8 @@ export default async function PaymentsPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" aria-labelledby="payments-overview">
           <h2 id="payments-overview" className="text-lg font-bold text-slate-900">Financial management overview</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            This workspace shows placement payment requirements, receipt clearance,
-            allocations, reversals, and waivers in a read-only financial timeline.
+            This workspace shows placement payment requirements, receipt recording,
+            receipt clearance, allocations, reversals, and waivers in a controlled financial timeline.
           </p>
           <SummaryGrid summary={page.summary} />
         </section>
@@ -137,6 +154,15 @@ export default async function PaymentsPage() {
                           </dd>
                         </div>
                       </dl>
+                      {canRenderRequirementControl(row) && (
+                        <EnsurePaymentRequirementForm
+                          placementId={row.placementId}
+                          advertiserName={row.advertiserName}
+                          campaignName={row.campaignName}
+                          slotIdentifier={row.slotIdentifier}
+                          formattedSalePrice={row.salePrice.formatted}
+                        />
+                      )}
                     </article>
                   </li>
                 );
@@ -147,6 +173,9 @@ export default async function PaymentsPage() {
 
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" aria-labelledby="receipt-summaries">
           <h2 id="receipt-summaries" className="text-lg font-bold text-slate-900">Receipt summaries</h2>
+          <div className="mt-4">
+            <RecordPaymentReceiptForm advertiserOptions={page.advertiserOptions} />
+          </div>
           {page.emptyState.receipts ? (
             <p className="mt-3 text-sm text-slate-600">
               No payment receipts have been recorded.
@@ -198,6 +227,14 @@ export default async function PaymentsPage() {
                         <dd>{receiptAllocationStateLabels[row.allocationState]}</dd>
                       </div>
                     </dl>
+                    {canRenderClearanceControl(row) && (
+                      <ClearPaymentReceiptForm
+                        receiptId={row.receiptId}
+                        advertiserName={row.advertiserName}
+                        formattedGrossAmount={row.grossAmount.formatted}
+                        receivedAtDisplay={row.receivedAtDisplay}
+                      />
+                    )}
                   </article>
                 </li>
               ))}

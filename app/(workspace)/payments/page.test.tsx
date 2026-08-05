@@ -11,6 +11,9 @@ import type {
 const mocks = vi.hoisted(() => ({
   loadFinancialManagementPageData: vi.fn(),
   createClient: vi.fn(),
+  ensureForm: vi.fn(),
+  receiptForm: vi.fn(),
+  clearForm: vi.fn(),
 }));
 
 vi.mock("@/lib/view-models/financial-management", () => ({
@@ -19,6 +22,27 @@ vi.mock("@/lib/view-models/financial-management", () => ({
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: mocks.createClient,
+}));
+
+vi.mock("@/components/payments/ensure-payment-requirement-form", () => ({
+  EnsurePaymentRequirementForm: (props: unknown) => {
+    mocks.ensureForm(props);
+    return <div>Requirement control</div>;
+  },
+}));
+
+vi.mock("@/components/payments/record-payment-receipt-form", () => ({
+  RecordPaymentReceiptForm: (props: unknown) => {
+    mocks.receiptForm(props);
+    return <div>Receipt recording control</div>;
+  },
+}));
+
+vi.mock("@/components/payments/clear-payment-receipt-form", () => ({
+  ClearPaymentReceiptForm: (props: unknown) => {
+    mocks.clearForm(props);
+    return <div>Receipt clearance control</div>;
+  },
 }));
 
 import PaymentsPage from "./page";
@@ -322,6 +346,118 @@ describe("payments page", () => {
     expect(html).not.toContain("clearing identity");
   });
 
+  it("renders a requirement control only for eligible requirement-missing placements", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      placements: [
+        placement({
+          placementId: "00000000-0000-4000-8000-000000000111",
+          managementState: "requirement_missing",
+          requirement: {
+            present: false,
+            paymentRequirementId: null,
+            requiredCents: null,
+            formattedRequiredAmount: null,
+          },
+          requirementSatisfied: false,
+        }),
+        placement({
+          placementId: "00000000-0000-4000-8000-000000000112",
+          managementState: "requirement_missing",
+          requirement: {
+            present: false,
+            paymentRequirementId: null,
+            requiredCents: null,
+            formattedRequiredAmount: null,
+          },
+          requirementSatisfied: false,
+          evidenceConflictDetected: true,
+        }),
+        placement({
+          placementId: "00000000-0000-4000-8000-000000000113",
+          managementState: "unpaid",
+          requirementSatisfied: false,
+        }),
+      ],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("Requirement control");
+    expect(mocks.ensureForm).toHaveBeenCalledTimes(1);
+    expect(mocks.ensureForm).toHaveBeenCalledWith({
+      placementId: "00000000-0000-4000-8000-000000000111",
+      advertiserName: "Atlas Dental",
+      campaignName: "Spring Campaign",
+      slotIdentifier: "A-01",
+      formattedSalePrice: "USD 100.00",
+    });
+  });
+
+  it("does not render a requirement control for conflicts or existing requirements", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      placements: [
+        placement({ evidenceConflictDetected: true }),
+        placement({
+          managementState: "requirement_missing",
+          requirement: {
+            present: true,
+            paymentRequirementId: "00000000-0000-4000-8000-000000000901",
+            requiredCents: "10000",
+            formattedRequiredAmount: "USD 100.00",
+          },
+          requirementSatisfied: false,
+        }),
+      ],
+    }));
+
+    renderToStaticMarkup(await PaymentsPage());
+
+    expect(mocks.ensureForm).not.toHaveBeenCalled();
+  });
+
+  it("wires the receipt-recording form with only safe advertiser options", async () => {
+    renderToStaticMarkup(await PaymentsPage());
+
+    expect(mocks.receiptForm).toHaveBeenCalledTimes(1);
+    expect(mocks.receiptForm).toHaveBeenCalledWith({
+      advertiserOptions: [
+        {
+          advertiserId: "00000000-0000-4000-8000-000000000201",
+          advertiserName: "Atlas Dental",
+        },
+      ],
+    });
+    expect(Object.keys(mocks.receiptForm.mock.calls[0][0])).toEqual(["advertiserOptions"]);
+  });
+
+  it("renders clearance controls only for uncleared receipts", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      receipts: [
+        receipt({
+          receiptId: "00000000-0000-4000-8000-000000000611",
+          cleared: false,
+          clearedAt: null,
+          clearedAtDisplay: null,
+        }),
+        receipt({
+          receiptId: "00000000-0000-4000-8000-000000000612",
+          cleared: true,
+        }),
+      ],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("Receipt clearance control");
+    expect(mocks.clearForm).toHaveBeenCalledTimes(1);
+    expect(mocks.clearForm).toHaveBeenCalledWith({
+      receiptId: "00000000-0000-4000-8000-000000000611",
+      advertiserName: "Atlas Dental",
+      formattedGrossAmount: "USD 100.00",
+      receivedAtDisplay: "Jan 1, 2026, 10:00 AM",
+    });
+  });
+
   it("renders allocation labels and all reversal states with cleared and uncleared records", async () => {
     const allocations: AllocationViewModel[] = [
       allocation({ paymentAllocationId: "...311", receiptCleared: false, clearedAt: null, clearedAtDisplay: null, reversalState: "none", reversedAmount: { cents: "0", currency: "USD", formatted: "USD 0.00" }, remainingReversibleAmount: { cents: "10000", currency: "USD", formatted: "USD 100.00" }, reversalCount: 0 }),
@@ -446,23 +582,21 @@ describe("payments page", () => {
     }
   });
 
-  it("remains entirely read-only without forms, buttons, mutation controls, or mutation text", async () => {
+  it("does not add allocation, reversal, waiver, refund, dispute, or chargeback controls", async () => {
     const html = renderToStaticMarkup(await PaymentsPage());
 
-    expect(html).not.toContain("<form");
-    expect(html).not.toContain("<button");
-    expect(html).not.toContain("type=\"hidden\"");
-    expect(html).not.toContain("action=");
+    expect(html).toContain("Receipt recording control");
+    expect(html).not.toContain("Requirement control");
+    expect(html).not.toContain("Receipt clearance control");
 
     for (const forbiddenText of [
-      "Record payment",
-      "Clear receipt",
       "Allocate payment",
       "Allocate receipt",
+      "Reverse allocation",
+      "Waive payment",
       "Refund",
       "Dispute",
       "Chargeback",
-      "Waive payment",
     ]) {
       expect(html).not.toContain(forbiddenText);
     }
