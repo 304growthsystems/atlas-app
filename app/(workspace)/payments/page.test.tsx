@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   ensureForm: vi.fn(),
   receiptForm: vi.fn(),
   clearForm: vi.fn(),
+  allocateForm: vi.fn(),
+  reversalForm: vi.fn(),
 }));
 
 vi.mock("@/lib/view-models/financial-management", () => ({
@@ -42,6 +44,20 @@ vi.mock("@/components/payments/clear-payment-receipt-form", () => ({
   ClearPaymentReceiptForm: (props: unknown) => {
     mocks.clearForm(props);
     return <div>Receipt clearance control</div>;
+  },
+}));
+
+vi.mock("@/components/payments/allocate-payment-receipt-form", () => ({
+  AllocatePaymentReceiptForm: (props: unknown) => {
+    mocks.allocateForm(props);
+    return <div>Receipt allocation control</div>;
+  },
+}));
+
+vi.mock("@/components/payments/record-payment-allocation-reversal-form", () => ({
+  RecordPaymentAllocationReversalForm: (props: unknown) => {
+    mocks.reversalForm(props);
+    return <div>Allocation reversal control</div>;
   },
 }));
 
@@ -458,6 +474,163 @@ describe("payments page", () => {
     });
   });
 
+  it("renders allocation controls only for allocatable receipts with eligible same-advertiser active placements", async () => {
+    const advertiserId = "00000000-0000-4000-8000-000000000201";
+    const otherAdvertiserId = "00000000-0000-4000-8000-000000000299";
+
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      placements: [
+        placement({
+          placementId: "00000000-0000-4000-8000-000000000711",
+          advertiserId,
+          placementStatus: "reserved",
+          managementState: "unpaid",
+          requirement: {
+            present: true,
+            paymentRequirementId: "00000000-0000-4000-8000-000000000811",
+            requiredCents: "10000",
+            formattedRequiredAmount: "USD 100.00",
+          },
+          fullWaiverPresent: false,
+          requirementSatisfied: false,
+          evidenceConflictDetected: false,
+        }),
+        placement({
+          placementId: "00000000-0000-4000-8000-000000000712",
+          advertiserId,
+          placementStatus: "held",
+          managementState: "partially_satisfied",
+          totals: {
+            grossAllocatedCents: "5000",
+            formattedGrossAllocated: "USD 50.00",
+            clearedAllocatedCents: "3000",
+            formattedClearedAllocated: "USD 30.00",
+            reversedCents: "0",
+            formattedReversed: "USD 0.00",
+            netClearedCents: "3000",
+            formattedNetCleared: "USD 30.00",
+          },
+          requirement: {
+            present: true,
+            paymentRequirementId: "00000000-0000-4000-8000-000000000812",
+            requiredCents: "10000",
+            formattedRequiredAmount: "USD 100.00",
+          },
+          fullWaiverPresent: false,
+          requirementSatisfied: false,
+          evidenceConflictDetected: false,
+        }),
+        placement({
+          placementId: "00000000-0000-4000-8000-000000000713",
+          advertiserId,
+          placementStatus: "confirmed",
+          managementState: "allocated_uncleared",
+          totals: {
+            grossAllocatedCents: "4000",
+            formattedGrossAllocated: "USD 40.00",
+            clearedAllocatedCents: "0",
+            formattedClearedAllocated: "USD 0.00",
+            reversedCents: "0",
+            formattedReversed: "USD 0.00",
+            netClearedCents: "0",
+            formattedNetCleared: "USD 0.00",
+          },
+          requirement: {
+            present: true,
+            paymentRequirementId: "00000000-0000-4000-8000-000000000813",
+            requiredCents: "10000",
+            formattedRequiredAmount: "USD 100.00",
+          },
+          fullWaiverPresent: false,
+          requirementSatisfied: false,
+          evidenceConflictDetected: false,
+        }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000714", advertiserId: otherAdvertiserId, managementState: "unpaid", requirementSatisfied: false, requirement: { present: true, paymentRequirementId: "00000000-0000-4000-8000-000000000814", requiredCents: "10000", formattedRequiredAmount: "USD 100.00" } }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000715", advertiserId, salePrice: { cents: "10000", currency: "CAD", formatted: "CAD 100.00" }, managementState: "unpaid", requirementSatisfied: false, requirement: { present: true, paymentRequirementId: "00000000-0000-4000-8000-000000000815", requiredCents: "10000", formattedRequiredAmount: "CAD 100.00" } }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000716", advertiserId, requirement: { present: false, paymentRequirementId: null, requiredCents: null, formattedRequiredAmount: null }, managementState: "requirement_missing", requirementSatisfied: false }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000717", advertiserId, managementState: "satisfied", requirementSatisfied: true }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000718", advertiserId, managementState: "waived", fullWaiverPresent: true, requirementSatisfied: true }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000719", advertiserId, managementState: "evidence_conflict", evidenceConflictDetected: true, requirementSatisfied: false }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000720", advertiserId, placementStatus: "canceled", managementState: "unpaid", requirementSatisfied: false, requirement: { present: true, paymentRequirementId: "00000000-0000-4000-8000-000000000820", requiredCents: "10000", formattedRequiredAmount: "USD 100.00" } }),
+        placement({ placementId: "00000000-0000-4000-8000-000000000721", advertiserId, placementStatus: "completed", managementState: "unpaid", requirementSatisfied: false, requirement: { present: true, paymentRequirementId: "00000000-0000-4000-8000-000000000821", requiredCents: "10000", formattedRequiredAmount: "USD 100.00" } }),
+      ],
+      receipts: [
+        receipt({
+          receiptId: "00000000-0000-4000-8000-000000000901",
+          advertiserId,
+          cleared: false,
+          clearedAt: null,
+          clearedAtDisplay: null,
+          remainingAllocatable: { cents: "2500", currency: "USD", formatted: "USD 25.00" },
+          allocationState: "partially_allocated",
+        }),
+        receipt({
+          receiptId: "00000000-0000-4000-8000-000000000902",
+          advertiserId,
+          remainingAllocatable: { cents: "0", currency: "USD", formatted: "USD 0.00" },
+          allocationState: "fully_allocated",
+        }),
+      ],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("Receipt allocation control");
+    expect(mocks.allocateForm).toHaveBeenCalledTimes(1);
+
+    const call = mocks.allocateForm.mock.calls[0][0] as {
+      receiptId: string;
+      advertiserName: string;
+      formattedRemainingAllocatable: string;
+      receiptCleared: boolean;
+      placementOptions: Array<{ placementId: string; managementState: string }>;
+    };
+
+    expect(call.receiptId).toBe("00000000-0000-4000-8000-000000000901");
+    expect(call.advertiserName).toBe("Atlas Dental");
+    expect(call.formattedRemainingAllocatable).toBe("USD 25.00");
+    expect(call.receiptCleared).toBe(false);
+    expect(call.placementOptions.map((option) => option.placementId)).toEqual([
+      "00000000-0000-4000-8000-000000000711",
+      "00000000-0000-4000-8000-000000000712",
+      "00000000-0000-4000-8000-000000000713",
+    ]);
+    expect(call.placementOptions.map((option) => option.managementState)).toEqual([
+      "unpaid",
+      "partially_satisfied",
+      "allocated_uncleared",
+    ]);
+  });
+
+  it("shows a safe message when a receipt is allocatable but no compatible placement exists", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      placements: [
+        placement({
+          advertiserId: "00000000-0000-4000-8000-000000000299",
+          managementState: "unpaid",
+          requirementSatisfied: false,
+          requirement: {
+            present: true,
+            paymentRequirementId: "00000000-0000-4000-8000-000000000899",
+            requiredCents: "10000",
+            formattedRequiredAmount: "USD 100.00",
+          },
+        }),
+      ],
+      receipts: [
+        receipt({
+          remainingAllocatable: { cents: "5000", currency: "USD", formatted: "USD 50.00" },
+          allocationState: "partially_allocated",
+        }),
+      ],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("No eligible same-advertiser payment requirements are currently available for allocation.");
+    expect(mocks.allocateForm).not.toHaveBeenCalled();
+  });
+
   it("renders allocation labels and all reversal states with cleared and uncleared records", async () => {
     const allocations: AllocationViewModel[] = [
       allocation({ paymentAllocationId: "...311", receiptCleared: false, clearedAt: null, clearedAtDisplay: null, reversalState: "none", reversedAmount: { cents: "0", currency: "USD", formatted: "USD 0.00" }, remainingReversibleAmount: { cents: "10000", currency: "USD", formatted: "USD 100.00" }, reversalCount: 0 }),
@@ -483,6 +656,46 @@ describe("payments page", () => {
 
     expect(html).not.toContain("reversal reason");
     expect(html).not.toContain("actor");
+  });
+
+  it("renders reversal controls only when remaining reversible amount is positive and keeps them on historical evidence", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      allocations: [
+        allocation({
+          paymentAllocationId: "00000000-0000-4000-8000-000000000731",
+          campaignName: "Canceled Campaign",
+          remainingReversibleAmount: {
+            cents: "1000",
+            currency: "USD",
+            formatted: "USD 10.00",
+          },
+          reversalState: "partially_reversed",
+        }),
+        allocation({
+          paymentAllocationId: "00000000-0000-4000-8000-000000000732",
+          remainingReversibleAmount: {
+            cents: "0",
+            currency: "USD",
+            formatted: "USD 0.00",
+          },
+          reversalState: "fully_reversed",
+        }),
+      ],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("Allocation reversal control");
+    expect(mocks.reversalForm).toHaveBeenCalledTimes(1);
+    expect(mocks.reversalForm).toHaveBeenCalledWith({
+      paymentAllocationId: "00000000-0000-4000-8000-000000000731",
+      advertiserName: "Atlas Dental",
+      campaignName: "Canceled Campaign",
+      slotIdentifier: "A-01",
+      formattedAllocatedAmount: "USD 100.00",
+      formattedReversedAmount: "USD 0.00",
+      formattedRemainingReversibleAmount: "USD 10.00",
+    });
   });
 
   it("renders distinct empty states for placements, receipts, allocations, and the full workspace", async () => {
@@ -582,21 +795,17 @@ describe("payments page", () => {
     }
   });
 
-  it("does not add allocation, reversal, waiver, refund, dispute, or chargeback controls", async () => {
+  it("preserves existing controls and does not add waiver controls", async () => {
     const html = renderToStaticMarkup(await PaymentsPage());
 
     expect(html).toContain("Receipt recording control");
-    expect(html).not.toContain("Requirement control");
-    expect(html).not.toContain("Receipt clearance control");
+    expect(mocks.receiptForm).toHaveBeenCalledTimes(1);
+    expect(mocks.clearForm).not.toHaveBeenCalled();
 
     for (const forbiddenText of [
-      "Allocate payment",
-      "Allocate receipt",
-      "Reverse allocation",
       "Waive payment",
-      "Refund",
-      "Dispute",
-      "Chargeback",
+      "Create waiver",
+      "Waiver reason",
     ]) {
       expect(html).not.toContain(forbiddenText);
     }

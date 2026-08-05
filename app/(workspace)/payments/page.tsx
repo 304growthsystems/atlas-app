@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { AllocatePaymentReceiptForm } from "@/components/payments/allocate-payment-receipt-form";
 import { ClearPaymentReceiptForm } from "@/components/payments/clear-payment-receipt-form";
 import { EnsurePaymentRequirementForm } from "@/components/payments/ensure-payment-requirement-form";
 import { RecordPaymentReceiptForm } from "@/components/payments/record-payment-receipt-form";
+import { RecordPaymentAllocationReversalForm } from "@/components/payments/record-payment-allocation-reversal-form";
 import {
   loadFinancialManagementPageData,
   type FinancialManagementSummary,
@@ -61,6 +63,12 @@ const historicalPlacementStatuses = new Set<PlacementFinancialStatusViewModel["p
   "canceled",
 ]);
 
+const allocatablePlacementManagementStates = new Set<PlacementFinancialStatusViewModel["managementState"]>([
+  "unpaid",
+  "partially_satisfied",
+  "allocated_uncleared",
+]);
+
 function canRenderRequirementControl(
   row: PlacementFinancialStatusViewModel,
 ): boolean {
@@ -72,6 +80,53 @@ function canRenderRequirementControl(
 
 function canRenderClearanceControl(row: ReceiptViewModel): boolean {
   return row.cleared === false && isCanonicalUuid(row.receiptId);
+}
+
+function buildAllocationPlacementOptions(
+  receipt: ReceiptViewModel,
+  placements: PlacementFinancialStatusViewModel[],
+) {
+  return placements
+    .filter((placement) => placement.advertiserId === receipt.advertiserId)
+    .filter((placement) => placement.salePrice.currency === receipt.grossAmount.currency)
+    .filter((placement) => placement.requirement.present === true)
+    .filter((placement) => isCanonicalUuid(placement.requirement.paymentRequirementId))
+    .filter((placement) => placement.evidenceConflictDetected === false)
+    .filter((placement) => placement.fullWaiverPresent === false)
+    .filter((placement) => placement.requirementSatisfied === false)
+    .filter((placement) => allocatablePlacementManagementStates.has(placement.managementState))
+    .filter((placement) => !historicalPlacementStatuses.has(placement.placementStatus))
+    .filter((placement) => isCanonicalUuid(placement.placementId))
+    .filter((placement) => typeof placement.requirement.formattedRequiredAmount === "string")
+    .map((placement) => ({
+      placementId: placement.placementId,
+      campaignName: placement.campaignName,
+      slotIdentifier: placement.slotIdentifier,
+      managementState: placement.managementState as "unpaid" | "partially_satisfied" | "allocated_uncleared",
+      formattedRequiredAmount: placement.requirement.formattedRequiredAmount as string,
+      formattedNetClearedAmount: placement.totals.formattedNetCleared,
+    }));
+}
+
+function canRenderAllocationControl(
+  receipt: ReceiptViewModel,
+  placementOptions: ReturnType<typeof buildAllocationPlacementOptions>,
+): boolean {
+  return receipt.remainingAllocatable.cents !== "0"
+    && placementOptions.length > 0
+    && isCanonicalUuid(receipt.receiptId);
+}
+
+function shouldShowNoEligiblePlacementMessage(
+  receipt: ReceiptViewModel,
+  placementOptions: ReturnType<typeof buildAllocationPlacementOptions>,
+): boolean {
+  return receipt.remainingAllocatable.cents !== "0" && placementOptions.length === 0;
+}
+
+function canRenderAllocationReversalControl(row: AllocationViewModel): boolean {
+  return row.remainingReversibleAmount.cents !== "0"
+    && isCanonicalUuid(row.paymentAllocationId);
 }
 
 export default async function PaymentsPage() {
@@ -185,59 +240,76 @@ export default async function PaymentsPage() {
             </p>
           ) : (
             <ul className="mt-4 space-y-3" aria-label="Payment receipt summaries">
-              {page.receipts.map((row) => (
-                <li key={row.receiptId} className="rounded-xl border border-slate-200 p-4">
-                  <article>
-                    <h3 className="text-base font-semibold text-slate-900">{row.advertiserName}</h3>
-                    <dl className="mt-3 grid gap-3 text-sm text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
-                      <div>
-                        <dt className="font-semibold text-slate-900">Gross amount</dt>
-                        <dd>{row.grossAmount.formatted}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-slate-900">Payment method</dt>
-                        <dd>{paymentMethodLabels[row.paymentMethod]}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-slate-900">Received</dt>
-                        <dd>{row.receivedAtDisplay}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-slate-900">Clearance state</dt>
-                        <dd>{row.cleared ? "Cleared" : "Not cleared"}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-slate-900">Cleared at</dt>
-                        <dd>{row.clearedAtDisplay ?? "Not cleared"}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-slate-900">Allocated amount</dt>
-                        <dd>{row.totalAllocated.formatted}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-slate-900">Remaining allocatable</dt>
-                        <dd>{row.remainingAllocatable.formatted}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-slate-900">Allocation count</dt>
-                        <dd>{row.allocationCount}</dd>
-                      </div>
-                      <div className="sm:col-span-2 lg:col-span-4">
-                        <dt className="font-semibold text-slate-900">Allocation state</dt>
-                        <dd>{receiptAllocationStateLabels[row.allocationState]}</dd>
-                      </div>
-                    </dl>
-                    {canRenderClearanceControl(row) && (
-                      <ClearPaymentReceiptForm
-                        receiptId={row.receiptId}
-                        advertiserName={row.advertiserName}
-                        formattedGrossAmount={row.grossAmount.formatted}
-                        receivedAtDisplay={row.receivedAtDisplay}
-                      />
-                    )}
-                  </article>
-                </li>
-              ))}
+              {page.receipts.map((row) => {
+                const placementOptions = buildAllocationPlacementOptions(row, page.placements);
+                return (
+                  <li key={row.receiptId} className="rounded-xl border border-slate-200 p-4">
+                    <article>
+                      <h3 className="text-base font-semibold text-slate-900">{row.advertiserName}</h3>
+                      <dl className="mt-3 grid gap-3 text-sm text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                          <dt className="font-semibold text-slate-900">Gross amount</dt>
+                          <dd>{row.grossAmount.formatted}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-900">Payment method</dt>
+                          <dd>{paymentMethodLabels[row.paymentMethod]}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-900">Received</dt>
+                          <dd>{row.receivedAtDisplay}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-900">Clearance state</dt>
+                          <dd>{row.cleared ? "Cleared" : "Not cleared"}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-900">Cleared at</dt>
+                          <dd>{row.clearedAtDisplay ?? "Not cleared"}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-900">Allocated amount</dt>
+                          <dd>{row.totalAllocated.formatted}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-900">Remaining allocatable</dt>
+                          <dd>{row.remainingAllocatable.formatted}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-900">Allocation count</dt>
+                          <dd>{row.allocationCount}</dd>
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-4">
+                          <dt className="font-semibold text-slate-900">Allocation state</dt>
+                          <dd>{receiptAllocationStateLabels[row.allocationState]}</dd>
+                        </div>
+                      </dl>
+                      {canRenderAllocationControl(row, placementOptions) && (
+                        <AllocatePaymentReceiptForm
+                          receiptId={row.receiptId}
+                          advertiserName={row.advertiserName}
+                          formattedRemainingAllocatable={row.remainingAllocatable.formatted}
+                          receiptCleared={row.cleared}
+                          placementOptions={placementOptions}
+                        />
+                      )}
+                      {shouldShowNoEligiblePlacementMessage(row, placementOptions) && (
+                        <p className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                          No eligible same-advertiser payment requirements are currently available for allocation.
+                        </p>
+                      )}
+                      {canRenderClearanceControl(row) && (
+                        <ClearPaymentReceiptForm
+                          receiptId={row.receiptId}
+                          advertiserName={row.advertiserName}
+                          formattedGrossAmount={row.grossAmount.formatted}
+                          receivedAtDisplay={row.receivedAtDisplay}
+                        />
+                      )}
+                    </article>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
@@ -290,6 +362,17 @@ export default async function PaymentsPage() {
                         <dd>{reversalStateLabels[row.reversalState]}</dd>
                       </div>
                     </dl>
+                    {canRenderAllocationReversalControl(row) && (
+                      <RecordPaymentAllocationReversalForm
+                        paymentAllocationId={row.paymentAllocationId}
+                        advertiserName={row.advertiserName}
+                        campaignName={row.campaignName}
+                        slotIdentifier={row.slotIdentifier}
+                        formattedAllocatedAmount={row.allocatedAmount.formatted}
+                        formattedReversedAmount={row.reversedAmount.formatted}
+                        formattedRemainingReversibleAmount={row.remainingReversibleAmount.formatted}
+                      />
+                    )}
                   </article>
                 </li>
               ))}
