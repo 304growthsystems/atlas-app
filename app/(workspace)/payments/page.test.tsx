@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   clearForm: vi.fn(),
   allocateForm: vi.fn(),
   reversalForm: vi.fn(),
+  waiverForm: vi.fn(),
 }));
 
 vi.mock("@/lib/view-models/financial-management", () => ({
@@ -58,6 +59,13 @@ vi.mock("@/components/payments/record-payment-allocation-reversal-form", () => (
   RecordPaymentAllocationReversalForm: (props: unknown) => {
     mocks.reversalForm(props);
     return <div>Allocation reversal control</div>;
+  },
+}));
+
+vi.mock("@/components/payments/waive-payment-requirement-form", () => ({
+  WaivePaymentRequirementForm: (props: unknown) => {
+    mocks.waiverForm(props);
+    return <div>Full waiver control</div>;
   },
 }));
 
@@ -179,6 +187,7 @@ function pageData(overrides: Partial<FinancialManagementPageData> = {}): Financi
   const allocations = overrides.allocations ?? [allocation()];
 
   return {
+    canWaivePaymentRequirements: overrides.canWaivePaymentRequirements ?? false,
     placements,
     receipts,
     allocations,
@@ -429,6 +438,136 @@ describe("payments page", () => {
     renderToStaticMarkup(await PaymentsPage());
 
     expect(mocks.ensureForm).not.toHaveBeenCalled();
+  });
+
+  it.each(["Owner", "Administrator"])("renders the waiver form for an eligible %s capability", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      canWaivePaymentRequirements: true,
+      placements: [placement({
+        placementStatus: "reserved",
+        managementState: "unpaid",
+        requirementSatisfied: false,
+        fullWaiverPresent: false,
+        evidenceConflictDetected: false,
+        totals: {
+          grossAllocatedCents: "0",
+          formattedGrossAllocated: "USD 0.00",
+          clearedAllocatedCents: "0",
+          formattedClearedAllocated: "USD 0.00",
+          reversedCents: "0",
+          formattedReversed: "USD 0.00",
+          netClearedCents: "0",
+          formattedNetCleared: "USD 0.00",
+        },
+      })],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("Full waiver control");
+    expect(mocks.waiverForm).toHaveBeenCalledTimes(1);
+    expect(mocks.waiverForm).toHaveBeenCalledWith({
+      placementId: "00000000-0000-4000-8000-000000000101",
+      advertiserName: "Atlas Dental",
+      campaignName: "Spring Campaign",
+      slotIdentifier: "A-01",
+      formattedRequiredAmount: "USD 100.00",
+      formattedNetClearedAmount: "USD 0.00",
+    });
+    expect(Object.keys(mocks.waiverForm.mock.calls[0][0]).sort()).toEqual([
+      "advertiserName",
+      "campaignName",
+      "formattedNetClearedAmount",
+      "formattedRequiredAmount",
+      "placementId",
+      "slotIdentifier",
+    ]);
+  });
+
+  it("keeps Finance in the workspace with all existing controls but renders no waiver component or copy", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      canWaivePaymentRequirements: false,
+      placements: [placement({
+        placementStatus: "confirmed",
+        managementState: "partially_satisfied",
+        requirementSatisfied: false,
+        totals: {
+          grossAllocatedCents: "5000",
+          formattedGrossAllocated: "USD 50.00",
+          clearedAllocatedCents: "2500",
+          formattedClearedAllocated: "USD 25.00",
+          reversedCents: "0",
+          formattedReversed: "USD 0.00",
+          netClearedCents: "2500",
+          formattedNetCleared: "USD 25.00",
+        },
+      })],
+      receipts: [receipt({
+        receiptId: "00000000-0000-4000-8000-000000000611",
+        cleared: false,
+        clearedAt: null,
+        clearedAtDisplay: null,
+        remainingAllocatable: { cents: "5000", currency: "USD", formatted: "USD 50.00" },
+        allocationState: "partially_allocated",
+      })],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("Receipt recording control");
+    expect(html).toContain("Receipt clearance control");
+    expect(html).toContain("Receipt allocation control");
+    expect(html).toContain("Allocation reversal control");
+    expect(mocks.waiverForm).not.toHaveBeenCalled();
+    expect(html).not.toContain("Full waiver control");
+    expect(html).not.toContain("Waiver reason");
+    expect(html).not.toContain("Waive full requirement");
+  });
+
+  it("renders waiver controls for every accepted active management state", async () => {
+    const placements = ([
+      ["00000000-0000-4000-8000-000000000121", "unpaid", "reserved"],
+      ["00000000-0000-4000-8000-000000000122", "partially_satisfied", "confirmed"],
+      ["00000000-0000-4000-8000-000000000123", "allocated_uncleared", "reserved"],
+    ] as const).map(([placementId, managementState, placementStatus]) => placement({
+      placementId,
+      managementState,
+      placementStatus,
+      requirementSatisfied: false,
+    }));
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      canWaivePaymentRequirements: true,
+      placements,
+    }));
+
+    renderToStaticMarkup(await PaymentsPage());
+
+    expect(mocks.waiverForm).toHaveBeenCalledTimes(3);
+    expect(mocks.waiverForm.mock.calls.map((call) => call[0].placementId)).toEqual(
+      placements.map((row) => row.placementId),
+    );
+  });
+
+  it("does not render waiver controls for missing, satisfied, waived, conflicted, unsupported, malformed, canceled, completed, or held records", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      canWaivePaymentRequirements: true,
+      placements: [
+        placement({ managementState: "requirement_missing", requirement: { present: false, paymentRequirementId: null, requiredCents: null, formattedRequiredAmount: null }, requirementSatisfied: false }),
+        placement({ managementState: "satisfied", requirementSatisfied: true }),
+        placement({ managementState: "waived", fullWaiverPresent: true, requirementSatisfied: true }),
+        placement({ managementState: "evidence_conflict", evidenceConflictDetected: true, requirementSatisfied: false }),
+        placement({ managementState: "unpaid", requirementSatisfied: false, requirement: { present: true, paymentRequirementId: "bad", requiredCents: "10000", formattedRequiredAmount: "USD 100.00" } }),
+        placement({ placementId: "bad", managementState: "unpaid", requirementSatisfied: false }),
+        placement({ placementStatus: "canceled", managementState: "unpaid", requirementSatisfied: false }),
+        placement({ placementStatus: "completed", managementState: "unpaid", requirementSatisfied: false }),
+        placement({ placementStatus: "held", managementState: "unpaid", requirementSatisfied: false }),
+      ],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(mocks.waiverForm).not.toHaveBeenCalled();
+    expect(html).not.toContain("Full waiver control");
   });
 
   it("wires the receipt-recording form with only safe advertiser options", async () => {
@@ -795,12 +934,13 @@ describe("payments page", () => {
     }
   });
 
-  it("preserves existing controls and does not add waiver controls", async () => {
+  it("preserves existing controls and keeps waiver controls absent without trusted capability", async () => {
     const html = renderToStaticMarkup(await PaymentsPage());
 
     expect(html).toContain("Receipt recording control");
     expect(mocks.receiptForm).toHaveBeenCalledTimes(1);
     expect(mocks.clearForm).not.toHaveBeenCalled();
+    expect(mocks.waiverForm).not.toHaveBeenCalled();
 
     for (const forbiddenText of [
       "Waive payment",

@@ -383,6 +383,32 @@ describe("financial management loader", () => {
       expect(call.args).toEqual({ p_org_id: organizationId });
     }
     expect(page.summary.placementCount).toBe(1);
+    expect(page.canWaivePaymentRequirements).toBe(false);
+  });
+
+  it.each([
+    ["owner", true],
+    ["administrator", true],
+    ["finance", false],
+  ] as const)("derives the waiver capability from trusted %s membership context", async (role, expected) => {
+    const { supabase } = createSupabaseStub({
+      list_placement_financial_statuses: { data: [basePlacementRow()], error: null },
+      list_payment_receipt_summaries: { data: [baseReceiptRow()], error: null },
+      list_payment_allocation_summaries: { data: [baseAllocationRow()], error: null },
+      list_payment_advertiser_options: { data: [baseAdvertiserOptionRow()], error: null },
+    });
+
+    mockedGetCurrentContext.mockResolvedValue({
+      supabase,
+      organizationId,
+      membership: { id: "00000000-0000-4000-8000-000000000010", role, status: "active" },
+    } as never);
+
+    const page = await loadFinancialManagementPageData();
+
+    expect(page.canWaivePaymentRequirements).toBe(expected);
+    expect(JSON.stringify(page)).not.toContain('"role"');
+    expect(loadFinancialManagementPageData.length).toBe(0);
   });
 
   it("redirects denied roles before any read RPC runs", async () => {
@@ -395,6 +421,18 @@ describe("financial management loader", () => {
     } as never);
 
     await expect(loadFinancialManagementPageData()).rejects.toThrow("REDIRECT:/payments?error=unauthorized");
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("fails closed when trusted membership context is missing", async () => {
+    const { supabase, rpcCalls } = createSupabaseStub({});
+
+    mockedGetCurrentContext.mockResolvedValue({
+      supabase,
+      organizationId,
+    } as never);
+
+    await expect(loadFinancialManagementPageData()).rejects.toBeInstanceOf(TypeError);
     expect(rpcCalls).toEqual([]);
   });
 

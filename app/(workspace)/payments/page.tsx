@@ -6,6 +6,7 @@ import { ClearPaymentReceiptForm } from "@/components/payments/clear-payment-rec
 import { EnsurePaymentRequirementForm } from "@/components/payments/ensure-payment-requirement-form";
 import { RecordPaymentReceiptForm } from "@/components/payments/record-payment-receipt-form";
 import { RecordPaymentAllocationReversalForm } from "@/components/payments/record-payment-allocation-reversal-form";
+import { WaivePaymentRequirementForm } from "@/components/payments/waive-payment-requirement-form";
 import {
   loadFinancialManagementPageData,
   type FinancialManagementSummary,
@@ -69,6 +70,11 @@ const allocatablePlacementManagementStates = new Set<PlacementFinancialStatusVie
   "allocated_uncleared",
 ]);
 
+const waiverEligiblePlacementStatuses = new Set<PlacementFinancialStatusViewModel["placementStatus"]>([
+  "reserved",
+  "confirmed",
+]);
+
 function canRenderRequirementControl(
   row: PlacementFinancialStatusViewModel,
 ): boolean {
@@ -80,6 +86,22 @@ function canRenderRequirementControl(
 
 function canRenderClearanceControl(row: ReceiptViewModel): boolean {
   return row.cleared === false && isCanonicalUuid(row.receiptId);
+}
+
+function canRenderWaiverControl(
+  canWaivePaymentRequirements: boolean,
+  row: PlacementFinancialStatusViewModel,
+): boolean {
+  return canWaivePaymentRequirements
+    && row.requirement.present === true
+    && isCanonicalUuid(row.requirement.paymentRequirementId)
+    && typeof row.requirement.formattedRequiredAmount === "string"
+    && row.requirementSatisfied === false
+    && row.fullWaiverPresent === false
+    && row.evidenceConflictDetected === false
+    && allocatablePlacementManagementStates.has(row.managementState)
+    && waiverEligiblePlacementStatuses.has(row.placementStatus)
+    && isCanonicalUuid(row.placementId);
 }
 
 function buildAllocationPlacementOptions(
@@ -216,6 +238,16 @@ export default async function PaymentsPage() {
                           campaignName={row.campaignName}
                           slotIdentifier={row.slotIdentifier}
                           formattedSalePrice={row.salePrice.formatted}
+                        />
+                      )}
+                      {canRenderWaiverControl(page.canWaivePaymentRequirements, row) && (
+                        <WaivePaymentRequirementForm
+                          placementId={row.placementId}
+                          advertiserName={row.advertiserName}
+                          campaignName={row.campaignName}
+                          slotIdentifier={row.slotIdentifier}
+                          formattedRequiredAmount={row.requirement.formattedRequiredAmount as string}
+                          formattedNetClearedAmount={row.totals.formattedNetCleared}
                         />
                       )}
                     </article>

@@ -215,6 +215,7 @@ export interface FinancialManagementEmptyState {
 }
 
 export interface FinancialManagementPageData {
+  canWaivePaymentRequirements: boolean;
   placements: PlacementFinancialStatusViewModel[];
   receipts: ReceiptViewModel[];
   allocations: AllocationViewModel[];
@@ -717,6 +718,7 @@ export function buildFinancialManagementPageData(input: {
   const advertiserOptions = input.advertiserOptions.map(buildAdvertiserOptionViewModel);
 
   return {
+    canWaivePaymentRequirements: false,
     placements,
     receipts,
     allocations,
@@ -782,5 +784,9 @@ export async function loadFinancialManagementPageData(): Promise<FinancialManage
     organizationId,
   );
 
-  return buildFinancialManagementPageData({ placements, receipts, allocations, advertiserOptions });
+  return {
+    ...buildFinancialManagementPageData({ placements, receipts, allocations, advertiserOptions }),
+    canWaivePaymentRequirements:
+      membership.role === "owner" || membership.role === "administrator",
+  };
 }
