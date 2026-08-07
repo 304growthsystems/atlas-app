@@ -11,6 +11,16 @@ const slotA = randomUUID();
 const slotB = randomUUID();
 const opportunityId = randomUUID();
 const placementId = randomUUID();
+const paymentRequirementId = randomUUID();
+const paymentReceiptId = randomUUID();
+const paymentClearanceId = randomUUID();
+const paymentAllocationId = randomUUID();
+const duplicateConfirmationOperationId = randomUUID();
+const competingConfirmationOperationA = randomUUID();
+const competingConfirmationOperationB = randomUUID();
+const cancellationConfirmationOperationId = randomUUID();
+const reversalConfirmationOperationId = randomUUID();
+const paymentReversalOperationId = randomUUID();
 const cli = process.platform === "win32" ? "npx.cmd" : "npx";
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
@@ -150,6 +160,22 @@ const resetCancellationFixture = async (name) => must(name, `
   commit;
 `);
 
+const resetConfirmationFixture = async (name) => must(name, `
+  begin;
+  alter table public.placement_confirmations disable trigger placement_confirmations_reject_mutation;
+  delete from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid and placement_id=${quote(placementId)}::uuid;
+  alter table public.placement_confirmations enable trigger placement_confirmations_reject_mutation;
+  alter table public.payment_allocation_reversals disable trigger payment_allocation_reversals_reject_mutation;
+  delete from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid and payment_allocation_id=${quote(paymentAllocationId)}::uuid;
+  alter table public.payment_allocation_reversals enable trigger payment_allocation_reversals_reject_mutation;
+  delete from public.audit_events where organization_id=${quote(organizationId)}::uuid and event_type in ('placement.confirmed','placement.canceled','slot.released','opportunity.status_changed','payment_allocation_reversal.recorded');
+  update public.campaigns set status='selling' where id=${quote(campaignId)}::uuid;
+  update public.campaign_slots set status='reserved' where id=${quote(slotA)}::uuid;
+  update public.placements set status='reserved',canceled_at=null,cancellation_reason=null where id=${quote(placementId)}::uuid;
+  update public.opportunities set stage='reserved' where id=${quote(opportunityId)}::uuid;
+  commit;
+`);
+
 let runError;
 try {
   const local = localSupabaseConfiguration();
@@ -191,6 +217,14 @@ try {
       values(${quote(opportunityId)},${quote(organizationId)},${quote(advertiserA)},${quote(campaignId)},${quote(membershipId)},'reserved');
     insert into public.placements(id,organization_id,campaign_id,campaign_slot_id,advertiser_id,opportunity_id,assigned_membership_id,status,sale_price_cents,currency,category)
       values(${quote(placementId)},${quote(organizationId)},${quote(campaignId)},${quote(slotA)},${quote(advertiserA)},${quote(opportunityId)},${quote(membershipId)},'reserved',10000,'USD','Dental');
+    insert into public.placement_payment_requirements(id,organization_id,placement_id,advertiser_id,campaign_id,required_amount_cents,currency,requirement_basis,created_by_membership_id)
+      values(${quote(paymentRequirementId)},${quote(organizationId)},${quote(placementId)},${quote(advertiserA)},${quote(campaignId)},10000,'USD','full_sale_price',${quote(membershipId)});
+    insert into public.payment_receipts(id,organization_id,advertiser_id,gross_amount_cents,currency,received_at,payment_method,recorded_by_membership_id)
+      values(${quote(paymentReceiptId)},${quote(organizationId)},${quote(advertiserA)},10000,'USD','2026-01-01','ach',${quote(membershipId)});
+    insert into public.payment_receipt_clearances(id,organization_id,receipt_id,cleared_by_membership_id,cleared_at)
+      values(${quote(paymentClearanceId)},${quote(organizationId)},${quote(paymentReceiptId)},${quote(membershipId)},'2026-01-02');
+    insert into public.payment_allocations(id,organization_id,receipt_id,payment_requirement_id,placement_id,advertiser_id,allocated_amount_cents,allocated_by_membership_id)
+      values(${quote(paymentAllocationId)},${quote(organizationId)},${quote(paymentReceiptId)},${quote(paymentRequirementId)},${quote(placementId)},${quote(advertiserA)},10000,${quote(membershipId)});
     commit;
   `);
 
@@ -280,13 +314,133 @@ try {
     `select * from public.cancel_reservation(${quote(organizationId)},${quote(placementId)},'Overlap reservation cancellation');`,
   ], () => `do $verify$ begin if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and status='canceled') or not exists(select 1 from public.placements where id=${quote(placementId)}::uuid and status='canceled') or not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and stage='lost') or not exists(select 1 from public.campaign_slots where id=${quote(slotA)}::uuid and status='available') then raise exception 'overlap cancellation invariant failed: aggregate state'; end if; if (select count(*) from public.audit_events where event_type='campaign.status_changed' and entity_id=${quote(campaignId)}::uuid and details->>'new_status'='canceled')<>1 or (select count(*) from public.audit_events where event_type='placement.canceled' and entity_id=${quote(placementId)}::uuid)<>1 or (select count(*) from public.audit_events where event_type='slot.released' and entity_id=${quote(slotA)}::uuid)<>1 then raise exception 'overlap cancellation invariant failed: audit count'; end if; end $verify$;`, ["RESERVATION_ALREADY_CANCELED"], (results) => { if (!results[0].ok) throw new Error("campaign cancellation overlapping reservation cancellation: campaign cancellation did not commit"); });
 
+  const isolation = await must("placement confirmation isolation level", "show transaction_isolation;");
+  if (isolation.stdout !== "read committed") throw new Error(`placement confirmation concurrency requires documented READ COMMITTED isolation, found ${isolation.stdout}`);
+  console.log("PASS: placement confirmation probes use READ COMMITTED; blocking row/advisory locks have 5s lock and 10s statement timeouts");
+
+  const confirmationRecords = `
+    if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and organization_id=${quote(organizationId)}::uuid and status='selling') then raise exception 'fixture prerequisite failed: confirmation campaign unavailable'; end if;
+    if not exists(select 1 from public.campaign_slots where id=${quote(slotA)}::uuid and organization_id=${quote(organizationId)}::uuid and campaign_id=${quote(campaignId)}::uuid and status='reserved') then raise exception 'fixture prerequisite failed: confirmation slot unavailable'; end if;
+    if not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and organization_id=${quote(organizationId)}::uuid and advertiser_id=${quote(advertiserA)}::uuid and campaign_id=${quote(campaignId)}::uuid and stage='reserved') then raise exception 'fixture prerequisite failed: confirmation opportunity unavailable'; end if;
+    if not exists(select 1 from public.placements where id=${quote(placementId)}::uuid and organization_id=${quote(organizationId)}::uuid and campaign_id=${quote(campaignId)}::uuid and campaign_slot_id=${quote(slotA)}::uuid and advertiser_id=${quote(advertiserA)}::uuid and opportunity_id=${quote(opportunityId)}::uuid and status='reserved') then raise exception 'fixture prerequisite failed: confirmation Placement unavailable'; end if;
+    if not exists(select 1 from public.calculate_placement_financial_clearance(${quote(organizationId)}::uuid,${quote(placementId)}::uuid) where payment_requirement_id=${quote(paymentRequirementId)}::uuid and required_amount_cents=10000 and currency='USD' and requirement_satisfied and not evidence_conflict_detected) then raise exception 'fixture prerequisite failed: financial clearance unavailable'; end if;
+  `;
+
+  await resetConfirmationFixture("duplicate confirmation fixture reset");
+  await preflight("duplicate Placement confirmation", confirmationRecords, [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(duplicateConfirmationOperationId)});`,
+  ]);
+  await race("duplicate Placement confirmation", [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(duplicateConfirmationOperationId)});`,
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(duplicateConfirmationOperationId)});`,
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.placements where id=${quote(placementId)}::uuid and status='confirmed') or not exists(select 1 from public.campaign_slots where id=${quote(slotA)}::uuid and status='sold') or not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and stage='won') then raise exception 'duplicate confirmation invariant failed: aggregate state'; end if;
+    if (select count(*) from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid and placement_id=${quote(placementId)}::uuid and operation_id=${quote(duplicateConfirmationOperationId)}::uuid)<>1 then raise exception 'duplicate confirmation invariant failed: evidence count'; end if;
+    if (select count(*) from public.audit_events where organization_id=${quote(organizationId)}::uuid and event_type='placement.confirmed' and entity_id=${quote(placementId)}::uuid)<>1 then raise exception 'duplicate confirmation invariant failed: audit count'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("duplicate Placement confirmation: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`duplicate Placement confirmation: expected first success and exact replay, found ${replayFlags.join(",")}`);
+  });
+
+  await resetConfirmationFixture("competing confirmation fixture reset");
+  await preflight("competing Placement confirmation operations", confirmationRecords, [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(competingConfirmationOperationA)});`,
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(competingConfirmationOperationB)});`,
+  ]);
+  await race("competing Placement confirmation operations", [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(competingConfirmationOperationA)});`,
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(competingConfirmationOperationB)});`,
+  ], () => `do $verify$ begin
+    if (select count(*) from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid and placement_id=${quote(placementId)}::uuid)<>1 then raise exception 'competing confirmation invariant failed: evidence count'; end if;
+    if (select count(*) from public.audit_events where organization_id=${quote(organizationId)}::uuid and event_type='placement.confirmed' and entity_id=${quote(placementId)}::uuid)<>1 then raise exception 'competing confirmation invariant failed: audit count'; end if;
+    if not exists(select 1 from public.placements where id=${quote(placementId)}::uuid and status='confirmed') or not exists(select 1 from public.campaign_slots where id=${quote(slotA)}::uuid and status='sold') then raise exception 'competing confirmation invariant failed: aggregate state'; end if;
+  end $verify$;`, ["PLACEMENT_ALREADY_CONFIRMED"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("competing Placement confirmation operations: expected one success and one already-confirmed failure");
+  });
+
+  await resetConfirmationFixture("confirmation cancellation race fixture reset");
+  await preflight("Placement confirmation racing controlled cancellation", confirmationRecords, [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(cancellationConfirmationOperationId)});`,
+    `select * from public.cancel_reservation(${quote(organizationId)},${quote(placementId)},'Confirmation race preflight');`,
+  ]);
+  await race("Placement confirmation racing controlled cancellation", [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(cancellationConfirmationOperationId)});`,
+    `select * from public.cancel_reservation(${quote(organizationId)},${quote(placementId)},'Concurrent confirmation cancellation');`,
+  ], (results) => {
+    const confirmations = results[0].ok ? 1 : 0;
+    return `do $verify$ begin
+      if not exists(select 1 from public.placements where id=${quote(placementId)}::uuid and status='canceled') or not exists(select 1 from public.campaign_slots where id=${quote(slotA)}::uuid and status='available') or not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and stage='lost') then raise exception 'confirmation cancellation invariant failed: final aggregate state'; end if;
+      if exists(select 1 from public.campaign_slots slot join public.placements placement on placement.campaign_slot_id=slot.id where slot.id=${quote(slotA)}::uuid and slot.status='sold' and placement.status in ('canceled','reserved')) then raise exception 'confirmation cancellation invariant failed: sold slot mismatch'; end if;
+      if (select count(*) from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid and placement_id=${quote(placementId)}::uuid)<>${confirmations} or (select count(*) from public.audit_events where organization_id=${quote(organizationId)}::uuid and event_type='placement.confirmed' and entity_id=${quote(placementId)}::uuid)<>${confirmations} then raise exception 'confirmation cancellation invariant failed: evidence/audit count'; end if;
+    end $verify$;`;
+  }, ["PLACEMENT_CONFIRMATION_SOURCE_STATUS_INVALID"], (results) => {
+    if (!results[1].ok) throw new Error("Placement confirmation racing controlled cancellation: cancellation must commit");
+  });
+
+  await resetConfirmationFixture("confirmation reversal race fixture reset");
+  await preflight("Placement confirmation racing payment reversal", confirmationRecords, [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(reversalConfirmationOperationId)});`,
+    `select * from public.record_payment_allocation_reversal(${quote(organizationId)},${quote(paymentReversalOperationId)},${quote(paymentAllocationId)},'refund',1,'2026-01-03','Confirmation race preflight');`,
+  ]);
+  await race("Placement confirmation racing payment reversal", [
+    `select * from public.confirm_reserved_placement(${quote(organizationId)},${quote(placementId)},${quote(reversalConfirmationOperationId)});`,
+    `select * from public.record_payment_allocation_reversal(${quote(organizationId)},${quote(paymentReversalOperationId)},${quote(paymentAllocationId)},'refund',1,'2026-01-03','Concurrent confirmation reversal');`,
+  ], (results) => {
+    const confirmations = results[0].ok ? 1 : 0;
+    const placementStatus = confirmations ? "confirmed" : "reserved";
+    const slotStatus = confirmations ? "sold" : "reserved";
+    const opportunityStage = confirmations ? "won" : "reserved";
+    return `do $verify$ begin
+      if not exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid and payment_allocation_id=${quote(paymentAllocationId)}::uuid and operation_id=${quote(paymentReversalOperationId)}::uuid and reversal_amount_cents=1) then raise exception 'confirmation reversal invariant failed: reversal missing'; end if;
+      if not exists(select 1 from public.calculate_placement_financial_clearance(${quote(organizationId)}::uuid,${quote(placementId)}::uuid) where not requirement_satisfied and not evidence_conflict_detected) then raise exception 'confirmation reversal invariant failed: financial result'; end if;
+      if not exists(select 1 from public.placements where id=${quote(placementId)}::uuid and status='${placementStatus}') or not exists(select 1 from public.campaign_slots where id=${quote(slotA)}::uuid and status='${slotStatus}') or not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and stage='${opportunityStage}') then raise exception 'confirmation reversal invariant failed: aggregate state'; end if;
+      if (select count(*) from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid and placement_id=${quote(placementId)}::uuid)<>${confirmations} or (select count(*) from public.audit_events where organization_id=${quote(organizationId)}::uuid and event_type='placement.confirmed' and entity_id=${quote(placementId)}::uuid)<>${confirmations} then raise exception 'confirmation reversal invariant failed: evidence/audit count'; end if;
+    end $verify$;`;
+  }, ["PLACEMENT_CONFIRMATION_PAYMENT_NOT_SATISFIED"], (results) => {
+    if (!results[1].ok) throw new Error("Placement confirmation racing payment reversal: reversal must commit");
+  });
+
   console.log("PASS: local concurrency harness completed");
 } catch (error) {
   runError = error;
 } finally {
   const cleanupErrors = [];
   if (organizationId) {
-    const cleanup = await psql(`begin; delete from public.audit_events where organization_id=${quote(organizationId)}::uuid; delete from public.placements where organization_id=${quote(organizationId)}::uuid; delete from public.opportunities where organization_id=${quote(organizationId)}::uuid; delete from public.campaign_slots where organization_id=${quote(organizationId)}::uuid; delete from public.campaigns where organization_id=${quote(organizationId)}::uuid; delete from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid; delete from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid; delete from public.advertisers where organization_id=${quote(organizationId)}::uuid; delete from public.organization_memberships where organization_id=${quote(organizationId)}::uuid; delete from public.profiles where id=${quote(fixtureUserId)}::uuid; delete from public.organizations where id=${quote(organizationId)}::uuid; commit;`);
+    const cleanup = await psql(`begin;
+      alter table public.placement_confirmations disable trigger placement_confirmations_reject_mutation;
+      alter table public.payment_allocation_reversals disable trigger payment_allocation_reversals_reject_mutation;
+      alter table public.payment_allocations disable trigger payment_allocations_reject_mutation;
+      alter table public.payment_receipt_clearances disable trigger payment_receipt_clearances_reject_mutation;
+      alter table public.placement_payment_waivers disable trigger placement_payment_waivers_reject_mutation;
+      alter table public.payment_receipts disable trigger payment_receipts_reject_mutation;
+      alter table public.placement_payment_requirements disable trigger placement_payment_requirements_reject_mutation;
+      delete from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid;
+      delete from public.payment_allocations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid;
+      delete from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid;
+      delete from public.payment_receipts where organization_id=${quote(organizationId)}::uuid;
+      delete from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid;
+      alter table public.placement_confirmations enable trigger placement_confirmations_reject_mutation;
+      alter table public.payment_allocation_reversals enable trigger payment_allocation_reversals_reject_mutation;
+      alter table public.payment_allocations enable trigger payment_allocations_reject_mutation;
+      alter table public.payment_receipt_clearances enable trigger payment_receipt_clearances_reject_mutation;
+      alter table public.placement_payment_waivers enable trigger placement_payment_waivers_reject_mutation;
+      alter table public.payment_receipts enable trigger payment_receipts_reject_mutation;
+      alter table public.placement_payment_requirements enable trigger placement_payment_requirements_reject_mutation;
+      delete from public.audit_events where organization_id=${quote(organizationId)}::uuid;
+      delete from public.placements where organization_id=${quote(organizationId)}::uuid;
+      delete from public.opportunities where organization_id=${quote(organizationId)}::uuid;
+      delete from public.campaign_slots where organization_id=${quote(organizationId)}::uuid;
+      delete from public.campaigns where organization_id=${quote(organizationId)}::uuid;
+      delete from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid;
+      delete from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.advertisers where organization_id=${quote(organizationId)}::uuid;
+      delete from public.organization_memberships where organization_id=${quote(organizationId)}::uuid;
+      delete from public.profiles where id=${quote(fixtureUserId)}::uuid;
+      delete from public.organizations where id=${quote(organizationId)}::uuid;
+      commit;`);
     if (!cleanup.ok) cleanupErrors.push(`database cleanup failed: ${cleanup.stderr}`);
   }
   if (fixtureUserId && adminClient) {
@@ -294,7 +448,7 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid)` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid)` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
   if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: disposable Auth and database fixtures cleaned; no temporary grants or files created");
