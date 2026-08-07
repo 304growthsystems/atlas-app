@@ -21,6 +21,32 @@ const competingConfirmationOperationB = randomUUID();
 const cancellationConfirmationOperationId = randomUUID();
 const reversalConfirmationOperationId = randomUUID();
 const paymentReversalOperationId = randomUUID();
+const productionProbeNames = [
+  "duplicateRelease",
+  "genericTransition",
+  "controlledCancellation",
+  "paymentReversal",
+  "artworkRevision",
+  "slotMutation",
+];
+const productionFixtures = Object.fromEntries(productionProbeNames.map((name) => [name, {
+  campaignId: randomUUID(),
+  slotId: randomUUID(),
+  advertiserId: randomUUID(),
+  opportunityId: randomUUID(),
+  placementId: randomUUID(),
+  packageId: randomUUID(),
+  versionId: randomUUID(),
+  reviewId: randomUUID(),
+  assetId: randomUUID(),
+  requirementId: randomUUID(),
+  receiptId: randomUUID(),
+  clearanceId: randomUUID(),
+  allocationId: randomUUID(),
+  releaseOperationId: randomUUID(),
+  reversalOperationId: randomUUID(),
+  laterVersionId: randomUUID(),
+}]));
 const cli = process.platform === "win32" ? "npx.cmd" : "npx";
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
@@ -96,6 +122,7 @@ const authenticatedSql = (statement) => `
 
 const race = async (name, statements, verify, acceptableFailures, assertOutcome) => {
   const results = await Promise.all(statements.map((statement) => psql(`
+    set default_transaction_isolation='read committed';
     set lock_timeout='5s';
     set statement_timeout='10s';
     set request.jwt.claim.sub=${quote(fixtureUserId)};
@@ -145,11 +172,61 @@ const campaignPayload = (slotCount) => ({
   standard_slot_price_cents: 10000, category_exclusivity_enabled: false,
 });
 
+const productionFixtureSetupSql = () => Object.entries(productionFixtures).map(([name, fixture]) => {
+  const assetPath = `d3b4-concurrency/${organizationId}/${fixture.assetId}.png`;
+  return `
+    insert into public.advertisers(id,organization_id,name,normalized_name,category)
+      values(${quote(fixture.advertiserId)},${quote(organizationId)},${quote(`D3B4 ${name}`)},${quote(`d3b4 ${name} ${fixture.advertiserId}`)},'Services');
+    insert into public.campaigns(id,organization_id,name,territory,product_type,currency,publication_date,sales_deadline,artwork_deadline,proof_deadline,print_deadline,mailing_quantity,estimated_printing_cost_cents,estimated_postage_cost_cents,configured_slot_count,standard_slot_price_cents,status)
+      values(${quote(fixture.campaignId)},${quote(organizationId)},${quote(`D3B4 ${name}`)},'A','Postcard','USD','2028-07-05','2028-07-01','2028-07-02','2028-07-03','2028-07-04',100,0,0,1,10000,'proofing');
+    insert into public.campaign_slots(id,organization_id,campaign_id,identifier,side_or_section,status,standard_price_cents,currency)
+      values(${quote(fixture.slotId)},${quote(organizationId)},${quote(fixture.campaignId)},'Slot 1','Front','sold',10000,'USD');
+    insert into public.opportunities(id,organization_id,advertiser_id,campaign_id,assigned_membership_id,stage,estimated_value_cents)
+      values(${quote(fixture.opportunityId)},${quote(organizationId)},${quote(fixture.advertiserId)},${quote(fixture.campaignId)},${quote(membershipId)},'won',10000);
+    insert into public.placements(id,organization_id,campaign_id,campaign_slot_id,advertiser_id,opportunity_id,assigned_membership_id,status,sale_price_cents,currency,category,artwork_status)
+      values(${quote(fixture.placementId)},${quote(organizationId)},${quote(fixture.campaignId)},${quote(fixture.slotId)},${quote(fixture.advertiserId)},${quote(fixture.opportunityId)},${quote(membershipId)},'confirmed',10000,'USD','Services','print_ready');
+    insert into public.artwork_packages(id,organization_id,placement_id,requirement_summary,required_asset_count,due_at,requested_by_membership_id)
+      values(${quote(fixture.packageId)},${quote(organizationId)},${quote(fixture.placementId)},'Final production artwork',1,now()+interval '1 day',${quote(membershipId)});
+    insert into public.artwork_versions(id,organization_id,artwork_package_id,version_number,submission_source,submitted_by_membership_id)
+      values(${quote(fixture.versionId)},${quote(organizationId)},${quote(fixture.packageId)},1,'designer_created',${quote(membershipId)});
+    update public.artwork_packages set current_version_id=${quote(fixture.versionId)}::uuid where id=${quote(fixture.packageId)}::uuid;
+    insert into public.artwork_review_decisions(id,organization_id,placement_id,artwork_package_id,artwork_version_id,reviewing_membership_id,decision)
+      values(${quote(fixture.reviewId)},${quote(organizationId)},${quote(fixture.placementId)},${quote(fixture.packageId)},${quote(fixture.versionId)},${quote(membershipId)},'approve');
+    insert into public.artwork_assets(id,organization_id,artwork_version_id,asset_role,storage_bucket,storage_object_path,original_filename,mime_type,byte_size,metadata)
+      values(${quote(fixture.assetId)},${quote(organizationId)},${quote(fixture.versionId)},'final_artwork','artwork-assets',${quote(assetPath)},'final.png','image/png',100,'{}'::jsonb);
+    insert into storage.objects(bucket_id,name,metadata)
+      values('artwork-assets',${quote(assetPath)},jsonb_build_object('size','100','mimetype','image/png'));
+    insert into public.artwork_print_ready_releases(organization_id,placement_id,artwork_package_id,artwork_version_id,approval_review_decision_id,releasing_membership_id)
+      values(${quote(organizationId)},${quote(fixture.placementId)},${quote(fixture.packageId)},${quote(fixture.versionId)},${quote(fixture.reviewId)},${quote(membershipId)});
+    insert into public.placement_payment_requirements(id,organization_id,placement_id,advertiser_id,campaign_id,required_amount_cents,currency,requirement_basis,created_by_membership_id)
+      values(${quote(fixture.requirementId)},${quote(organizationId)},${quote(fixture.placementId)},${quote(fixture.advertiserId)},${quote(fixture.campaignId)},10000,'USD','full_sale_price',${quote(membershipId)});
+    insert into public.payment_receipts(id,organization_id,advertiser_id,gross_amount_cents,currency,received_at,payment_method,recorded_by_membership_id,operation_id)
+      values(${quote(fixture.receiptId)},${quote(organizationId)},${quote(fixture.advertiserId)},10000,'USD',now()-interval '3 minutes','ach',${quote(membershipId)},${quote(randomUUID())});
+    insert into public.payment_receipt_clearances(id,organization_id,receipt_id,cleared_by_membership_id,cleared_at)
+      values(${quote(fixture.clearanceId)},${quote(organizationId)},${quote(fixture.receiptId)},${quote(membershipId)},now()-interval '2 minutes');
+    insert into public.payment_allocations(id,organization_id,receipt_id,payment_requirement_id,placement_id,advertiser_id,allocated_amount_cents,allocated_by_membership_id,operation_id)
+      values(${quote(fixture.allocationId)},${quote(organizationId)},${quote(fixture.receiptId)},${quote(fixture.requirementId)},${quote(fixture.placementId)},${quote(fixture.advertiserId)},10000,${quote(membershipId)},${quote(randomUUID())});
+  `;
+}).join("\n");
+
+const productionRecords = (fixture) => `
+  if not exists(select 1 from public.campaigns where id=${quote(fixture.campaignId)}::uuid and organization_id=${quote(organizationId)}::uuid and status='proofing') then raise exception 'fixture prerequisite failed: D3B4 campaign unavailable'; end if;
+  if not exists(select 1 from public.campaign_slots where id=${quote(fixture.slotId)}::uuid and campaign_id=${quote(fixture.campaignId)}::uuid and status='sold') then raise exception 'fixture prerequisite failed: D3B4 slot unavailable'; end if;
+  if not exists(select 1 from public.placements where id=${quote(fixture.placementId)}::uuid and campaign_id=${quote(fixture.campaignId)}::uuid and campaign_slot_id=${quote(fixture.slotId)}::uuid and status='confirmed' and artwork_status='print_ready') then raise exception 'fixture prerequisite failed: D3B4 Placement unavailable'; end if;
+  if not exists(select 1 from public.calculate_campaign_production_readiness(${quote(organizationId)}::uuid,${quote(fixture.campaignId)}::uuid) where overall_ready and primary_blocker is null) then raise exception 'fixture prerequisite failed: D3B4 readiness unavailable'; end if;
+  if exists(select 1 from public.campaign_production_releases where campaign_id=${quote(fixture.campaignId)}::uuid) then raise exception 'fixture prerequisite failed: D3B4 release residue'; end if;
+`;
+
+const releaseStatement = (fixture) => `select * from public.release_campaign_to_ready_for_print(${quote(organizationId)},${quote(fixture.campaignId)},${quote(fixture.releaseOperationId)});`;
+const productionPlacementIdsSql = () => Object.values(productionFixtures).map((fixture) => quote(fixture.placementId)).join(",");
+const productionOpportunityIdsSql = () => Object.values(productionFixtures).map((fixture) => quote(fixture.opportunityId)).join(",");
+const productionAssetPaths = () => Object.values(productionFixtures).map((fixture) => `d3b4-concurrency/${organizationId}/${fixture.assetId}.png`);
+
 const resetCancellationFixture = async (name) => must(name, `
   begin;
   delete from public.audit_events where organization_id=${quote(organizationId)}::uuid and event_type<>'organization.created';
-  delete from public.placements where organization_id=${quote(organizationId)}::uuid and id<>${quote(placementId)}::uuid;
-  delete from public.opportunities where organization_id=${quote(organizationId)}::uuid and id<>${quote(opportunityId)}::uuid;
+  delete from public.placements where organization_id=${quote(organizationId)}::uuid and id<>${quote(placementId)}::uuid and id not in (${productionPlacementIdsSql()});
+  delete from public.opportunities where organization_id=${quote(organizationId)}::uuid and id<>${quote(opportunityId)}::uuid and id not in (${productionOpportunityIdsSql()});
   update public.campaigns set status='selling',configured_slot_count=2 where id=${quote(campaignId)}::uuid;
   update public.placements set status='reserved',canceled_at=null,cancellation_reason=null where id=${quote(placementId)}::uuid;
   update public.opportunities set stage='reserved' where id=${quote(opportunityId)}::uuid;
@@ -225,6 +302,7 @@ try {
       values(${quote(paymentClearanceId)},${quote(organizationId)},${quote(paymentReceiptId)},${quote(membershipId)},'2026-01-02');
     insert into public.payment_allocations(id,organization_id,receipt_id,payment_requirement_id,placement_id,advertiser_id,allocated_amount_cents,allocated_by_membership_id)
       values(${quote(paymentAllocationId)},${quote(organizationId)},${quote(paymentReceiptId)},${quote(paymentRequirementId)},${quote(placementId)},${quote(advertiserA)},10000,${quote(membershipId)});
+    ${productionFixtureSetupSql()}
     commit;
   `);
 
@@ -401,13 +479,158 @@ try {
     if (!results[1].ok) throw new Error("Placement confirmation racing payment reversal: reversal must commit");
   });
 
+  const productionIsolation = await must("D3B4 production-release isolation level", "show transaction_isolation;");
+  if (productionIsolation.stdout !== "read committed") throw new Error(`D3B4 concurrency requires READ COMMITTED isolation, found ${productionIsolation.stdout}`);
+  console.log("PASS: D3B4 probes use READ COMMITTED with 5s lock and 10s statement timeouts");
+
+  const duplicateRelease = productionFixtures.duplicateRelease;
+  await preflight("D3B4 duplicate release", productionRecords(duplicateRelease), [releaseStatement(duplicateRelease)]);
+  await race("D3B4 duplicate release", [
+    releaseStatement(duplicateRelease),
+    releaseStatement(duplicateRelease),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.campaigns where id=${quote(duplicateRelease.campaignId)}::uuid and status='ready_for_print') then raise exception 'D3B4 duplicate release invariant failed: campaign state'; end if;
+    if (select count(*) from public.campaign_production_releases where campaign_id=${quote(duplicateRelease.campaignId)}::uuid and operation_id=${quote(duplicateRelease.releaseOperationId)}::uuid)<>1 then raise exception 'D3B4 duplicate release invariant failed: evidence count'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(duplicateRelease.campaignId)}::uuid and event_type='campaign.production_released')<>1 then raise exception 'D3B4 duplicate release invariant failed: audit count'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("D3B4 duplicate release: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`D3B4 duplicate release: expected one first success and one replay, found ${replayFlags.join(",")}`);
+  });
+
+  const genericTransition = productionFixtures.genericTransition;
+  await preflight("D3B4 generic transition race", productionRecords(genericTransition), [
+    releaseStatement(genericTransition),
+    `do $preflight$ begin
+      begin
+        perform public.transition_campaign_status(${quote(organizationId)},${quote(genericTransition.campaignId)},'ready_for_print');
+        raise exception 'D3B4_GENERIC_TRANSITION_UNEXPECTEDLY_ALLOWED';
+      exception when others then
+        if sqlerrm<>'CAMPAIGN_PRODUCTION_RELEASE_RPC_REQUIRED' then raise; end if;
+      end;
+    end $preflight$;`,
+  ]);
+  await race("D3B4 generic transition race", [
+    releaseStatement(genericTransition),
+    `select * from public.transition_campaign_status(${quote(organizationId)},${quote(genericTransition.campaignId)},'ready_for_print');`,
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.campaigns where id=${quote(genericTransition.campaignId)}::uuid and status='ready_for_print') then raise exception 'D3B4 generic transition invariant failed: campaign state'; end if;
+    if (select count(*) from public.campaign_production_releases where campaign_id=${quote(genericTransition.campaignId)}::uuid)<>1 then raise exception 'D3B4 generic transition invariant failed: evidence count'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(genericTransition.campaignId)}::uuid and event_type='campaign.production_released')<>1 then raise exception 'D3B4 generic transition invariant failed: audit count'; end if;
+  end $verify$;`, ["CAMPAIGN_PRODUCTION_RELEASE_RPC_REQUIRED"], (results) => {
+    if (!results[0].ok || results[1].ok) throw new Error("D3B4 generic transition race: expected dedicated release success and generic-path denial");
+  });
+
+  const controlledCancellation = productionFixtures.controlledCancellation;
+  await preflight("D3B4 controlled campaign cancellation race", productionRecords(controlledCancellation), [
+    releaseStatement(controlledCancellation),
+    `select * from public.cancel_campaign(${quote(organizationId)},${quote(controlledCancellation.campaignId)},'D3B4 cancellation preflight');`,
+  ]);
+  await race("D3B4 controlled campaign cancellation race", [
+    releaseStatement(controlledCancellation),
+    `select * from public.cancel_campaign(${quote(organizationId)},${quote(controlledCancellation.campaignId)},'D3B4 concurrent cancellation');`,
+  ], (results) => {
+    const releaseCount = results[0].ok ? 1 : 0;
+    return `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(controlledCancellation.campaignId)}::uuid and status='canceled') then raise exception 'D3B4 cancellation invariant failed: campaign state'; end if;
+      if not exists(select 1 from public.placements where id=${quote(controlledCancellation.placementId)}::uuid and status='canceled') or not exists(select 1 from public.campaign_slots where id=${quote(controlledCancellation.slotId)}::uuid and status='available') or not exists(select 1 from public.opportunities where id=${quote(controlledCancellation.opportunityId)}::uuid and stage='lost') then raise exception 'D3B4 cancellation invariant failed: dependent state'; end if;
+      if exists(select 1 from public.campaign_slots slot join public.placements placement on placement.campaign_slot_id=slot.id where slot.id=${quote(controlledCancellation.slotId)}::uuid and slot.status='sold' and placement.status in ('canceled','reserved')) then raise exception 'D3B4 cancellation invariant failed: sold slot mismatch'; end if;
+      if (select count(*) from public.campaign_production_releases where campaign_id=${quote(controlledCancellation.campaignId)}::uuid)<>${releaseCount} or (select count(*) from public.audit_events where entity_id=${quote(controlledCancellation.campaignId)}::uuid and event_type='campaign.production_released')<>${releaseCount} then raise exception 'D3B4 cancellation invariant failed: release evidence/audit count'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(controlledCancellation.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='canceled')<>1 then raise exception 'D3B4 cancellation invariant failed: cancellation audit count'; end if;
+    end $verify$;`;
+  }, ["CAMPAIGN_RELEASE_SOURCE_STATUS_INVALID"], (results) => {
+    if (!results[1].ok) throw new Error("D3B4 controlled campaign cancellation race: cancellation must commit");
+    if (results.filter((result) => result.ok).length < 1) throw new Error("D3B4 controlled campaign cancellation race: no accepted winner");
+  });
+
+  const paymentReversal = productionFixtures.paymentReversal;
+  const paymentReversalStatement = `select * from public.record_payment_allocation_reversal(${quote(organizationId)},${quote(paymentReversal.reversalOperationId)},${quote(paymentReversal.allocationId)},'refund',1,now()-interval '30 seconds','D3B4 concurrent reversal');`;
+  await preflight("D3B4 payment reversal race", productionRecords(paymentReversal), [
+    releaseStatement(paymentReversal),
+    paymentReversalStatement,
+  ]);
+  await race("D3B4 payment reversal race", [
+    releaseStatement(paymentReversal),
+    paymentReversalStatement,
+  ], (results) => {
+    const releaseCount = results[0].ok ? 1 : 0;
+    const reversalCount = results[1].ok ? 1 : 0;
+    const expectedStatus = releaseCount ? "ready_for_print" : "proofing";
+    return `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(paymentReversal.campaignId)}::uuid and status='${expectedStatus}') then raise exception 'D3B4 reversal invariant failed: campaign state'; end if;
+      if (select count(*) from public.campaign_production_releases where campaign_id=${quote(paymentReversal.campaignId)}::uuid)<>${releaseCount} or (select count(*) from public.payment_allocation_reversals where operation_id=${quote(paymentReversal.reversalOperationId)}::uuid)<>${reversalCount} then raise exception 'D3B4 reversal invariant failed: evidence count'; end if;
+      if exists(select 1 from public.campaigns campaign join public.campaign_production_releases release on release.campaign_id=campaign.id join public.payment_allocations allocation on allocation.placement_id=${quote(paymentReversal.placementId)}::uuid join public.payment_allocation_reversals reversal on reversal.payment_allocation_id=allocation.id where campaign.id=${quote(paymentReversal.campaignId)}::uuid and campaign.status='ready_for_print') then raise exception 'D3B4 reversal invariant failed: ready campaign has committed invalidating reversal'; end if;
+    end $verify$;`;
+  }, ["CAMPAIGN_RELEASE_PAYMENT_NOT_SATISFIED", "CAMPAIGN_PRODUCTION_REVERSAL_BLOCKED"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("D3B4 payment reversal race: expected exactly one accepted winner");
+  });
+
+  const artworkRevision = productionFixtures.artworkRevision;
+  const artworkRevisionStatement = `reset role;
+    begin;
+    select 1 from public.placements where id=${quote(artworkRevision.placementId)}::uuid for update;
+    insert into public.artwork_versions(id,organization_id,artwork_package_id,version_number,submission_source,submitted_by_membership_id)
+      values(${quote(artworkRevision.laterVersionId)},${quote(organizationId)},${quote(artworkRevision.packageId)},2,'designer_created',${quote(membershipId)});
+    commit;`;
+  await preflight("D3B4 artwork revision race", productionRecords(artworkRevision), [releaseStatement(artworkRevision)]);
+  await must("D3B4 artwork revision privileged preflight", `begin; ${artworkRevisionStatement.replace("begin;", "").replace("commit;", "")} rollback;`);
+  await race("D3B4 artwork revision race", [
+    releaseStatement(artworkRevision),
+    artworkRevisionStatement,
+  ], (results) => {
+    const releaseCount = results[0].ok ? 1 : 0;
+    const revisionCount = results[1].ok ? 1 : 0;
+    const expectedStatus = releaseCount ? "ready_for_print" : "proofing";
+    return `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(artworkRevision.campaignId)}::uuid and status='${expectedStatus}') then raise exception 'D3B4 artwork invariant failed: campaign state'; end if;
+      if (select count(*) from public.campaign_production_releases where campaign_id=${quote(artworkRevision.campaignId)}::uuid)<>${releaseCount} or (select count(*) from public.artwork_versions where id=${quote(artworkRevision.laterVersionId)}::uuid)<>${revisionCount} then raise exception 'D3B4 artwork invariant failed: evidence count'; end if;
+      if exists(select 1 from public.campaigns campaign join public.campaign_production_releases release on release.campaign_id=campaign.id join public.placements placement on placement.campaign_id=campaign.id join public.artwork_packages package on package.placement_id=placement.id join public.artwork_versions version on version.artwork_package_id=package.id and version.version_number>1 where campaign.id=${quote(artworkRevision.campaignId)}::uuid and campaign.status='ready_for_print') then raise exception 'D3B4 artwork invariant failed: ready campaign has later version'; end if;
+    end $verify$;`;
+  }, ["CAMPAIGN_RELEASE_ARTWORK_INCOMPLETE", "CAMPAIGN_RELEASE_ARTWORK_EVIDENCE_CONFLICT", "CAMPAIGN_PRODUCTION_ARTWORK_IMMUTABLE"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("D3B4 artwork revision race: expected exactly one accepted winner");
+  });
+
+  const slotMutation = productionFixtures.slotMutation;
+  const slotMutationStatement = `reset role;
+    begin;
+    select 1 from public.campaigns where id=${quote(slotMutation.campaignId)}::uuid for update;
+    update public.campaign_slots set status='available' where id=${quote(slotMutation.slotId)}::uuid;
+    commit;`;
+  await preflight("D3B4 slot mutation race", productionRecords(slotMutation), [releaseStatement(slotMutation)]);
+  await must("D3B4 slot mutation privileged preflight", `begin; ${slotMutationStatement.replace("begin;", "").replace("commit;", "")} rollback;`);
+  await race("D3B4 slot mutation race", [
+    releaseStatement(slotMutation),
+    slotMutationStatement,
+  ], (results) => {
+    const releaseCount = results[0].ok ? 1 : 0;
+    const mutationCount = results[1].ok ? 1 : 0;
+    const expectedCampaignStatus = releaseCount ? "ready_for_print" : "proofing";
+    const expectedSlotStatus = mutationCount ? "available" : "sold";
+    return `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(slotMutation.campaignId)}::uuid and status='${expectedCampaignStatus}') or not exists(select 1 from public.campaign_slots where id=${quote(slotMutation.slotId)}::uuid and status='${expectedSlotStatus}') then raise exception 'D3B4 slot invariant failed: aggregate state'; end if;
+      if (select count(*) from public.campaign_production_releases where campaign_id=${quote(slotMutation.campaignId)}::uuid)<>${releaseCount} then raise exception 'D3B4 slot invariant failed: release evidence count'; end if;
+      if exists(select 1 from public.campaigns campaign join public.campaign_production_releases release on release.campaign_id=campaign.id join public.campaign_slots slot on slot.campaign_id=campaign.id where campaign.id=${quote(slotMutation.campaignId)}::uuid and campaign.status='ready_for_print' and slot.status<>'sold') then raise exception 'D3B4 slot invariant failed: ready campaign has changed composition'; end if;
+    end $verify$;`;
+  }, ["CAMPAIGN_RELEASE_SLOT_INCOMPLETE", "CAMPAIGN_RELEASE_UNSUPPORTED_SLOT_STATE", "CAMPAIGN_RELEASE_PLACEMENT_CONFLICT", "CAMPAIGN_RELEASE_RELATIONSHIP_CONFLICT", "CAMPAIGN_PRODUCTION_COMPOSITION_IMMUTABLE"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("D3B4 slot mutation race: expected exactly one accepted winner");
+  });
+
   console.log("PASS: local concurrency harness completed");
 } catch (error) {
   runError = error;
 } finally {
   const cleanupErrors = [];
+  if (organizationId && adminClient) {
+    const { error } = await adminClient.storage.from("artwork-assets").remove(productionAssetPaths());
+    if (error) cleanupErrors.push(`Storage cleanup failed: ${error.message ?? JSON.stringify(error)}`);
+  }
   if (organizationId) {
     const cleanup = await psql(`begin;
+      alter table public.campaign_production_releases disable trigger campaign_production_releases_reject_mutation;
+      alter table public.artwork_print_ready_releases disable trigger artwork_print_ready_releases_reject_mutation;
+      alter table public.artwork_review_decisions disable trigger artwork_review_decisions_reject_mutation;
+      alter table public.artwork_versions disable trigger artwork_versions_reject_mutation;
+      alter table public.artwork_assets disable trigger artwork_assets_reject_mutation;
       alter table public.placement_confirmations disable trigger placement_confirmations_reject_mutation;
       alter table public.payment_allocation_reversals disable trigger payment_allocation_reversals_reject_mutation;
       alter table public.payment_allocations disable trigger payment_allocations_reject_mutation;
@@ -415,6 +638,14 @@ try {
       alter table public.placement_payment_waivers disable trigger placement_payment_waivers_reject_mutation;
       alter table public.payment_receipts disable trigger payment_receipts_reject_mutation;
       alter table public.placement_payment_requirements disable trigger placement_payment_requirements_reject_mutation;
+      delete from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid;
+      delete from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid;
+      delete from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid;
+      delete from public.artwork_assets where organization_id=${quote(organizationId)}::uuid;
+      update public.artwork_packages set current_version_id=null where organization_id=${quote(organizationId)}::uuid;
+      delete from public.artwork_versions where organization_id=${quote(organizationId)}::uuid;
+      delete from public.artwork_packages where organization_id=${quote(organizationId)}::uuid;
+      delete from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid;
       delete from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid;
       delete from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid;
       delete from public.payment_allocations where organization_id=${quote(organizationId)}::uuid;
@@ -429,6 +660,11 @@ try {
       alter table public.placement_payment_waivers enable trigger placement_payment_waivers_reject_mutation;
       alter table public.payment_receipts enable trigger payment_receipts_reject_mutation;
       alter table public.placement_payment_requirements enable trigger placement_payment_requirements_reject_mutation;
+      alter table public.artwork_assets enable trigger artwork_assets_reject_mutation;
+      alter table public.artwork_versions enable trigger artwork_versions_reject_mutation;
+      alter table public.artwork_review_decisions enable trigger artwork_review_decisions_reject_mutation;
+      alter table public.artwork_print_ready_releases enable trigger artwork_print_ready_releases_reject_mutation;
+      alter table public.campaign_production_releases enable trigger campaign_production_releases_reject_mutation;
       delete from public.audit_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.placements where organization_id=${quote(organizationId)}::uuid;
       delete from public.opportunities where organization_id=${quote(organizationId)}::uuid;
@@ -448,10 +684,10 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid)` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
-  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: disposable Auth and database fixtures cleaned; no temporary grants or files created");
+  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, audit, and Storage fixture families; 0 temporary objects remain");
   if (cleanupErrors.length > 0) {
     const cleanupError = new Error(cleanupErrors.join("; "));
     if (runError) cleanupError.cause = runError;
