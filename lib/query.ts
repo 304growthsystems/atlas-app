@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { notFound, redirect } from "next/navigation";
 import { buildArtworkWorkspace, type ArtworkWorkspaceRawAdvertiser, type ArtworkWorkspaceRawAsset, type ArtworkWorkspaceRawCampaign, type ArtworkWorkspaceRawData, type ArtworkWorkspaceRawMembership, type ArtworkWorkspaceRawOpportunity, type ArtworkWorkspaceRawPackage, type ArtworkWorkspaceRawPlacement, type ArtworkWorkspaceRawSlot, type ArtworkWorkspaceRawVersion } from "@/lib/view-models/artwork";
 import {
   ARTWORK_INTAKE_RECOVERY_STATUSES,
@@ -7,6 +8,15 @@ import {
   type ArtworkAssetIntakeRecoveryRawRow,
   type ArtworkAssetIntakeRecoveryViewModel,
 } from "@/lib/view-models/artwork-intake-recovery";
+import {
+  CAMPAIGN_PRODUCTION_BLOCKER_CODES,
+  CAMPAIGN_PRODUCTION_STATUSES,
+  buildCampaignProductionReadinessViewModel,
+  type CampaignProductionReadinessBlockerCode,
+  type CampaignProductionReadinessRawRow,
+  type CampaignProductionReadinessViewModel,
+  type CampaignProductionStatus,
+} from "@/lib/view-models/campaign-production-readiness";
 
 export class ApplicationQueryError extends Error {
   constructor(public readonly operation: string) { super("APPLICATION_QUERY_FAILED"); this.name = "ApplicationQueryError"; }
@@ -204,6 +214,350 @@ const ARTWORK_INTAKE_MIME_TYPES = new Set([
   "application/pdf",
 ]);
 const POSTGREST_TIMESTAMP_SCHEMA = z.iso.datetime({ offset: true });
+
+const CANONICAL_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CAMPAIGN_PRODUCTION_COUNT_CEILING = 500;
+const CAMPAIGN_PRODUCTION_READINESS_OPERATION =
+  "campaign production readiness";
+const CAMPAIGN_PRODUCTION_READINESS_RPC =
+  "get_campaign_production_readiness";
+const CAMPAIGN_PRODUCTION_READINESS_ROLES = new Set([
+  "owner",
+  "administrator",
+  "finance",
+  "sales_manager",
+  "designer",
+]);
+const PRECISE_FINANCIAL_READINESS_ROLES = new Set([
+  "owner",
+  "administrator",
+  "finance",
+]);
+const CAMPAIGN_PRODUCTION_READINESS_KEYS = [
+  "campaign_id",
+  "campaign_status",
+  "configured_slot_count",
+  "actual_slot_count",
+  "eligible_placement_count",
+  "artwork_ready_placement_count",
+  "financially_satisfied_placement_count",
+  "composition_ready",
+  "artwork_ready",
+  "financial_ready",
+  "overall_ready",
+  "evidence_conflict_detected",
+  "blocker_code",
+  "released",
+  "released_at",
+] as const;
+
+type CampaignProductionReadinessResultRow = CampaignProductionReadinessRawRow | {
+  campaign_id: string;
+  campaign_status: null;
+  configured_slot_count: null;
+  actual_slot_count: null;
+  eligible_placement_count: null;
+  artwork_ready_placement_count: null;
+  financially_satisfied_placement_count: null;
+  composition_ready: false;
+  artwork_ready: false;
+  financial_ready: false;
+  overall_ready: false;
+  evidence_conflict_detected: false;
+  blocker_code: "campaign_not_available";
+  released: false;
+  released_at: null;
+};
+
+function isCanonicalUuid(value: unknown): value is string {
+  return typeof value === "string" && CANONICAL_UUID_PATTERN.test(value);
+}
+
+function isCampaignProductionCount(value: unknown): value is number {
+  return typeof value === "number"
+    && Number.isSafeInteger(value)
+    && value >= 0
+    && value <= CAMPAIGN_PRODUCTION_COUNT_CEILING;
+}
+
+function isExactPlainDataObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+
+  const ownKeys = Reflect.ownKeys(value);
+  if (
+    ownKeys.length !== CAMPAIGN_PRODUCTION_READINESS_KEYS.length
+    || ownKeys.some((key) => typeof key !== "string")
+    || !CAMPAIGN_PRODUCTION_READINESS_KEYS.every((key) => ownKeys.includes(key))
+  ) {
+    return false;
+  }
+
+  return CAMPAIGN_PRODUCTION_READINESS_KEYS.every((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined
+      && Object.hasOwn(descriptor, "value")
+      && descriptor.get === undefined
+      && descriptor.set === undefined;
+  });
+}
+
+function isCampaignProductionStatus(
+  value: unknown,
+): value is CampaignProductionStatus {
+  return typeof value === "string"
+    && (CAMPAIGN_PRODUCTION_STATUSES as readonly string[]).includes(value);
+}
+
+function isCampaignProductionBlocker(
+  value: unknown,
+): value is CampaignProductionReadinessBlockerCode {
+  return typeof value === "string"
+    && (CAMPAIGN_PRODUCTION_BLOCKER_CODES as readonly string[]).includes(value);
+}
+
+function isValidReleasedAt(value: unknown): value is string {
+  return typeof value === "string"
+    && POSTGREST_TIMESTAMP_SCHEMA.safeParse(value).success
+    && Number.isFinite(Date.parse(value));
+}
+
+function isCampaignNotAvailableRow(
+  row: Record<string, unknown>,
+  campaignId: string,
+): row is CampaignProductionReadinessResultRow & {
+  blocker_code: "campaign_not_available";
+} {
+  return row.campaign_id === campaignId
+    && row.campaign_status === null
+    && row.configured_slot_count === null
+    && row.actual_slot_count === null
+    && row.eligible_placement_count === null
+    && row.artwork_ready_placement_count === null
+    && row.financially_satisfied_placement_count === null
+    && row.composition_ready === false
+    && row.artwork_ready === false
+    && row.financial_ready === false
+    && row.overall_ready === false
+    && row.evidence_conflict_detected === false
+    && row.blocker_code === "campaign_not_available"
+    && row.released === false
+    && row.released_at === null;
+}
+
+function hasValidCampaignReadinessSemantics(
+  row: CampaignProductionReadinessRawRow,
+  role: string,
+): boolean {
+  const countValues = [
+    row.configured_slot_count,
+    row.actual_slot_count,
+    row.eligible_placement_count,
+    row.artwork_ready_placement_count,
+    row.financially_satisfied_placement_count,
+  ];
+  const isPreciseFinancialRole = PRECISE_FINANCIAL_READINESS_ROLES.has(role);
+
+  if (row.blocker_code === "wrong_campaign_status") {
+    return row.campaign_status !== "proofing"
+      && isCampaignProductionCount(row.configured_slot_count)
+      && countValues.slice(1).every((count) => count === null)
+      && !row.composition_ready
+      && !row.artwork_ready
+      && !row.financial_ready
+      && !row.overall_ready
+      && !row.evidence_conflict_detected;
+  }
+
+  if (row.blocker_code === "resource_limit") {
+    return row.campaign_status === "proofing"
+      && countValues.every((count) => count === null)
+      && !row.composition_ready
+      && !row.artwork_ready
+      && !row.financial_ready
+      && !row.overall_ready
+      && !row.evidence_conflict_detected;
+  }
+
+  if (
+    row.campaign_status !== "proofing"
+    || !countValues.slice(0, 4).every(isCampaignProductionCount)
+    || (isPreciseFinancialRole
+      ? !isCampaignProductionCount(row.financially_satisfied_placement_count)
+      : row.financially_satisfied_placement_count !== null)
+  ) {
+    return false;
+  }
+
+  const actual = row.actual_slot_count as number;
+  const eligible = row.eligible_placement_count as number;
+  const artworkReady = row.artwork_ready_placement_count as number;
+  const financiallyReady = row.financially_satisfied_placement_count;
+  if (
+    eligible > actual
+    || artworkReady > eligible
+    || (financiallyReady !== null && financiallyReady > eligible)
+    || (!row.composition_ready
+      && (row.artwork_ready || row.financial_ready || row.overall_ready))
+    || (row.artwork_ready && (eligible === 0 || artworkReady !== eligible))
+    || (row.financial_ready && (
+      eligible === 0
+      || (financiallyReady !== null && financiallyReady !== eligible)
+    ))
+    || (row.overall_ready !== (
+      row.composition_ready && row.artwork_ready && row.financial_ready
+    ))
+    || ((row.blocker_code === null) !== row.overall_ready)
+    || (row.overall_ready && row.evidence_conflict_detected)
+  ) {
+    return false;
+  }
+
+  const compositionBlockers = new Set<CampaignProductionReadinessBlockerCode>([
+    "campaign_data_invalid", "no_slots", "slot_count_mismatch",
+    "house_ad_unsupported", "slot_not_ready", "placement_conflict",
+    "relationship_conflict", "category_conflict",
+  ]);
+  const artworkBlockers = new Set<CampaignProductionReadinessBlockerCode>([
+    "artwork_not_ready", "artwork_conflict",
+  ]);
+  const financialBlockers = new Set<CampaignProductionReadinessBlockerCode>([
+    "financial_not_ready", "financial_requirement_missing",
+    "financial_unsatisfied", "financial_conflict",
+  ]);
+
+  if (row.blocker_code !== null) {
+    if (compositionBlockers.has(row.blocker_code) && row.composition_ready) {
+      return false;
+    }
+    if (
+      artworkBlockers.has(row.blocker_code)
+      && (!row.composition_ready || row.artwork_ready)
+    ) {
+      return false;
+    }
+    if (
+      financialBlockers.has(row.blocker_code)
+      && (!row.composition_ready || !row.artwork_ready || row.financial_ready)
+    ) {
+      return false;
+    }
+  }
+
+  if (isPreciseFinancialRole) {
+    if (row.blocker_code === "financial_not_ready") return false;
+  } else {
+    if ([
+      "financial_requirement_missing",
+      "financial_unsatisfied",
+      "financial_conflict",
+    ].includes(row.blocker_code ?? "")) {
+      return false;
+    }
+    const visibleConflict = [
+      "placement_conflict",
+      "relationship_conflict",
+      "category_conflict",
+      "artwork_conflict",
+    ].includes(row.blocker_code ?? "");
+    if (row.evidence_conflict_detected !== visibleConflict) return false;
+  }
+
+  return true;
+}
+
+function validateCampaignProductionReadinessRow(
+  value: unknown,
+  campaignId: string,
+  role: string,
+): CampaignProductionReadinessResultRow {
+  if (!isExactPlainDataObject(value)) {
+    throw new ApplicationQueryError(CAMPAIGN_PRODUCTION_READINESS_OPERATION);
+  }
+
+  if (isCampaignNotAvailableRow(value, campaignId)) return value;
+
+  const row = value as Record<string, unknown>;
+  if (
+    row.campaign_id !== campaignId
+    || !isCampaignProductionStatus(row.campaign_status)
+    || !(row.configured_slot_count === null
+      || isCampaignProductionCount(row.configured_slot_count))
+    || !(row.actual_slot_count === null
+      || isCampaignProductionCount(row.actual_slot_count))
+    || !(row.eligible_placement_count === null
+      || isCampaignProductionCount(row.eligible_placement_count))
+    || !(row.artwork_ready_placement_count === null
+      || isCampaignProductionCount(row.artwork_ready_placement_count))
+    || !(row.financially_satisfied_placement_count === null
+      || isCampaignProductionCount(row.financially_satisfied_placement_count))
+    || typeof row.composition_ready !== "boolean"
+    || typeof row.artwork_ready !== "boolean"
+    || typeof row.financial_ready !== "boolean"
+    || typeof row.overall_ready !== "boolean"
+    || typeof row.evidence_conflict_detected !== "boolean"
+    || !(row.blocker_code === null
+      || isCampaignProductionBlocker(row.blocker_code))
+    || row.blocker_code === "campaign_not_available"
+    || typeof row.released !== "boolean"
+    || !(row.released_at === null || isValidReleasedAt(row.released_at))
+    || (row.released
+      ? row.released_at === null
+      : row.released_at !== null)
+  ) {
+    throw new ApplicationQueryError(CAMPAIGN_PRODUCTION_READINESS_OPERATION);
+  }
+
+  const typedRow = row as CampaignProductionReadinessRawRow;
+  if (!hasValidCampaignReadinessSemantics(typedRow, role)) {
+    throw new ApplicationQueryError(CAMPAIGN_PRODUCTION_READINESS_OPERATION);
+  }
+  return typedRow;
+}
+
+export async function loadCampaignProductionReadiness(
+  campaignId: string,
+): Promise<CampaignProductionReadinessViewModel> {
+  if (!isCanonicalUuid(campaignId)) {
+    throw new ApplicationQueryError(CAMPAIGN_PRODUCTION_READINESS_OPERATION);
+  }
+
+  // Load the context boundary lazily because auth.ts reuses the generic query
+  // error helper from this module.
+  const { getCurrentContext } = await import("@/lib/auth");
+  const { supabase, organizationId, membership } = await getCurrentContext();
+  if (!CAMPAIGN_PRODUCTION_READINESS_ROLES.has(membership.role)) {
+    redirect("/campaigns?error=unauthorized");
+  }
+
+  const result = await queryRpc<unknown>(
+    supabase as unknown as QueryClient,
+    CAMPAIGN_PRODUCTION_READINESS_RPC,
+    {
+      p_org_id: organizationId,
+      p_campaign_id: campaignId,
+    },
+  );
+  const rows = requireQueryArrayData(
+    CAMPAIGN_PRODUCTION_READINESS_OPERATION,
+    result,
+    1,
+  );
+  if (rows.length !== 1) {
+    throw new ApplicationQueryError(CAMPAIGN_PRODUCTION_READINESS_OPERATION);
+  }
+
+  const row = validateCampaignProductionReadinessRow(
+    rows[0],
+    campaignId,
+    membership.role,
+  );
+  if (row.blocker_code === "campaign_not_available") notFound();
+
+  return buildCampaignProductionReadinessViewModel(row);
+}
 
 function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);

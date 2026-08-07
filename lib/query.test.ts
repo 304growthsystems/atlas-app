@@ -1,11 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({
+  notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
+  redirect: vi.fn((url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); }),
+}));
+vi.mock("@/lib/auth", () => ({ getCurrentContext: vi.fn() }));
 
+import { getCurrentContext } from "@/lib/auth";
+import { notFound, redirect } from "next/navigation";
 import {
   ApplicationQueryError,
   getArtworkAssetIntakeRecovery,
   getArtworkWorkspace,
+  loadCampaignProductionReadiness,
   requireQueryArrayData,
 } from "./query";
 
@@ -803,5 +811,296 @@ describe("requireQueryArrayData", () => {
     ["unknown error", { data: null, error: new Error("boom") }],
   ])("maps RPC failures to the safe query error: %s", (_label, response) => {
     expect(() => requireQueryArrayData("array op", response)).toThrow(ApplicationQueryError);
+  });
+});
+
+const readinessCampaignId = "a0000000-0000-4000-8000-000000000001";
+const readinessOrganizationId = "a0000000-0000-4000-8000-000000000002";
+const mockedGetCurrentContext = vi.mocked(getCurrentContext);
+const mockedNotFound = vi.mocked(notFound);
+const mockedRedirect = vi.mocked(redirect);
+
+function readinessRow(overrides: Record<string, unknown> = {}) {
+  return {
+    campaign_id: readinessCampaignId,
+    campaign_status: "proofing",
+    configured_slot_count: 2,
+    actual_slot_count: 2,
+    eligible_placement_count: 2,
+    artwork_ready_placement_count: 2,
+    financially_satisfied_placement_count: 2,
+    composition_ready: true,
+    artwork_ready: true,
+    financial_ready: true,
+    overall_ready: true,
+    evidence_conflict_detected: false,
+    blocker_code: null,
+    released: false,
+    released_at: null,
+    ...overrides,
+  };
+}
+
+function arrangeReadinessLoader({
+  data = [readinessRow()],
+  error = null,
+  role = "owner",
+}: {
+  data?: unknown;
+  error?: unknown;
+  role?: string;
+} = {}) {
+  const from = vi.fn(() => {
+    throw new Error("Direct table reads are forbidden for readiness.");
+  });
+  const rpc = vi.fn((
+    _name: string,
+    _args: Record<string, unknown>,
+  ) => {
+    void _name;
+    void _args;
+    return Promise.resolve({ data, error });
+  });
+  const supabase = { from, rpc };
+  mockedGetCurrentContext.mockResolvedValue({
+    supabase,
+    organizationId: readinessOrganizationId,
+    membership: { id: "trusted-membership", role, status: "active" },
+    user: { id: "trusted-user" },
+  } as never);
+  return { supabase, from, rpc };
+}
+
+describe("loadCampaignProductionReadiness", () => {
+  beforeEach(() => {
+    mockedGetCurrentContext.mockReset();
+    mockedNotFound.mockClear();
+    mockedRedirect.mockClear();
+  });
+
+  it("calls exactly the narrow RPC once with only trusted organization and campaign parameters", async () => {
+    const { from, rpc } = arrangeReadinessLoader();
+
+    const model = await loadCampaignProductionReadiness(readinessCampaignId);
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("get_campaign_production_readiness", {
+      p_org_id: readinessOrganizationId,
+      p_campaign_id: readinessCampaignId,
+    });
+    expect(Object.keys(rpc.mock.calls[0][1])).toEqual([
+      "p_org_id",
+      "p_campaign_id",
+    ]);
+    expect(from).not.toHaveBeenCalled();
+    expect(model.campaignId).toBe(readinessCampaignId);
+  });
+
+  it.each([
+    "",
+    "campaign-1",
+    "A0000000-0000-4000-8000-000000000001",
+    "a0000000000040008000000000000001",
+    "a0000000-0000-0000-8000-000000000001",
+    "a0000000-0000-4000-7000-000000000001",
+  ])("rejects non-canonical campaign UUID %j before resolving context", async (campaignId) => {
+    await expect(loadCampaignProductionReadiness(campaignId))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+    expect(mockedGetCurrentContext).not.toHaveBeenCalled();
+  });
+
+  it("uses the trusted membership only for a safe unauthorized redirect and never calls the RPC", async () => {
+    const { rpc } = arrangeReadinessLoader({ role: "salesperson" });
+
+    await expect(loadCampaignProductionReadiness(readinessCampaignId))
+      .rejects.toThrow("NEXT_REDIRECT:/campaigns?error=unauthorized");
+
+    expect(mockedRedirect).toHaveBeenCalledWith(
+      "/campaigns?error=unauthorized",
+    );
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("preserves safe context redirects without translating or exposing them", async () => {
+    const safeRedirect = new Error("NEXT_REDIRECT:/organizations/select");
+    mockedGetCurrentContext.mockRejectedValue(safeRedirect);
+
+    await expect(loadCampaignProductionReadiness(readinessCampaignId))
+      .rejects.toBe(safeRedirect);
+  });
+
+  it("turns the exact safe unavailable row into existing not-found behavior", async () => {
+    const { rpc } = arrangeReadinessLoader({
+      data: [readinessRow({
+        campaign_status: null,
+        configured_slot_count: null,
+        actual_slot_count: null,
+        eligible_placement_count: null,
+        artwork_ready_placement_count: null,
+        financially_satisfied_placement_count: null,
+        composition_ready: false,
+        artwork_ready: false,
+        financial_ready: false,
+        overall_ready: false,
+        evidence_conflict_detected: false,
+        blocker_code: "campaign_not_available",
+        released: false,
+        released_at: null,
+      })],
+    });
+
+    await expect(loadCampaignProductionReadiness(readinessCampaignId))
+      .rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mockedNotFound).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed on RPC errors without exposing the dependency error", async () => {
+    arrangeReadinessLoader({
+      data: null,
+      error: { code: "42501", message: "INTERNAL_AUTHORIZATION_TOKEN" },
+    });
+
+    const error = await loadCampaignProductionReadiness(readinessCampaignId)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApplicationQueryError);
+    expect((error as Error).message).toBe("APPLICATION_QUERY_FAILED");
+    expect((error as Error).message).not.toContain("INTERNAL_AUTHORIZATION_TOKEN");
+  });
+
+  it.each([
+    ["null", null],
+    ["primitive", "row"],
+    ["no rows", []],
+    ["multiple rows", [readinessRow(), readinessRow()]],
+    ["array row", [[...Object.values(readinessRow())]]],
+  ])("rejects %s instead of partially building a model", async (_label, data) => {
+    arrangeReadinessLoader({ data });
+
+    await expect(loadCampaignProductionReadiness(readinessCampaignId))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("rejects missing fields, extra fields, accessors, symbols, and inherited enumerable fields", async () => {
+    const missing: Record<string, unknown> = readinessRow();
+    delete missing.released_at;
+    const extra = { ...readinessRow(), production_release_id: "secret" };
+    const accessor = readinessRow();
+    Object.defineProperty(accessor, "blocker_code", {
+      enumerable: true,
+      get: () => null,
+    });
+    const symbol = readinessRow();
+    Object.defineProperty(symbol, Symbol("secret"), {
+      enumerable: true,
+      value: "secret",
+    });
+    const inherited = Object.assign(
+      Object.create({ hidden_financial_reason: "waiver" }),
+      readinessRow(),
+    );
+
+    for (const row of [missing, extra, accessor, symbol, inherited]) {
+      arrangeReadinessLoader({ data: [row] });
+      await expect(loadCampaignProductionReadiness(readinessCampaignId))
+        .rejects.toBeInstanceOf(ApplicationQueryError);
+    }
+  });
+
+  it.each([
+    ["foreign campaign identity", { campaign_id: readinessOrganizationId }],
+    ["malformed campaign enum", { campaign_status: "printing" }],
+    ["fractional count", { actual_slot_count: 1.5 }],
+    ["negative count", { eligible_placement_count: -1 }],
+    ["count over ceiling", { configured_slot_count: 501 }],
+    ["invalid boolean", { composition_ready: 1 }],
+    ["unknown blocker", { overall_ready: false, blocker_code: "CAMPAIGN_RELEASE_RAW" }],
+    ["malformed timestamp", { released: true, released_at: "tomorrow" }],
+    ["timestamp without release", { released_at: "2026-08-06T14:30:00Z" }],
+    ["release without timestamp", { released: true }],
+    ["eligible count over slots", { eligible_placement_count: 3 }],
+    ["artwork count over eligible", { artwork_ready_placement_count: 3 }],
+    ["financial count over eligible", { financially_satisfied_placement_count: 3 }],
+    ["overall ready with blocker", { blocker_code: "financial_unsatisfied" }],
+    ["overall ready with false component", { financial_ready: false }],
+    ["overall ready with conflict", { evidence_conflict_detected: true }],
+  ])("rejects contradictory or malformed result: %s", async (_label, override) => {
+    arrangeReadinessLoader({ data: [readinessRow(override)] });
+
+    await expect(loadCampaignProductionReadiness(readinessCampaignId))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("accepts the coarse financial projection without a financial count or conflict leak", async () => {
+    arrangeReadinessLoader({
+      role: "designer",
+      data: [readinessRow({
+        financially_satisfied_placement_count: null,
+        financial_ready: false,
+        overall_ready: false,
+        blocker_code: "financial_not_ready",
+      })],
+    });
+
+    const model = await loadCampaignProductionReadiness(readinessCampaignId);
+
+    expect(model.counts.financiallyReadyPlacements).toBeNull();
+    expect(model.blocker.code).toBe("financial_not_ready");
+    expect(model.evidenceConflictDetected).toBe(false);
+  });
+
+  it.each([
+    ["precise blocker", {
+      financially_satisfied_placement_count: null,
+      financial_ready: false,
+      overall_ready: false,
+      blocker_code: "financial_conflict",
+    }],
+    ["financial count", {
+      financially_satisfied_placement_count: 0,
+      financial_ready: false,
+      overall_ready: false,
+      blocker_code: "financial_not_ready",
+    }],
+    ["hidden financial conflict bit", {
+      financially_satisfied_placement_count: null,
+      financial_ready: false,
+      overall_ready: false,
+      evidence_conflict_detected: true,
+      blocker_code: "financial_not_ready",
+    }],
+  ])("rejects a Designer projection that leaks %s", async (_label, override) => {
+    arrangeReadinessLoader({
+      role: "designer",
+      data: [readinessRow(override)],
+    });
+
+    await expect(loadCampaignProductionReadiness(readinessCampaignId))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("accepts immutable release history with a current post-release status", async () => {
+    arrangeReadinessLoader({
+      data: [readinessRow({
+        campaign_status: "sent_to_printer",
+        actual_slot_count: null,
+        eligible_placement_count: null,
+        artwork_ready_placement_count: null,
+        financially_satisfied_placement_count: null,
+        composition_ready: false,
+        artwork_ready: false,
+        financial_ready: false,
+        overall_ready: false,
+        blocker_code: "wrong_campaign_status",
+        released: true,
+        released_at: "2026-08-06T14:30:00Z",
+      })],
+    });
+
+    const model = await loadCampaignProductionReadiness(readinessCampaignId);
+
+    expect(model.campaignStatus).toBe("sent_to_printer");
+    expect(model.released.present).toBe(true);
   });
 });
