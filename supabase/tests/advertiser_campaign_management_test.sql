@@ -205,7 +205,7 @@ begin
  elsif action='advertiser_status' then update public.advertisers set status='active' where id='41000000-0000-0000-0000-000000000004'; state_before:='active';
  elsif action='campaign_update' then update public.campaigns set status='draft',name='Editable' where id='51000000-0000-0000-0000-000000000001'; state_before:='Editable';
  elsif action='reservation_cancel' then update public.campaigns set status='draft' where id='51000000-0000-0000-0000-000000000001'; update public.placements set status='reserved',cancellation_reason=null where id='81000000-0000-0000-0000-000000000001'; state_before:='reserved';
- elsif action in ('transition','campaign_cancel') then update public.campaigns set status=from_status where id='51000000-0000-0000-0000-000000000003'; state_before:=from_status::text;
+ elsif action in ('transition','campaign_cancel') then update public.campaigns set status='draft' where id='51000000-0000-0000-0000-000000000003'; update public.campaigns set status=from_status where id='51000000-0000-0000-0000-000000000003'; state_before:=from_status::text;
  end if;
  begin
   if action='advertiser_update' then perform public.update_advertiser_with_details('21000000-0000-0000-0000-000000000001','41000000-0000-0000-0000-000000000001',pg_temp.advertiser_payload('Role Matrix')); select name into state_after from public.advertisers where id='41000000-0000-0000-0000-000000000001'; changed:=state_after='Role Matrix';
@@ -229,6 +229,35 @@ begin
  end;
 end $$;
 
+create function pg_temp.transition_case(uid uuid, allowed boolean, from_status public.campaign_status, to_status public.campaign_status) returns boolean
+language plpgsql security definer set search_path='' as $$
+declare v_campaign_id uuid:=gen_random_uuid(); good boolean:=false; observed_status public.campaign_status;
+begin
+ perform set_config('request.jwt.claim.sub',uid::text,true);
+ begin
+  insert into public.campaigns(id,organization_id,name,territory,product_type,currency,publication_date,sales_deadline,artwork_deadline,proof_deadline,print_deadline,mailing_quantity,estimated_printing_cost_cents,estimated_postage_cost_cents,configured_slot_count,standard_slot_price_cents,category_exclusivity_enabled,status)
+  values(v_campaign_id,'21000000-0000-0000-0000-000000000001','Isolated transition case','A','Postcard','USD','2028-03-05','2028-03-01','2028-03-02','2028-03-03','2028-03-04',100,0,0,1,10000,false,from_status);
+  begin
+   perform public.transition_campaign_status('21000000-0000-0000-0000-000000000001',v_campaign_id,to_status);
+   select status into observed_status from public.campaigns where id=v_campaign_id;
+   good:=allowed and observed_status=to_status;
+  exception when others then
+   select status into observed_status from public.campaigns where id=v_campaign_id;
+   if allowed and from_status='proofing' and to_status='ready_for_print' then
+    good:=sqlstate='55000'
+      and sqlerrm='CAMPAIGN_PRODUCTION_RELEASE_RPC_REQUIRED'
+      and observed_status='proofing'
+      and not exists(select 1 from public.campaign_production_releases where campaign_id=v_campaign_id)
+      and not exists(select 1 from public.audit_events where entity_id=v_campaign_id and event_type in ('campaign.status_changed','campaign.production_released'));
+   elsif not allowed then
+    good:=sqlstate='42501' and observed_status=from_status;
+   end if;
+  end;
+  raise exception using errcode='P0001',message='ROLLBACK_CASE';
+ exception when sqlstate 'P0001' then return good;
+ end;
+end $$;
+
 -- Behavioral assertions: aggregate mutation role matrices.
 select ok(pg_temp.rpc_case(action,uid,allowed),action||' role behavior: '||role_name)
 from (values
@@ -236,7 +265,14 @@ from (values
 ) r(role_name,uid,allowed) cross join (values('advertiser_update'),('advertiser_status'),('campaign_update'),('reservation_cancel')) a(action);
 
 -- Behavioral assertions: every documented forward transition for every role.
-select ok(pg_temp.rpc_case('transition',uid,allowed,from_status,to_status),'transition '||from_status||' -> '||to_status||' role behavior: '||role_name)
+select ok(
+ pg_temp.transition_case(uid,allowed,from_status,to_status),
+ case
+  when allowed and from_status='proofing' and to_status='ready_for_print'
+  then 'generic proofing -> ready_for_print denial preserves status, evidence, and audit boundaries: '||role_name
+  else 'transition '||from_status||' -> '||to_status||' role behavior: '||role_name
+ end
+)
 from (values
  ('draft'::public.campaign_status,'selling'::public.campaign_status),('selling','artwork_collection'),('artwork_collection','proofing'),('proofing','ready_for_print'),('ready_for_print','sent_to_printer'),('sent_to_printer','mailed_or_published'),('mailed_or_published','completed')
 ) t(from_status,to_status)
