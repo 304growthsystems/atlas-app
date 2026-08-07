@@ -14,7 +14,14 @@ import {
   placementPaymentWaiverResultSchema,
   recordPaymentAllocationReversalSchema,
   recordPaymentReceiptSchema,
+  type ReleaseCampaignToReadyForPrintInput,
+  validateReleaseCampaignToReadyForPrintInput,
   waivePlacementPaymentRequirementSchema,
+} from "@/lib/validation";
+import {
+  hasExactOwnDataKeys,
+  isCanonicalIsoTimestamp,
+  isCanonicalUuid,
 } from "@/lib/validation";
 import { acceptedArtworkAssetMimeTypes, ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS, inlineSafeArtworkMimeTypes, safeArtworkDownloadFilename, type ArtworkAssetAccessMode } from "@/lib/artwork-asset-access";
 import { createStorageAdminClient } from "@/lib/supabase/storage-admin";
@@ -1354,6 +1361,326 @@ export async function releaseCurrentArtworkVersionForPrint(
     return artworkPrintReadyReleaseFailure(
       "The artwork could not be released as print ready.",
       false,
+    );
+  }
+}
+
+export type CampaignProductionReleaseActionResult =
+  | {
+      ok: true;
+      message: string;
+      replayed: boolean;
+      refreshRecommended: true;
+    }
+  | {
+      ok: false;
+      message: string;
+      refreshRecommended: false;
+    };
+
+export type { ReleaseCampaignToReadyForPrintInput } from "@/lib/validation";
+
+const campaignProductionReleaseErrorCodes = {
+  AUTH_REQUIRED: ["28000"],
+  CAMPAIGN_RELEASE_NOT_AUTHORIZED: ["42501"],
+  CAMPAIGN_RELEASE_TRUSTED_CONTEXT_INVALID: ["22023", "42501"],
+  CAMPAIGN_NOT_FOUND: ["22023"],
+  CAMPAIGN_RELEASE_SOURCE_STATUS_INVALID: ["55000"],
+  CAMPAIGN_ALREADY_RELEASED: ["55000"],
+  CAMPAIGN_RELEASE_OPERATION_CONFLICT: ["55000"],
+  CAMPAIGN_RELEASE_CONCURRENT_STATE_CHANGE: ["40001"],
+  CAMPAIGN_RELEASE_CAMPAIGN_DATA_INVALID: ["55000"],
+  CAMPAIGN_RELEASE_NO_SLOTS: ["55000"],
+  CAMPAIGN_RELEASE_SLOT_COUNT_MISMATCH: ["55000"],
+  CAMPAIGN_RELEASE_SLOT_INCOMPLETE: ["55000"],
+  CAMPAIGN_RELEASE_UNSUPPORTED_SLOT_STATE: ["55000"],
+  CAMPAIGN_RELEASE_HOUSE_AD_UNSUPPORTED: ["55000"],
+  CAMPAIGN_RELEASE_PLACEMENT_CONFLICT: ["55000"],
+  CAMPAIGN_RELEASE_RELATIONSHIP_CONFLICT: ["55000"],
+  CAMPAIGN_RELEASE_CATEGORY_CONFLICT: ["55000"],
+  CAMPAIGN_RELEASE_RESOURCE_LIMIT: ["55000"],
+  CAMPAIGN_RELEASE_ARTWORK_INCOMPLETE: ["55000"],
+  CAMPAIGN_RELEASE_ARTWORK_EVIDENCE_CONFLICT: ["55000"],
+  CAMPAIGN_RELEASE_PAYMENT_REQUIREMENT_MISSING: ["55000"],
+  CAMPAIGN_RELEASE_PAYMENT_NOT_SATISFIED: ["55000"],
+  CAMPAIGN_RELEASE_FINANCIAL_EVIDENCE_CONFLICT: ["55000"],
+  CAMPAIGN_RELEASE_INVARIANT_FAILURE: ["55000"],
+} as const;
+
+type CampaignProductionReleaseErrorToken =
+  keyof typeof campaignProductionReleaseErrorCodes;
+
+function campaignProductionReleaseFailure(
+  message: string,
+): CampaignProductionReleaseActionResult {
+  return { ok: false, message, refreshRecommended: false };
+}
+
+function campaignProductionReleaseErrorToken(
+  error: unknown,
+): CampaignProductionReleaseErrorToken | null {
+  if (typeof error !== "object" || error === null) return null;
+
+  const descriptors = Object.getOwnPropertyDescriptors(error);
+  const code = descriptors.code;
+  const message = descriptors.message;
+  if (
+    !code
+    || !message
+    || !Object.hasOwn(code, "value")
+    || !Object.hasOwn(message, "value")
+    || code.enumerable !== true
+    || message.enumerable !== true
+    || typeof code.value !== "string"
+    || typeof message.value !== "string"
+    || !Object.hasOwn(
+      campaignProductionReleaseErrorCodes,
+      message.value,
+    )
+  ) {
+    return null;
+  }
+
+  const token = message.value as CampaignProductionReleaseErrorToken;
+  const acceptedCodes = (
+    campaignProductionReleaseErrorCodes[token]
+  ) as unknown as readonly string[];
+  return acceptedCodes.includes(code.value) ? token : null;
+}
+
+function mapCampaignProductionReleaseError(
+  error: unknown,
+): CampaignProductionReleaseActionResult {
+  const token = campaignProductionReleaseErrorToken(error);
+
+  if (token === "AUTH_REQUIRED") {
+    return campaignProductionReleaseFailure(
+      "Sign in again to release this campaign.",
+    );
+  }
+  if (
+    token === "CAMPAIGN_RELEASE_NOT_AUTHORIZED"
+    || token === "CAMPAIGN_RELEASE_TRUSTED_CONTEXT_INVALID"
+  ) {
+    return campaignProductionReleaseFailure(
+      "You are not authorized to release this campaign.",
+    );
+  }
+  if (token === "CAMPAIGN_NOT_FOUND") {
+    return campaignProductionReleaseFailure(
+      "The campaign is no longer available.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_SOURCE_STATUS_INVALID") {
+    return campaignProductionReleaseFailure(
+      "The campaign must be in proofing before it can be released.",
+    );
+  }
+  if (token === "CAMPAIGN_ALREADY_RELEASED") {
+    return campaignProductionReleaseFailure(
+      "The campaign has already been released. Refresh the page to view its current status.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_OPERATION_CONFLICT") {
+    return campaignProductionReleaseFailure(
+      "This release request conflicts with an earlier operation.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_CONCURRENT_STATE_CHANGE") {
+    return campaignProductionReleaseFailure(
+      "The campaign changed while release was in progress. Refresh the page and try again.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_CAMPAIGN_DATA_INVALID") {
+    return campaignProductionReleaseFailure(
+      "Review the campaign production details before release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_NO_SLOTS") {
+    return campaignProductionReleaseFailure(
+      "Add campaign slots before releasing the campaign.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_SLOT_COUNT_MISMATCH") {
+    return campaignProductionReleaseFailure(
+      "The campaign slot configuration must be completed before release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_SLOT_INCOMPLETE") {
+    return campaignProductionReleaseFailure(
+      "Complete every campaign slot before release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_UNSUPPORTED_SLOT_STATE") {
+    return campaignProductionReleaseFailure(
+      "One or more campaign slots must be resolved before release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_HOUSE_AD_UNSUPPORTED") {
+    return campaignProductionReleaseFailure(
+      "House-ad slots are not supported for production release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_PLACEMENT_CONFLICT") {
+    return campaignProductionReleaseFailure(
+      "Resolve conflicting campaign placements before release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_RELATIONSHIP_CONFLICT") {
+    return campaignProductionReleaseFailure(
+      "Resolve inconsistent campaign placement relationships before release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_CATEGORY_CONFLICT") {
+    return campaignProductionReleaseFailure(
+      "Resolve campaign category conflicts before release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_RESOURCE_LIMIT") {
+    return campaignProductionReleaseFailure(
+      "The campaign is too large to verify for production release.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_ARTWORK_INCOMPLETE") {
+    return campaignProductionReleaseFailure(
+      "Complete and release all artwork for print before releasing the campaign.",
+    );
+  }
+  if (token === "CAMPAIGN_RELEASE_ARTWORK_EVIDENCE_CONFLICT") {
+    return campaignProductionReleaseFailure(
+      "Artwork readiness could not be verified. Review the current artwork.",
+    );
+  }
+  if (
+    token === "CAMPAIGN_RELEASE_PAYMENT_REQUIREMENT_MISSING"
+    || token === "CAMPAIGN_RELEASE_PAYMENT_NOT_SATISFIED"
+    || token === "CAMPAIGN_RELEASE_FINANCIAL_EVIDENCE_CONFLICT"
+  ) {
+    return campaignProductionReleaseFailure(
+      "Financial requirements are not ready for production.",
+    );
+  }
+
+  return campaignProductionReleaseFailure(
+    "Campaign release could not be completed safely.",
+  );
+}
+
+const campaignProductionReleaseResultFields = [
+  "campaign_id",
+  "previous_status",
+  "current_status",
+  "production_release_id",
+  "released_at",
+  "replayed",
+] as const;
+
+type CampaignProductionReleaseRow = {
+  campaign_id: string;
+  previous_status: "proofing";
+  current_status: "ready_for_print";
+  production_release_id: string;
+  released_at: string;
+  replayed: boolean;
+};
+
+function exactCampaignProductionReleaseRow(
+  data: unknown,
+  expectedCampaignId: string,
+): CampaignProductionReleaseRow | null {
+  if (!Array.isArray(data) || data.length !== 1) return null;
+
+  const row = data[0];
+  if (
+    !hasExactOwnDataKeys(row, campaignProductionReleaseResultFields)
+    || Object.keys(row).length
+      !== campaignProductionReleaseResultFields.length
+  ) {
+    return null;
+  }
+
+  for (const key in row) {
+    if (!Object.hasOwn(row, key)) return null;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(row);
+  const campaignId = descriptors.campaign_id?.value;
+  const previousStatus = descriptors.previous_status?.value;
+  const currentStatus = descriptors.current_status?.value;
+  const productionReleaseId = descriptors.production_release_id?.value;
+  const releasedAt = descriptors.released_at?.value;
+  const replayed = descriptors.replayed?.value;
+
+  if (
+    !isCanonicalUuid(campaignId)
+    || campaignId !== expectedCampaignId
+    || previousStatus !== "proofing"
+    || currentStatus !== "ready_for_print"
+    || !isCanonicalUuid(productionReleaseId)
+    || !isCanonicalIsoTimestamp(releasedAt)
+    || typeof replayed !== "boolean"
+  ) {
+    return null;
+  }
+
+  return {
+    campaign_id: campaignId,
+    previous_status: previousStatus,
+    current_status: currentStatus,
+    production_release_id: productionReleaseId,
+    released_at: releasedAt,
+    replayed,
+  };
+}
+
+export async function releaseCampaignToReadyForPrint(
+  input: ReleaseCampaignToReadyForPrintInput,
+): Promise<CampaignProductionReleaseActionResult> {
+  const parsed = validateReleaseCampaignToReadyForPrintInput(input);
+  if (!parsed) {
+    return campaignProductionReleaseFailure(
+      "Review the campaign release details.",
+    );
+  }
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc(
+      "release_campaign_to_ready_for_print",
+      {
+        p_org_id: organizationId,
+        p_campaign_id: parsed.campaignId,
+        p_operation_id: parsed.operationId,
+      },
+    );
+
+    if (error) {
+      console.error("Campaign production release failed");
+      return mapCampaignProductionReleaseError(error);
+    }
+
+    const row = exactCampaignProductionReleaseRow(
+      data,
+      parsed.campaignId,
+    );
+    if (!row) {
+      return campaignProductionReleaseFailure(
+        "Campaign release could not be completed safely.",
+      );
+    }
+
+    return {
+      ok: true,
+      message: row.replayed
+        ? "Campaign was already released successfully."
+        : "Campaign released and is ready for print.",
+      replayed: row.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Campaign production release failed unexpectedly");
+    return campaignProductionReleaseFailure(
+      "Campaign release could not be completed safely.",
     );
   }
 }

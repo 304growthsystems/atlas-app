@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/storage-admin", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
   safeArtworkDownloadFilename,
@@ -3058,6 +3058,565 @@ describe("releaseCurrentArtworkVersionForPrint", () => {
       refreshRecommended: true,
     });
     expect(JSON.stringify(result)).not.toContain("secret");
+    consoleError.mockRestore();
+  });
+});
+
+describe("releaseCampaignToReadyForPrint", () => {
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const membershipId = "30000000-0000-4000-8000-000000000001";
+  const campaignId = "50000000-0000-4000-8000-000000000001";
+  const operationId = "60000000-0000-4000-8000-000000000001";
+  const productionReleaseId = "70000000-0000-4000-8000-000000000001";
+  const validInput = { campaignId, operationId };
+  const validRow = {
+    campaign_id: campaignId,
+    previous_status: "proofing",
+    current_status: "ready_for_print",
+    production_release_id: productionReleaseId,
+    released_at: "2026-08-07T12:34:56.789Z",
+    replayed: false,
+  };
+  const validationFailure = {
+    ok: false,
+    message: "Review the campaign release details.",
+    refreshRecommended: false,
+  };
+  const genericFailure = {
+    ok: false,
+    message: "Campaign release could not be completed safely.",
+    refreshRecommended: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function arrangeRelease({
+    rpcData = [validRow],
+    rpcError = null,
+    role = "sales_manager",
+  }: {
+    rpcData?: unknown;
+    rpcError?: unknown;
+    role?: string;
+  } = {}) {
+    const rpc = vi.fn().mockResolvedValue({
+      data: rpcData,
+      error: rpcError,
+    });
+    const mutations = {
+      insert: vi.fn(),
+      update: vi.fn(),
+      upsert: vi.fn(),
+      delete: vi.fn(),
+      select: vi.fn(),
+    };
+    const from = vi.fn(() => mutations);
+
+    mocks.context.mockResolvedValue({
+      supabase: { rpc, from },
+      user: { id: "10000000-0000-4000-8000-000000000001" },
+      profile: { id: "10000000-0000-4000-8000-000000000001" },
+      organizationId,
+      membership: {
+        id: membershipId,
+        organization_id: organizationId,
+        role,
+      },
+    });
+
+    return { rpc, from, mutations };
+  }
+
+  const invoke = (input: unknown) =>
+    releaseCampaignToReadyForPrint(
+      input as Parameters<typeof releaseCampaignToReadyForPrint>[0],
+    );
+
+  it("uses trusted organization context and calls only the dedicated release RPC with exact parameters", async () => {
+    const { rpc, from, mutations } = arrangeRelease();
+
+    const result = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(mocks.context).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith(
+      "release_campaign_to_ready_for_print",
+      {
+        p_org_id: organizationId,
+        p_campaign_id: campaignId,
+        p_operation_id: operationId,
+      },
+    );
+    expect(Object.keys(rpc.mock.calls[0][1]).sort()).toEqual([
+      "p_campaign_id",
+      "p_operation_id",
+      "p_org_id",
+    ]);
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+      "transition_campaign_status",
+    );
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+      "calculate_campaign_production_readiness",
+    );
+    expect(from).not.toHaveBeenCalled();
+    expect(mutations.insert).not.toHaveBeenCalled();
+    expect(mutations.update).not.toHaveBeenCalled();
+    expect(mutations.upsert).not.toHaveBeenCalled();
+    expect(mutations.delete).not.toHaveBeenCalled();
+    expect(mutations.select).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      ok: true,
+      message: "Campaign released and is ready for print.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+  });
+
+  it("leaves the role decision to the database and preserves exact replay success", async () => {
+    const { rpc } = arrangeRelease({
+      rpcData: [{ ...validRow, replayed: true }],
+      role: "finance",
+    });
+
+    const result = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      ok: true,
+      message: "Campaign was already released successfully.",
+      replayed: true,
+      refreshRecommended: true,
+    });
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(productionReleaseId);
+    expect(serialized).not.toContain(operationId);
+    expect(serialized).not.toContain(organizationId);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["string primitive", campaignId],
+    ["number primitive", 1],
+    ["boolean primitive", true],
+    ["array", [validInput]],
+    ["missing campaign", { operationId }],
+    ["missing operation", { campaignId }],
+    ["malformed campaign UUID", { ...validInput, campaignId: "not-a-uuid" }],
+    ["noncanonical campaign UUID", { ...validInput, campaignId: "ABCDEFAB-0000-4000-8000-000000000001" }],
+    ["malformed operation UUID", { ...validInput, operationId: "not-a-uuid" }],
+    ["noncanonical operation UUID", { ...validInput, operationId: "ABCDEFAB-0000-4000-8000-000000000002" }],
+  ])("rejects %s input before trusted-context lookup", async (_label, input) => {
+    const result = await invoke(input);
+
+    expect(result).toEqual(validationFailure);
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["organizationId", "attacker-organization"],
+    ["organization", "attacker-organization"],
+    ["role", "owner"],
+    ["membershipId", "attacker-membership"],
+    ["membership", { role: "owner" }],
+    ["userId", "attacker-user"],
+    ["selectedOrganization", "attacker-organization"],
+    ["status", "proofing"],
+    ["readiness", true],
+    ["blockers", []],
+    ["slotCount", 1],
+    ["placementIds", ["attacker-placement"]],
+    ["artworkEvidence", { ready: true }],
+    ["financialEvidence", { paid: true }],
+  ])("rejects the browser-supplied %s field", async (key, value) => {
+    const result = await invoke({ ...validInput, [key]: value });
+
+    expect(result).toEqual(validationFailure);
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain(key);
+  });
+
+  it("rejects accessor, inherited-enumerable, symbol-keyed, and non-enumerable inputs without invoking accessors", async () => {
+    const campaignRead = vi.fn(() => campaignId);
+    const accessorInput = { operationId } as Record<string, unknown>;
+    Object.defineProperty(accessorInput, "campaignId", {
+      enumerable: true,
+      get: campaignRead,
+    });
+    const inheritedInput = Object.assign(
+      Object.create({ role: "owner" }) as Record<string, unknown>,
+      validInput,
+    );
+    const symbolInput = {
+      ...validInput,
+      [Symbol("organization")]: organizationId,
+    };
+    const nonEnumerableInput = { ...validInput };
+    Object.defineProperty(nonEnumerableInput, "campaignId", {
+      enumerable: false,
+      value: campaignId,
+    });
+
+    for (const input of [
+      accessorInput,
+      inheritedInput,
+      symbolInput,
+      nonEnumerableInput,
+    ]) {
+      vi.clearAllMocks();
+      const result = await invoke(input);
+      expect(result).toEqual(validationFailure);
+      expect(mocks.context).not.toHaveBeenCalled();
+    }
+    expect(campaignRead).not.toHaveBeenCalled();
+  });
+
+  it("accepts a deliberate null-prototype input without widening its fields", async () => {
+    const { rpc } = arrangeRelease();
+    const input = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      validInput,
+    );
+
+    const result = await invoke(input);
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      ok: true,
+      message: "Campaign released and is ready for print.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+  });
+
+  it.each([
+    ["malformed release ID", { production_release_id: "not-a-uuid" }],
+    ["wrong campaign ID", { campaign_id: "51000000-0000-4000-8000-000000000001" }],
+    ["wrong previous status", { previous_status: "selling" }],
+    ["wrong current status", { current_status: "completed" }],
+    ["malformed timestamp", { released_at: "August 7, 2026" }],
+    ["timestamp without an explicit offset", { released_at: "2026-08-07T12:34:56" }],
+    ["invalid replay boolean", { replayed: "false" }],
+  ])("rejects a successful RPC row with %s", async (_label, override) => {
+    arrangeRelease({ rpcData: [{ ...validRow, ...override }] });
+
+    const result = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(result).toEqual(genericFailure);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("rejects every missing RPC result field", async () => {
+    for (const field of Object.keys(validRow)) {
+      vi.clearAllMocks();
+      const row: Record<string, unknown> = { ...validRow };
+      delete row[field];
+      arrangeRelease({ rpcData: [row] });
+
+      const result = await releaseCampaignToReadyForPrint(validInput);
+
+      expect(result).toEqual(genericFailure);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("rejects empty, multiple, null, primitive, array-row, and extra-field RPC results", async () => {
+    for (const rpcData of [
+      [],
+      [validRow, validRow],
+      null,
+      "success",
+      [null],
+      [campaignId],
+      [[...Object.values(validRow)]],
+      [{ ...validRow, readiness: true }],
+    ]) {
+      vi.clearAllMocks();
+      arrangeRelease({ rpcData });
+
+      const result = await releaseCampaignToReadyForPrint(validInput);
+
+      expect(result).toEqual(genericFailure);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("rejects accessor, inherited, symbol-keyed, and non-enumerable RPC result rows without invoking accessors", async () => {
+    const releaseRead = vi.fn(() => productionReleaseId);
+    const accessorRow = { ...validRow } as Record<string, unknown>;
+    Object.defineProperty(accessorRow, "production_release_id", {
+      enumerable: true,
+      get: releaseRead,
+    });
+    const inheritedRow = Object.assign(
+      Object.create({ receipt_id: "secret" }) as Record<string, unknown>,
+      validRow,
+    );
+    const symbolRow = {
+      ...validRow,
+      [Symbol("storage_path")]: "secret/path.pdf",
+    };
+    const nonEnumerableRow = { ...validRow };
+    Object.defineProperty(nonEnumerableRow, "released_at", {
+      enumerable: false,
+      value: validRow.released_at,
+    });
+
+    for (const row of [
+      accessorRow,
+      inheritedRow,
+      symbolRow,
+      nonEnumerableRow,
+    ]) {
+      vi.clearAllMocks();
+      arrangeRelease({ rpcData: [row] });
+
+      const result = await releaseCampaignToReadyForPrint(validInput);
+
+      expect(result).toEqual(genericFailure);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    }
+    expect(releaseRead).not.toHaveBeenCalled();
+  });
+
+  it("accepts exactly one valid null-prototype RPC result row", async () => {
+    arrangeRelease({
+      rpcData: [
+        Object.assign(
+          Object.create(null) as Record<string, unknown>,
+          validRow,
+        ),
+      ],
+    });
+
+    const result = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(result).toEqual({
+      ok: true,
+      message: "Campaign released and is ready for print.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+  });
+
+  it.each([
+    ["28000", "AUTH_REQUIRED", "Sign in again to release this campaign."],
+    ["42501", "CAMPAIGN_RELEASE_NOT_AUTHORIZED", "You are not authorized to release this campaign."],
+    ["42501", "CAMPAIGN_RELEASE_TRUSTED_CONTEXT_INVALID", "You are not authorized to release this campaign."],
+    ["22023", "CAMPAIGN_RELEASE_TRUSTED_CONTEXT_INVALID", "You are not authorized to release this campaign."],
+    ["22023", "CAMPAIGN_NOT_FOUND", "The campaign is no longer available."],
+    ["55000", "CAMPAIGN_RELEASE_SOURCE_STATUS_INVALID", "The campaign must be in proofing before it can be released."],
+    ["55000", "CAMPAIGN_ALREADY_RELEASED", "The campaign has already been released. Refresh the page to view its current status."],
+    ["55000", "CAMPAIGN_RELEASE_OPERATION_CONFLICT", "This release request conflicts with an earlier operation."],
+    ["40001", "CAMPAIGN_RELEASE_CONCURRENT_STATE_CHANGE", "The campaign changed while release was in progress. Refresh the page and try again."],
+    ["55000", "CAMPAIGN_RELEASE_CAMPAIGN_DATA_INVALID", "Review the campaign production details before release."],
+    ["55000", "CAMPAIGN_RELEASE_NO_SLOTS", "Add campaign slots before releasing the campaign."],
+    ["55000", "CAMPAIGN_RELEASE_SLOT_COUNT_MISMATCH", "The campaign slot configuration must be completed before release."],
+    ["55000", "CAMPAIGN_RELEASE_SLOT_INCOMPLETE", "Complete every campaign slot before release."],
+    ["55000", "CAMPAIGN_RELEASE_UNSUPPORTED_SLOT_STATE", "One or more campaign slots must be resolved before release."],
+    ["55000", "CAMPAIGN_RELEASE_HOUSE_AD_UNSUPPORTED", "House-ad slots are not supported for production release."],
+    ["55000", "CAMPAIGN_RELEASE_PLACEMENT_CONFLICT", "Resolve conflicting campaign placements before release."],
+    ["55000", "CAMPAIGN_RELEASE_RELATIONSHIP_CONFLICT", "Resolve inconsistent campaign placement relationships before release."],
+    ["55000", "CAMPAIGN_RELEASE_CATEGORY_CONFLICT", "Resolve campaign category conflicts before release."],
+    ["55000", "CAMPAIGN_RELEASE_RESOURCE_LIMIT", "The campaign is too large to verify for production release."],
+    ["55000", "CAMPAIGN_RELEASE_ARTWORK_INCOMPLETE", "Complete and release all artwork for print before releasing the campaign."],
+    ["55000", "CAMPAIGN_RELEASE_ARTWORK_EVIDENCE_CONFLICT", "Artwork readiness could not be verified. Review the current artwork."],
+    ["55000", "CAMPAIGN_RELEASE_PAYMENT_REQUIREMENT_MISSING", "Financial requirements are not ready for production."],
+    ["55000", "CAMPAIGN_RELEASE_PAYMENT_NOT_SATISFIED", "Financial requirements are not ready for production."],
+    ["55000", "CAMPAIGN_RELEASE_FINANCIAL_EVIDENCE_CONFLICT", "Financial requirements are not ready for production."],
+    ["55000", "CAMPAIGN_RELEASE_INVARIANT_FAILURE", "Campaign release could not be completed safely."],
+  ])("maps only the exact database pair %s/%s to a safe message", async (
+    code,
+    databaseMessage,
+    safeMessage,
+  ) => {
+    arrangeRelease({
+      rpcError: {
+        code,
+        message: databaseMessage,
+        details: "secret database detail",
+        hint: operationId,
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(result).toEqual({
+      ok: false,
+      message: safeMessage,
+      refreshRecommended: false,
+    });
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(databaseMessage);
+    expect(serialized).not.toContain(code);
+    expect(serialized).not.toContain(operationId);
+    expect(serialized).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    ["unknown token", { code: "55000", message: "UNKNOWN_RELEASE_TOKEN" }],
+    ["wrong SQLSTATE", { code: "22023", message: "CAMPAIGN_RELEASE_NO_SLOTS" }],
+    ["leading whitespace", { code: "55000", message: " CAMPAIGN_RELEASE_NO_SLOTS" }],
+    ["trailing whitespace", { code: "55000", message: "CAMPAIGN_RELEASE_NO_SLOTS " }],
+    ["case variation", { code: "55000", message: "campaign_release_no_slots" }],
+    ["token only in details", { code: "55000", message: "UNKNOWN", details: "CAMPAIGN_RELEASE_NO_SLOTS" }],
+    ["non-string SQLSTATE", { code: 55000, message: "CAMPAIGN_RELEASE_NO_SLOTS" }],
+    ["non-string message", { code: "55000", message: { token: "CAMPAIGN_RELEASE_NO_SLOTS" } }],
+  ])("collapses the %s error near miss to the generic failure", async (_label, rpcError) => {
+    arrangeRelease({ rpcError });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(result).toEqual(genericFailure);
+    expect(JSON.stringify(result)).not.toContain("CAMPAIGN_RELEASE");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("never renders SQLSTATE, constraint, table, function, payment, artwork, operation, stack, or nested Supabase details", async () => {
+    const sensitive = [
+      "campaign_production_releases_operation_id_key",
+      "campaign_production_releases",
+      "release_campaign_to_ready_for_print",
+      "receipt-123",
+      "$42.15",
+      "executive waiver",
+      "private/artwork/package.pdf",
+      operationId,
+      "stack trace line 77",
+      "nested Supabase secret",
+    ];
+    arrangeRelease({
+      rpcError: {
+        code: "23505",
+        message: "duplicate database mutation",
+        details: sensitive.join(" | "),
+        hint: "SQLSTATE 23505",
+        stack: "stack trace line 77",
+        nested: { supabase: "nested Supabase secret" },
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const result = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(result).toEqual(genericFailure);
+    const serialized = JSON.stringify(result);
+    for (const value of ["23505", "duplicate database mutation", ...sensitive]) {
+      expect(serialized).not.toContain(value);
+    }
+    consoleError.mockRestore();
+  });
+
+  it("keeps inherited and accessor database error fields generic without invoking accessors", async () => {
+    const codeRead = vi.fn(() => "55000");
+    const messageRead = vi.fn(() => "CAMPAIGN_RELEASE_NO_SLOTS");
+    const accessorError = {};
+    Object.defineProperties(accessorError, {
+      code: { enumerable: true, get: codeRead },
+      message: { enumerable: true, get: messageRead },
+    });
+    const inheritedError = Object.create({
+      code: "55000",
+      message: "CAMPAIGN_RELEASE_NO_SLOTS",
+    }) as Record<string, unknown>;
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    for (const rpcError of [accessorError, inheritedError]) {
+      vi.clearAllMocks();
+      arrangeRelease({ rpcError });
+      const result = await releaseCampaignToReadyForPrint(validInput);
+      expect(result).toEqual(genericFailure);
+    }
+    expect(codeRead).not.toHaveBeenCalled();
+    expect(messageRead).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("contains unexpected trusted-context and RPC dependency failures", async () => {
+    mocks.context.mockRejectedValueOnce(
+      new Error("secret organization membership failure"),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const contextFailure = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(contextFailure).toEqual(genericFailure);
+    expect(JSON.stringify(contextFailure)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    const rpc = vi.fn().mockRejectedValueOnce(
+      new Error("secret RPC stack and database details"),
+    );
+    mocks.context.mockResolvedValue({ supabase: { rpc }, organizationId });
+
+    const rpcFailure = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(rpcFailure).toEqual(genericFailure);
+    expect(JSON.stringify(rpcFailure)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("returns only the strict public success and failure shapes", async () => {
+    arrangeRelease();
+    const success = await releaseCampaignToReadyForPrint(validInput);
+
+    vi.clearAllMocks();
+    arrangeRelease({
+      rpcError: {
+        code: "55000",
+        message: "CAMPAIGN_RELEASE_INVARIANT_FAILURE",
+      },
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const failure = await releaseCampaignToReadyForPrint(validInput);
+
+    expect(Object.keys(success).sort()).toEqual([
+      "message",
+      "ok",
+      "refreshRecommended",
+      "replayed",
+    ]);
+    expect(Object.keys(failure).sort()).toEqual([
+      "message",
+      "ok",
+      "refreshRecommended",
+    ]);
+    const serialized = JSON.stringify({ success, failure });
+    for (const forbidden of [
+      productionReleaseId,
+      campaignId,
+      operationId,
+      organizationId,
+      membershipId,
+      "proofing",
+      "released_at",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
     consoleError.mockRestore();
   });
 });

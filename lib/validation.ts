@@ -538,6 +538,45 @@ export function hasExactOwnDataKeys(
   return true;
 }
 
+export type ReleaseCampaignToReadyForPrintInput = {
+  campaignId: string;
+  operationId: string;
+};
+
+const releaseCampaignToReadyForPrintInputFields = [
+  "campaignId",
+  "operationId",
+] as const;
+
+export function validateReleaseCampaignToReadyForPrintInput(
+  value: unknown,
+): ReleaseCampaignToReadyForPrintInput | null {
+  if (
+    !hasExactOwnDataKeys(
+      value,
+      releaseCampaignToReadyForPrintInputFields,
+    )
+    || Object.keys(value).length
+      !== releaseCampaignToReadyForPrintInputFields.length
+  ) {
+    return null;
+  }
+
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) return null;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const campaignId = descriptors.campaignId?.value;
+  const operationId = descriptors.operationId?.value;
+
+  if (!isCanonicalUuid(campaignId) || !isCanonicalUuid(operationId)) {
+    return null;
+  }
+
+  return { campaignId, operationId };
+}
+
 export const artworkReviewResultSchema = z.object({
   review_decision_id: z.uuid(),
   artwork_version_id: z.uuid(),
