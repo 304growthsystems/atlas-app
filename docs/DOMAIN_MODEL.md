@@ -14,7 +14,7 @@ Identifiers are immutable opaque values. Timestamps include a timezone and are s
 
 The top-level account and data-isolation boundary. `304 Biz Connect` is the initial organization.
 
-Required attributes: identifier, legal/display name, default currency, timezone, default placement deposit percentage (initially 100%), refund approval threshold cents (initially 50,000 cents), status, created timestamp, and updated timestamp.
+Required attributes: identifier, legal/display name, default currency, timezone, refund approval threshold cents (initially 50,000 cents), status, created timestamp, and updated timestamp.
 
 Invariants:
 
@@ -133,7 +133,7 @@ An Opportunity may produce one or more Placements only after advertiser and camp
 
 The sale/reservation joining an Organization, Advertiser, Campaign, Campaign Slot, optional source Opportunity, and assigned Salesperson.
 
-Required attributes: identifier, organization, advertiser, campaign, campaign slot, assigned salesperson membership, status, sale price cents, required deposit cents, currency, optional promoted location, campaign category, hold expiration when held, commission owner membership, timestamps, and cancellation metadata when canceled.
+Required attributes: identifier, organization, advertiser, campaign, campaign slot, assigned salesperson membership, status, sale price cents, currency, optional promoted location, campaign category, hold expiration when held, commission owner membership, timestamps, and cancellation metadata when canceled. The Phase D payment requirement is a separate immutable evidence record rather than a mutable Placement field.
 
 Statuses: `Held`, `Reserved`, `Confirmed`, `Completed`, and `Canceled`.
 
@@ -143,8 +143,9 @@ Invariants:
 - The slot belongs to the selected campaign.
 - A Placement cannot exist until advertiser, campaign, and slot are selected.
 - `Held` requires a future expiration timestamp.
-- Required deposit defaults to 100% of sale price but is calculated from the Organization's configured deposit percentage. It must be between zero and the sale price. An Owner or Administrator may override it with a written reason and audit event.
-- `Confirmed` requires net Payment Allocations to the Placement to meet or exceed its required deposit, unless an Owner or Administrator records a reasoned deposit override.
+- The authoritative payment requirement is exactly the full Placement sale price, in the Placement currency, with basis `full_sale_price`.
+- `Confirmed` requires the requirement to be satisfied by net cleared allocations or one valid immutable full waiver. Confirmation occurs only through the controlled confirmation workflow.
+- Controlled confirmation atomically changes the Placement from `Reserved` to `Confirmed`, its Slot from `Reserved` to `Sold`, and its Opportunity from `Reserved` to `Won`, and records immutable confirmation evidence.
 - Only one active placement may occupy a slot.
 - Canceled placements remain immutable history apart from append-only notes/audit events.
 - Placement status, Invoice lifecycle/payment/aging states, Payment status, and Artwork status are separate dimensions.
@@ -175,7 +176,31 @@ An append-only approval of one proof version.
 
 Required attributes: organization, artwork package, approved proof version, approver identity, approval timestamp, and approval notes. Replacing approved artwork requires a new version and a new approval; the former approval remains historical.
 
+### Artwork Print-Ready Release
+
+An immutable release of the current approved Artwork Version for one Placement. It links the Placement, Artwork Package, current Artwork Version, and exact approval decision. Production readiness additionally requires every current asset row to be well formed and its exact Storage object to exist with matching byte size and MIME type. A later version or any conflicting linkage makes the evidence unusable for release.
+
 ## Finance aggregate
+
+### Placement Payment Requirement
+
+One immutable organization-, advertiser-, campaign-, and Placement-scoped requirement equal to the Placement's full sale price and currency. Its sole basis is `full_sale_price`. Creation is controlled and idempotent by the Placement identity; a conflicting existing row fails closed.
+
+### Payment Receipt and Clearance
+
+A Payment Receipt is immutable positive-value evidence for one Advertiser and currency, with method, received time, optional reference, recorder, and optional organization-scoped operation ID. A separate immutable Clearance records when the receipt became cleared. Unclear receipts may be allocated but never count toward financial satisfaction. Receipt retries use exact operation identity; Clearance uses one-row exact reuse rather than an operation ID.
+
+### Phase D Payment Allocation and Reversal
+
+An immutable allocation assigns positive receipt value to one Placement Payment Requirement. Total allocations cannot exceed the receipt. An immutable reversal identifies one allocation, amount, type, effective time, reason, and recorder; cumulative reversals cannot exceed the allocation. Only reversals of cleared receipt allocations affect net cleared satisfaction. Allocation and reversal commands use organization-scoped operation IDs and exact replay.
+
+### Placement Payment Waiver
+
+One immutable full-requirement waiver, never a partial amount. Only Owner or Administrator may create it with a reason; Finance cannot waive. It satisfies the requirement without fabricating receipt, clearance, or allocation evidence and uses exact operation-ID replay.
+
+### Placement Confirmation
+
+Immutable evidence for the only accepted `Reserved -> Confirmed` mutation. It fixes the source and target Placement and Slot states, Campaign, Slot, operation ID, confirming membership, and timestamp. There is at most one confirmation per Placement and Slot and one operation identity per Organization.
 
 ### Invoice
 
@@ -211,7 +236,7 @@ Payments are never hard-deleted. A successful payment may have many Refund recor
 
 An assignment of Payment value to one Invoice Line Item and therefore one Placement. Required attributes: identifier, organization, payment, invoice, invoice line item, placement, allocated amount cents, allocation method (`Proportional` or `Manual`), allocated by, reason for a manual change, and timestamp.
 
-Successful payment value is allocated proportionally across unpaid invoice lines by default. Finance may change allocation while preserving adjustment history. Allocations cannot exceed available net payment value. A Placement's allocated net payments determine whether its required deposit is satisfied.
+Successful payment value is allocated proportionally across unpaid invoice lines by default. Finance may change allocation while preserving adjustment history. Allocations cannot exceed available net payment value. For the implemented Phase D gate, only cleared allocations net of immutable reversals count toward the full-sale-price Placement Payment Requirement.
 
 ### Advertiser Credit
 
@@ -228,6 +253,12 @@ Required attributes: identifier, organization, payment, amount cents, status, re
 ### Campaign Expense
 
 An individual actual campaign cost. Required attributes include organization, campaign, expense category, description, actual amount cents, currency, incurred date, vendor/reference when available, status, created by, and timestamps. Campaign Expense is the authoritative ledger for actual campaign costs. A generic other-cost scalar is not authoritative and must not compete with this ledger.
+
+### Campaign Production Release
+
+Immutable evidence for exactly one controlled Campaign transition from `Proofing` to `Ready for Print`. Required attributes are organization, Campaign, organization-scoped operation ID, exact source and target statuses, release timestamp, and releasing membership. Only the dedicated atomic release RPC may create it. One release exists per Campaign and exact replay returns its historical result even after later forward progression or controlled cancellation.
+
+While a released Campaign remains in `Ready for Print`, `Sent to Printer`, `Mailed or Published`, or `Completed`, Campaign Slot and Placement composition plus all artwork evidence are protected from meaningful mutation. New payment requirements and waivers are also blocked. A new allocation reversal is blocked exactly at `Ready for Print`; receipts, clearances, and allocations remain permitted. Release evidence survives cancellation.
 
 ## Operations and history
 
@@ -279,4 +310,3 @@ User ──< Organization Membership >── Organization
 4. Is tax required, and if so, which jurisdictions and rounding rules apply?
 5. What membership assignment model determines which advertisers a Salesperson can access?
 6. What retention and redaction rules apply to personal contact data and audit snapshots?
-7. How is the organization deposit percentage rounded when it produces a fractional cent?

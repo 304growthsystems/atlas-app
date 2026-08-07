@@ -93,11 +93,11 @@ Portal-only access to Advertisers granted through separate active Advertiser Por
 | Enable category exclusivity | ✓ | ✓ | ✓ | — | V | — | — | Campaign configuration change audited |
 | Override category conflict | ✓ | ✓ | L | — | — | — | — | Sales Manager permission requires founder approval |
 | Advance sales-stage campaign statuses | ✓ | ✓ | ✓ | — | V | V | — | Draft through Proofing, subject to gates |
-| Mark Ready for Print | ✓ | ✓ | — | — | ✓ | — | — | All readiness gates must pass |
+| Release to Ready for Print | ✓ | ✓ | — | — | ✓ | — | — | Dedicated atomic release RPC only; generic transition denied |
 | Mark Sent to Printer | ✓ | ✓ | — | — | ✓ | — | — | Submission details required |
 | Mark Mailed/Published | ✓ | ✓ | — | — | — | — | — | Must record evidence |
 | Complete Campaign | ✓ | ✓ | — | — | — | V | — | Closeout gate required |
-| Cancel Campaign | ✓ | ✓ | L | — | — | V | — | Manager only before production; founder confirmation needed |
+| Cancel Campaign | ✓ | ✓ | L | — | — | — | — | Manager only in Draft/Selling/Artwork Collection; Owner/Admin in any nonterminal state |
 
 ## Opportunity and placement permissions
 
@@ -111,7 +111,7 @@ Portal-only access to Advertisers granted through separate active Advertiser Por
 | Create renewal Opportunity | ✓ | ✓ | ✓ | Assigned | — | — | — | System may suggest but not finalize |
 | View Placements | ✓ | ✓ | ✓ | Assigned | L | L | Own | Limited roles see function-required fields |
 | Hold/Reserve slot | ✓ | ✓ | ✓ | Assigned | — | — | — | Atomic occupancy/exclusivity checks |
-| Confirm Placement | ✓ | ✓ | ✓ | L | — | V | — | Salesperson authority depends on commercial gate policy |
+| Confirm Placement | ✓ | ✓ | ✓ | Assigned | — | — | — | Dedicated RPC; Salesperson must be assigned to Placement or Opportunity; full financial satisfaction required |
 | Change sale price | ✓ | ✓ | ✓ | L | — | V | — | Salesperson discount limits are open |
 | Cancel Held/Reserved Placement | ✓ | ✓ | ✓ | Assigned | — | V | L | Advertiser may request cancellation; staff executes it |
 | Cancel Confirmed Placement | ✓ | ✓ | ✓ | — | — | L | L | Finance coordinates impact; Advertiser requests only |
@@ -148,6 +148,28 @@ Portal-only access to Advertisers granted through separate active Advertiser Por
 | View sales reports | ✓ | ✓ | ✓ | Own | — | L | — | Finance limited to needed financial dimensions |
 | View financial reports | ✓ | ✓ | L | — | — | ✓ | L | Advertiser only own statements/invoice history |
 | Export financial data | ✓ | ✓ | — | — | — | ✓ | L | Advertiser exports own documents only; audit exports |
+
+## Implemented Phase D controlled-workflow matrix
+
+This table is the exact implemented authority for Phase D and supersedes broader future-facing invoice/deposit language elsewhere in this document. `Yes` still requires one active membership in the requested active Organization, an active profile whose selected Organization matches, and valid tenant-scoped inputs.
+
+| Operation | Owner | Administrator | Finance | Sales Manager | Designer | Assigned Salesperson | Unassigned Salesperson | Advertiser |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Create full-sale-price payment requirement | Yes | Yes | Yes | No | No | No | No | No |
+| Record payment receipt | Yes | Yes | Yes | No | No | No | No | No |
+| Clear payment receipt | Yes | Yes | Yes | No | No | No | No | No |
+| Allocate receipt to Placement | Yes | Yes | Yes | No | No | No | No | No |
+| Record allocation reversal | Yes | Yes | Yes | No | No | No | No | No |
+| Create full payment waiver | Yes | Yes | No | No | No | No | No | No |
+| Confirm Reserved Placement | Yes | Yes | No | Yes | No | Yes | No | No |
+| View campaign production readiness | Yes | Yes | Yes | Yes | Yes | No | No | No |
+| Release campaign to Ready for Print | Yes | Yes | No | No | Yes | No | No | No |
+| Generic transition Proofing to Ready for Print | No | No | No | No | No | No | No | No |
+| Cancel a Proofing or released production Campaign | Yes | Yes | No | No | No | No | No | No |
+
+The production-readiness view is advisory and authenticated-only. Owner, Administrator, and Finance receive precise safe financial blocker classes and the aggregate conflict indicator. Sales Manager and Designer receive only coarse `financial_not_ready`, no financially satisfied count, no amounts, no evidence identifiers, and no hidden-financial-conflict oracle. The view cannot mutate or release a Campaign.
+
+Every Phase D operation denies unauthenticated callers, inactive users/memberships/Organizations, foreign-Organization identifiers, wrong-selected-Organization context, ambiguous membership context, and unsupported roles. Direct browser and service-role access to financial, confirmation, and production-release evidence tables is denied; authenticated execution of a named RPC does not grant direct table authority.
 
 ## Task, activity, and audit permissions
 

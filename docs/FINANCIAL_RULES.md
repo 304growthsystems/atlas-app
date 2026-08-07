@@ -11,6 +11,7 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 - Negative invoice lines, discounts, taxes, credits, deposits, and write-offs are not approved concepts until explicitly defined.
 - Financial records use append/void/refund/correction behavior and MUST NOT be permanently deleted.
 - Calculations use source records, not manually entered dashboard totals.
+- Authoritative PostgreSQL `bigint` cents cross the application boundary as canonical digit strings where JavaScript could otherwise lose precision. Browser arithmetic never authorizes a financial mutation, Placement confirmation, or Campaign release.
 
 Example: `$495.00` is stored as `49500`, and `$1,460.00` as `146000`.
 
@@ -24,9 +25,13 @@ Campaign Slot standard price is a default quote in cents. It does not itself cou
 
 Placement sale price is the agreed amount in cents copied at creation/reservation. Later changes to Slot standard price do not change existing Placements. Changing sale price on an active Placement requires sales authority, reason, and audit. Once invoiced, price changes require an approved invoice correction process rather than silently editing sent line items.
 
-### Required placement deposit
+### Phase D Placement payment requirement
 
-Required deposit is a Placement monetary requirement in cents. It defaults to 100% of Placement sale price and uses the Organization's configured smaller percentage when set. It must be between zero and sale price. Net Payment Allocations to the Placement satisfy the deposit; money merely received on an Invoice without allocation does not. Owner or Administrator may override the requirement with written reason and audit event. Deposit satisfaction confirms the Placement and changes its reserved Slot to Sold, subject to occupancy and exclusivity invariants.
+The authoritative Placement Payment Requirement is immutable, positive, and exactly 100% of the Placement sale price in the Placement currency, with basis `full_sale_price`. Phase D has no configurable smaller percentage and no partial override.
+
+Only cleared Receipt value allocated to that exact requirement counts. Unclear allocated value contributes zero. Immutable Allocation Reversals reduce the net cleared amount. Owner or Administrator may create one immutable full-requirement waiver with a written reason; Finance cannot waive. A waiver satisfies the full requirement without creating receipt, clearance, or allocation evidence. Missing, duplicated, mismatched, overallocated, overreversed, cross-tenant, or otherwise contradictory evidence fails closed.
+
+Financial satisfaction does not automatically confirm a Placement. The authorized confirmation RPC must recheck the complete financial evidence graph and atomically change Placement `Reserved -> Confirmed`, Slot `Reserved -> Sold`, and Opportunity `Reserved -> Won`.
 
 ### Campaign cost
 
@@ -67,6 +72,15 @@ Collected Revenue =
 Only settled/succeeded funds count. Pending and Failed payments contribute zero. A refunded payment contributes only its unrefunded net amount. Unapplied Advertiser Credit is a liability and is excluded from Collected Revenue until Finance applies it to an Invoice Line. Reserved but unpaid inventory contributes zero.
 
 At campaign and Placement level, use Payment Allocations through Invoice Line Items. Payments allocate proportionally across unpaid lines by default; Finance may manually reallocate with reason and audit history.
+
+For the implemented Phase D production gate, the authoritative formula is:
+
+```text
+Net Cleared Allocated = SUM(allocations whose receipt has clearance)
+                      - SUM(reversals of those allocations)
+Requirement Satisfied = valid full waiver exists
+                     OR Net Cleared Allocated >= full Placement sale price
+```
 
 ### Outstanding Revenue
 
@@ -134,7 +148,7 @@ Thus an invoice can simultaneously be lifecycle `Sent`, payment state `Partially
 - A Succeeded Payment records method, received timestamp, and external/reference identifier where available.
 - A unique idempotency/reference key prevents duplicate recording of the same receipt.
 - On success, available value is allocated proportionally across unpaid Invoice Lines. Finance may replace the default distribution with manual Payment Allocations; the total allocated cannot exceed available net payment value.
-- After allocations change, each related Placement is evaluated against its required deposit. A Reserved Placement becomes Confirmed and its Slot becomes Sold once allocated net payments meet the deposit, subject to other invariants.
+- After allocations, clearances, reversals, or waivers change, financial satisfaction is recalculated from evidence. No such financial command changes Placement, Slot, or Opportunity state; confirmation is a separate controlled operation.
 - Payment status transitions normally follow `Pending → Succeeded|Failed`, `Succeeded → Partially Refunded|Refunded`, and `Partially Refunded → Partially Refunded|Refunded`.
 - A Succeeded payment is never changed to Failed to reverse it; use Refund.
 - Failed attempts remain visible but are excluded from collection totals.
@@ -192,7 +206,10 @@ Payment status:      Partially Refunded
 
 ## Authorization and audit
 
-- Finance, Administrator, and Owner can send invoices and record payments according to the permission matrix.
+- Owner, Administrator, and Finance may create a full-sale-price requirement, record a receipt, clear a receipt, allocate receipt value, and record an allocation reversal through the accepted authenticated RPCs.
+- Only Owner or Administrator may create a full payment waiver. Finance cannot waive a requirement.
+- Requirement creation and receipt clearance use one-row exact-reuse semantics. Receipt, allocation, reversal, waiver, Placement confirmation, and Campaign release use organization-scoped operation IDs: exact retries reuse one immutable evidence row and changed-payload reuse conflicts.
+- Direct table privileges are denied to browser roles and `service_role`; financial evidence tables retain RLS with no browser row policies. Evidence updates and deletes are rejected by immutable triggers.
 - Finance may issue refunds within the configured threshold; Owner or Administrator approval is required above it and for every full-Invoice refund.
 - Sales roles can view permitted commercial price/balance information but cannot mark a Payment Succeeded or issue a Refund.
 - Advertiser may view/pay only invoices belonging to its linked advertiser scope; it cannot alter financial records.
@@ -209,6 +226,15 @@ The following must be checked transactionally or by continuous reconciliation:
 - Placement/campaign/advertiser links on invoice lines are same-tenant and internally consistent.
 - Dashboard values can be traced to contributing record identifiers.
 - Financial exports report currency and time range explicitly.
+- Campaign production readiness requires one valid full-sale-price requirement per included Confirmed Placement and either sufficient net cleared allocations or one valid full waiver. Any financial evidence conflict blocks release.
+
+## Post-release financial behavior
+
+- New Placement payment requirements and full waivers are blocked while a released Campaign is in `Ready for Print`, `Sent to Printer`, `Mailed or Published`, or `Completed`.
+- A new Allocation Reversal is blocked exactly while the Campaign is `Ready for Print`, because it could invalidate the release that just relied on the allocation. Exact replay of a pre-release reversal remains available.
+- Receipt recording, receipt clearance, and allocation remain allowed after release because they add evidence rather than weaken the accepted production basis.
+- Reversal behavior beyond `Ready for Print` is future policy; Phase D does not infer it.
+- Controlled Owner/Administrator cancellation does not delete or rewrite financial or production-release evidence.
 
 ## Open questions requiring founder approval
 

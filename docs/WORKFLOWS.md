@@ -124,42 +124,42 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 **Failure:** Empty invoice, mismatched advertiser/currency/tenant, invalid totals, or already-sent mutation fails. Corrections require approved adjustment/void policy.
 
-## 8. Record partial payment
+## 8. Record and apply Phase D financial evidence
 
 **Actors:** Owner, Administrator, Finance; automated payment integration in the future acts as System.
 
-**Preconditions:** Invoice lifecycle is Sent; amount is positive and currency matches. Payment and Aging states do not prevent a valid additional payment unless balance/credit rules do.
+**Preconditions:** The Advertiser and Placement relationships are tenant-consistent. The receipt amount is positive and uses a valid currency. A Placement payment requirement, when created, must equal the full authoritative sale price.
 
 **Steps:**
 
-1. Enter amount, method, received time, and unique external/reference value when available.
-2. Check for a prior payment with the same idempotency/reference key.
-3. Create separate Payment; mark Succeeded only when receipt is confirmed.
-4. Allocate successful value proportionally across unpaid Invoice Lines by default; Finance may manually change allocations with reason and audit history.
-5. Recalculate balance, independent Payment state, and independent Aging state. If successful value exceeds balance, fully pay the Invoice and create exact excess as unapplied Advertiser Credit.
-6. Re-evaluate each Placement required deposit from its net Payment Allocations. Confirm qualifying Reserved Placements and mark their Slots Sold atomically.
-7. Append payment, allocation, credit, confirmation, timeline, and audit events as applicable.
+1. Owner, Administrator, or Finance ensures the Placement has one immutable requirement equal to its full sale price; exact repeat returns the existing row and a conflict fails closed.
+2. Record an immutable positive receipt with an organization-scoped operation ID, method, received time, currency, and optional reference.
+3. Record a separate immutable clearance only after the receipt has cleared. Allocation before clearance is permitted but contributes zero to satisfaction.
+4. Allocate positive receipt value to a same-advertiser, same-currency Placement requirement with an operation ID; all allocations across the receipt must remain within its gross value.
+5. If money is refunded, disputed, or charged back, append a reversal with an operation ID, positive amount, effective time, and reason. Cumulative reversals cannot exceed the allocation.
+6. Compute financial satisfaction only from cleared allocated value minus reversals. Owner or Administrator may instead create one immutable full-requirement waiver with a reason; Finance cannot waive.
+7. Keep receipt, clearance, allocation, reversal, and waiver evidence immutable and emit only the applicable first-success audit event.
 
-**Outcome:** Original Invoice remains intact, partial collection is visible, and balance is accurate.
+**Outcome:** Financial evidence remains append-only, exact, and independently reconcilable. No receipt, clearance, allocation, or browser calculation changes Placement status by itself.
 
 **Failure:** Allocation or tenant/campaign mismatch fails atomically. Excess is never silently discarded or automatically refunded.
 
 ## 9. Confirm placement
 
-**Actors:** System when allocations satisfy the deposit; Owner or Administrator for a reasoned deposit override.
+**Actors:** Owner, Administrator, Sales Manager, or the Salesperson assigned to the Placement or its Opportunity.
 
-**Preconditions:** Placement is Reserved, slot is Reserved by it, category rules remain satisfied, and net allocated payments meet the required deposit (default 100% of sale price or the Organization's configured smaller deposit), unless Owner/Administrator uses an override.
+**Preconditions:** Campaign is Selling, Artwork Collection, or Proofing; Placement and Slot are both Reserved; Opportunity is Reserved; assignment, occupancy, advertiser, category, and tenant relationships are consistent; and the full-sale-price requirement is satisfied by cleared allocations net of reversals or one valid full waiver.
 
 **Steps:**
 
-1. Review advertiser, campaign, slot, sale price, salesperson, category, and linked Opportunity.
-2. Validate Payment Allocations against required deposit. For an override, require Owner/Administrator, written reason, and audit event.
-3. Atomically change Placement to Confirmed and slot to Sold.
-4. Set Opportunity to Won when all intended sale items are confirmed.
-5. Ensure an Artwork Package exists at Not Requested.
-6. Append confirmation timeline and audit events.
+1. Generate an organization-scoped confirmation operation ID and call only `confirm_reserved_placement`.
+2. Lock and revalidate Campaign, Slot, Placement, Opportunity, and the complete financial evidence graph.
+3. Reject an unassigned Salesperson and every unsupported role; reject missing, unsatisfied, or conflicting financial evidence.
+4. Record immutable confirmation evidence, atomically change Placement `Reserved -> Confirmed` and Slot `Reserved -> Sold`, and change Opportunity `Reserved -> Won`.
+5. Append one `placement.confirmed` audit event on first success.
+6. On exact retry, return the recorded historical result without another mutation or audit event. A reused operation ID for another Placement conflicts.
 
-**Outcome:** Sold inventory, independent of payment and artwork status.
+**Outcome:** Sold inventory with immutable confirmation evidence. Artwork remains a separate later gate; payment satisfaction was mandatory for confirmation.
 
 ## 10. Request artwork
 
@@ -241,17 +241,17 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 **Actors:** Owner, Administrator, Designer.
 
-**Preconditions:** Campaign is Proofing; every active Confirmed placement has current Print Ready artwork approved for its current version; no blocking conflicts/tasks; campaign production data is complete.
+**Preconditions:** Campaign is Proofing and the authoritative readiness predicate returns exactly one internally consistent ready result: valid Campaign data and positive mailing quantity; 1-500 exact configured slots; every Slot Sold with exactly one Confirmed Placement; no House Ads or category/relationship conflicts; current print-ready release evidence with exact Storage integrity for every Placement; and every full-sale-price payment requirement satisfied or validly fully waived with no evidence conflicts.
 
 **Steps:**
 
-1. Run and display a readiness checklist by slot/placement.
-2. Block transition and identify every failed gate.
-3. On success, change Campaign to Ready for Print.
-4. Snapshot/readily identify included slots and artwork versions.
-5. Append audit/activity events.
+1. Display the read-only advisory readiness model. Designer and Sales Manager receive only coarse financial readiness; the UI exposes no financial amounts or evidence identifiers.
+2. An eligible Owner, Administrator, or Designer starts one operation-ID attempt through the dedicated release form.
+3. `release_campaign_to_ready_for_print` locks the Campaign and complete composition, Opportunity, artwork, financial, and exact Storage evidence graph and recalculates readiness inside the transaction.
+4. If ready, insert one immutable Campaign Production Release, change Campaign exactly `Proofing -> Ready for Print`, and append one `campaign.production_released` audit event atomically.
+5. Return the immutable result on exact retry. A changed Campaign identity for the operation conflicts; a different operation after release is rejected as already released.
 
-**Outcome:** A reproducible production set is ready for printer submission.
+**Outcome:** A reproducible production set is ready for printer submission, backed by immutable release evidence. The generic campaign transition remains incapable of this edge.
 
 ## 16. Send campaign to printer
 
@@ -336,7 +336,9 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 ## Edge-case operating behavior
 
-Campaign cancellation is a separate destructive workflow rather than a status shortcut. It requires confirmation and a preserved reason, rejects a repeated request after the campaign becomes terminal, and atomically audits every canceled placement, lost opportunity, and slot actually released. Production/artwork readiness gates, printer submission details, mailing evidence, and closeout checklists remain deferred until their supporting records are modeled; lifecycle role authorization does not imply those records already exist.
+Campaign cancellation is a separate destructive workflow rather than a status shortcut. It requires confirmation and a preserved reason, rejects a repeated request after the campaign becomes terminal, and atomically audits every canceled placement, lost opportunity, and slot actually released. Owner and Administrator may cancel a production Campaign; Sales Manager remains limited to Draft, Selling, and Artwork Collection. Cancellation after release preserves immutable release evidence and exact historical replay. No Phase D reopen workflow exists.
+
+After a successful release, Slot/Placement composition and artwork evidence are immutable through the protected forward production states. New payment requirements and waivers are blocked. New reversals are blocked exactly at Ready for Print, while receipts, clearances, and allocations remain allowed. Reversal policy beyond Ready for Print remains future work.
 
 | Edge case | Required behavior |
 |---|---|

@@ -49,7 +49,7 @@ Example: “Smith Dental LLC” participating in three postcards remains one Adv
 
 - Name, territory, product type, currency, product/publication date, and configured slot count are required before entering `Selling`.
 - Slot count MUST be a positive integer.
-- Mailing quantity MUST be a non-negative integer; whether zero is permitted outside Draft is an open question.
+- Mailing quantity MUST be a positive integer before production release. Zero is not production-ready.
 - Costs MUST be non-negative integer cents.
 - Dates MUST obey the approved sequence when present: sales deadline no later than artwork deadline, artwork deadline no later than proof deadline, proof deadline no later than print deadline, and print deadline no later than mail/publication date. Exceptional sequencing requires Administrator override, reason, and audit.
 - A campaign cannot enter a production status while required operational gates are unsatisfied.
@@ -61,23 +61,25 @@ Example: “Smith Dental LLC” participating in three postcards remains one Adv
 | Draft | Selling, Canceled | Selling requires required fields and inventory configuration |
 | Selling | Artwork Collection, Canceled | Normal progression begins after sales work; unsold slots may remain |
 | Artwork Collection | Proofing, Selling, Canceled | Proofing requires artwork submitted for every active confirmed placement |
-| Proofing | Artwork Collection, Ready for Print, Canceled | Ready for Print gates are listed below |
-| Ready for Print | Proofing, Sent to Printer, Canceled | Returning to Proofing requires reason and audit |
+| Proofing | Ready for Print, Canceled | Ready for Print is available only through the dedicated production-release RPC; no generic transition or backward transition is accepted |
+| Ready for Print | Sent to Printer, Canceled | No reopen/backward workflow exists in Phase D |
 | Sent to Printer | Mailed or Published, Canceled | Printer submission must be recorded |
 | Mailed or Published | Completed | Mailing/publication confirmation required |
 | Completed | — | Terminal in normal operation |
 | Canceled | — | Terminal; restoration requires a future explicit policy |
 
-`Ready for Print` requires:
+`Ready for Print` requires an atomic authoritative release check:
 
-- Every active confirmed placement has `Print Ready` artwork and an approval for its current proof version.
-- No unresolved artwork/proof blocking task exists.
-- Slot/placement conflicts are absent.
-- Required campaign dates and quantity are present.
+- Campaign status is exactly `Proofing`, Campaign data is internally valid, mailing quantity is greater than zero, and configured slot count is 1-500.
+- Actual slot count exactly matches configured slot count; every Slot is `Sold` and has exactly one active `Confirmed` Placement. Reserved is insufficient.
+- House Ads, Available/Held/Reserved/Unavailable slots, relationship conflicts, and enabled-category conflicts block release.
+- Every included Placement has one current `Print Ready` Artwork Package/Version, one approving current review, one matching immutable print-ready release, enough well-formed assets, and exact Storage objects with matching byte size and MIME type.
+- Every included Placement has one full-sale-price payment requirement satisfied by cleared allocations net of reversals, or one valid immutable full waiver.
+- Artwork and financial evidence conflicts fail closed.
 
 `Sent to Printer` records printer, timestamp, submitting user, and confirmation/reference when available. `Mailed or Published` records confirmation timestamp and evidence/reference. `Completed` requires mailed/published status and completion of required closeout processing.
 
-Owner, Administrator, or Designer may mark Ready for Print and Sent to Printer after all gates pass. Only Owner or Administrator may mark Mailed or Published and Completed.
+Owner, Administrator, or Designer may release a Campaign to Ready for Print only through `release_campaign_to_ready_for_print`, and may later mark it Sent to Printer. Only Owner or Administrator may mark Mailed or Published and Completed. `transition_campaign_status` always denies `Proofing -> Ready for Print`.
 
 Automated status advancement is not approved; the system enforces gates when an authorized user advances status.
 
@@ -87,7 +89,7 @@ Automated status advancement is not approved; the system enforces gates when an 
 - All active holds and reservations MUST be canceled and their slots released unless financial/legal policy requires a temporary lock.
 - Confirmed placements, sent invoices, successful payments, and approvals MUST remain in history.
 - The cancellation workflow MUST surface outstanding/refundable financial obligations; campaign cancellation MUST NOT automatically erase, void, or refund them.
-- A campaign at or beyond `Sent to Printer` requires Administrator or Owner authority to cancel.
+- A campaign at or beyond `Proofing` requires Administrator or Owner authority to cancel. Controlled cancellation preserves any immutable production-release evidence; there is no reopen workflow.
 
 ## Slot and placement rules
 
@@ -121,8 +123,9 @@ Automated status advancement is not approved; the system enforces gates when an 
 
 - Only an active Held placement may normally become Reserved; direct reservation is allowed only if organization policy explicitly permits it.
 - Reserved requires a nonexpired hold or an atomic direct-reservation operation, plus successful exclusivity validation.
-- Required deposit defaults to 100% of Placement sale price; an Organization may configure a smaller percentage.
-- A Placement becomes Confirmed only when net Payment Allocations to it satisfy its required deposit. Owner or Administrator MAY WITH OVERRIDE confirm below the deposit with a written reason and audit event.
+- Exactly one immutable payment requirement equal to 100% of Placement sale price is authoritative. No smaller percentage is configurable in Phase D.
+- Only cleared receipt allocations count, and immutable reversals reduce net cleared value. An Owner or Administrator may instead record one immutable full-requirement waiver with a reason; Finance cannot waive.
+- A Placement becomes Confirmed only through `confirm_reserved_placement` after financial satisfaction. Owner, Administrator, Sales Manager, or the Salesperson assigned to the Placement or Opportunity may invoke it. The operation atomically changes Placement `Reserved -> Confirmed`, Slot `Reserved -> Sold`, and Opportunity `Reserved -> Won`, records immutable evidence, and emits its first-success audit event.
 - Canceling Held or Reserved placements releases the slot to Available unless the slot is independently marked Unavailable or House Ad.
 - Canceling a Confirmed placement requires Sales Manager, Administrator, or Owner authority, a reason, and financial/artwork impact review.
 - Canceled placements remain queryable and visible in history.
@@ -227,15 +230,24 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 - Invoice lifecycle, Payment state, and Aging state are independent dimensions; no single Invoice status may combine them. Payment and Aging states are recalculated from financial facts under [FINANCIAL_RULES.md](./FINANCIAL_RULES.md).
 - Successful Payment value allocates proportionally across unpaid same-campaign Invoice Lines by default. Finance may manually reallocate with reason and audit history. Unapplied excess creates Advertiser Credit.
 - Slot occupancy, exclusivity, invoice balance application, and refund totals require transactional/concurrency protection.
-- Commands must be idempotent where retries are possible, particularly hold expiration, payment recording, refunds, and generated activity events.
+- Receipt, allocation, reversal, waiver, Placement confirmation, and Campaign release commands use organization-scoped operation IDs for exact retry. Reusing an operation ID with changed identity/payload conflicts. Requirement creation and receipt clearance use their accepted one-row exact-reuse semantics without operation IDs.
+- The readiness read model is advisory and read-only. It cannot create release evidence or change status, and browser-calculated counts or amounts never authorize confirmation or release.
 - User-facing validation errors identify the violated rule without exposing another tenant's data.
+
+## Post-release production protection
+
+- In `Ready for Print`, `Sent to Printer`, `Mailed or Published`, and `Completed`, meaningful Campaign Slot and Placement composition changes are blocked.
+- Artwork Packages, Versions, Assets, review decisions, print-ready releases, and Placement artwork status are immutable in those protected forward states.
+- New payment requirements and full waivers are blocked in protected forward states.
+- A new allocation reversal is blocked exactly at `Ready for Print`; reversal policy beyond that state remains future work.
+- Receipt recording, receipt clearance, and allocation remain allowed because they do not weaken the evidence used for release.
+- Owner or Administrator may still use controlled cancellation. Historical release evidence and exact replay survive cancellation.
 
 ## Open questions requiring founder approval
 
 1. Is direct `Available → Reserved` permitted, or is a Hold mandatory?
 2. Can a campaign leave Selling with unsold slots, and how should those slots be finalized?
-3. Can Completed or Canceled campaigns ever be reopened?
+3. What future, separately authorized reopen workflow (if any) should supersede the current rule that Completed and Canceled campaigns are terminal?
 4. What deadline windows and rules produce each Deadline Risk component score?
 5. What exact formulas produce Payment, Artwork/proof, and Printer/mailing component scores?
 6. Category override roles: should Sales Manager be permitted, or only Administrator/Owner?
-7. How should required-deposit percentage calculations round fractional cents?

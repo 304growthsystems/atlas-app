@@ -10,6 +10,8 @@ Campaign cancellation requires explicit confirmation and a nonblank reason of at
 
 Owner and Administrator may perform every valid campaign transition. Sales Manager may advance Draft through Selling and Artwork Collection to Proofing, and may cancel only before production (Draft, Selling, or Artwork Collection). Designer may move Proofing to Ready for Print and Ready for Print to Sent to Printer. Only Owner or Administrator may mark Mailed/Published or Completed, or cancel at/after Proofing. Campaign cost and gross-margin reporting is limited to Owner, Administrator, and Finance; sales roles receive sales/revenue metrics without cost breakdowns, and Designer receives no financial-margin or cost data.
 
+The generic `Proofing -> Ready for Print` authority described above is superseded by FD-017. Owner, Administrator, and Designer retain production-release authority only through the dedicated controlled release workflow.
+
 ## Record conventions
 
 This is the authoritative decision log for approved Project Atlas business policy. Each entry was adopted on **July 11, 2026**. A later change must add a superseding decision rather than silently rewriting historical rationale.
@@ -17,6 +19,8 @@ This is the authoritative decision log for approved Project Atlas business polic
 ## FD-001 — Deposit-gated placement confirmation
 
 **Decision:** A Placement becomes Confirmed when allocated net payments satisfy its required deposit. The default required deposit is 100% of Placement sale price, and an Organization may configure a smaller percentage. Owner or Administrator may override the requirement only with a written reason and audit event.
+
+**Superseded for Phase D:** FD-016 fixes the authoritative requirement at the full Placement sale price and replaces partial deposit configuration and partial override with a single immutable full-requirement waiver.
 
 **Reasoning:** Confirmation must represent measurable commercial commitment while allowing organizations to operate with a deposit model. A controlled override handles exceptional agreements without hiding them.
 
@@ -41,6 +45,8 @@ This is the authoritative decision log for approved Project Atlas business polic
 ## FD-005 — Placement-linked lines and payment allocation
 
 **Decision:** Each Invoice Line Item remains linked to one Placement. Successful payments allocate proportionally across unpaid lines by default. Finance may manually change allocations with traceable reason/history. A Placement becomes Confirmed when its allocated net payments satisfy its required deposit.
+
+**Superseded for Phase D confirmation:** FD-016 requires an explicit controlled confirmation operation after the full-sale-price requirement is financially satisfied or fully waived. Allocation alone does not change Placement, Slot, or Opportunity state.
 
 **Reasoning:** Line-level allocation makes a multi-placement invoice compatible with deposit-based confirmation and campaign reporting while preserving Finance control for negotiated payment arrangements.
 
@@ -78,6 +84,8 @@ This is the authoritative decision log for approved Project Atlas business polic
 
 **Decision:** Owner, Administrator, and Designer may mark Ready for Print after all gates and may mark Sent to Printer. Only Owner and Administrator may mark Mailed or Published and Completed.
 
+**Clarification:** FD-017 supersedes only the mutation path for marking Ready for Print. The same three roles use the dedicated release RPC; the generic campaign-transition path is forbidden. Their later `Ready for Print -> Sent to Printer` authority is unchanged.
+
 **Reasoning:** Designers can control artwork/production handoff, while fulfillment confirmation and final organizational closeout remain accountable operational decisions.
 
 ## FD-012 — Salesperson reassignment and commission ownership
@@ -103,3 +111,27 @@ This is the authoritative decision log for approved Project Atlas business polic
 **Decision:** One Advertiser may purchase multiple Campaign Slots in the same Campaign. Category exclusivity blocks competing Advertisers in the restricted category, not additional allowed inventory for the same Advertiser.
 
 **Reasoning:** Exclusivity protects a buyer from category competitors; it is not intended to prevent that buyer from purchasing a larger share of available inventory.
+
+## FD-016 - Phase D financial satisfaction and Placement confirmation
+
+**Decision:** Each eligible Reserved Placement has one immutable payment requirement equal to 100% of its authoritative sale price. Only cleared receipt value allocated to that requirement counts; append-only allocation reversals reduce the net cleared amount. Owner or Administrator may create one immutable full-requirement waiver with a written reason. Finance may create requirements, record and clear receipts, allocate receipts, and record reversals, but Finance cannot waive a requirement. Financial evidence conflicts fail closed.
+
+A Placement becomes Confirmed only through `confirm_reserved_placement`. Owner, Administrator, Sales Manager, or the Salesperson assigned to either the Placement or its Opportunity may invoke it. The operation atomically changes Placement `Reserved -> Confirmed`, Slot `Reserved -> Sold`, and Opportunity `Reserved -> Won`, records immutable confirmation evidence, and emits one first-success audit event. Reserved is insufficient for production. Exact operation-ID retry returns the recorded result; a reused operation ID with another Placement conflicts.
+
+**Reasoning:** Full-price, append-only evidence makes the production gate reproducible. Separating financial management, waiver authority, and confirmation prevents receipt entry or browser calculations from silently becoming sales-state authority.
+
+## FD-017 - Phase D campaign production release
+
+**Decision:** A first production release is allowed only from Proofing, through `release_campaign_to_ready_for_print`, by an active selected-workspace Owner, Administrator, or Designer. The generic campaign transition cannot perform `Proofing -> Ready for Print`, even when release evidence exists.
+
+Release requires authoritative campaign data, including mailing quantity greater than zero; 1-500 configured slots matching the actual slot count; every slot Sold with exactly one Confirmed Placement; no House Ads or other unsupported slot states; no category conflict; current approved print-ready artwork with exact Storage-object byte-size and MIME-type integrity; and every Placement financially satisfied or validly fully waived. Artwork or financial evidence conflicts fail closed. The transaction locks and rechecks the evidence graph, records one immutable production-release row and one audit event, and changes the Campaign exactly from `Proofing -> Ready for Print`. Exact operation-ID retry returns the historical result.
+
+**Reasoning:** An advisory readiness view can guide an operator but cannot authorize a release. Only the dedicated atomic workflow can preserve a trustworthy production boundary under retries and races.
+
+## FD-018 - Phase D protected lifecycle and first-release limits
+
+**Decision:** While a released Campaign is in `Ready for Print`, `Sent to Printer`, `Mailed or Published`, or `Completed`, its slot/Placement composition and artwork evidence are immutable, and no new payment requirement or waiver may be created. A new allocation reversal is blocked exactly at `Ready for Print`; policy for reversals after later forward states is future work. Receipts, receipt clearances, and allocations may still be recorded because they do not invalidate the accepted release. Owner or Administrator may use controlled campaign cancellation; release evidence survives cancellation and exact historical replay remains available.
+
+House Ads are unsupported for the first production release. Phase D defines no reopen workflow; Canceled and Completed remain terminal. Designer and Sales Manager readiness views expose only coarse financial readiness, never amounts or financial-evidence identity.
+
+**Reasoning:** Release must remain durable without preventing valid post-release bookkeeping. Narrow guards protect the evidence that justified production while leaving later reversal policy and any future House Ad or reopen workflow explicit future decisions.
