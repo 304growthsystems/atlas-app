@@ -187,10 +187,10 @@ select is(
       on namespace.oid = relation.relnamespace
     where namespace.nspname = 'public'
       and relation.relkind in ('r', 'p', 'v', 'm')
-      and relation.relname ~* '(attention|alert|notification|task)'
+      and relation.relname ~* '(attention|alert|notification)'
   ),
   0::bigint,
-  'F1 persists no attention, alert, notification, or Task relation'
+  'F1 persists no attention, alert, or notification relation; Human Tasks are a separate durable domain'
 );
 select policies_are(
   'storage', 'objects', array['artwork_asset_intakes_exact_insert'],
