@@ -260,6 +260,22 @@ Immutable evidence for exactly one controlled Campaign transition from `Proofing
 
 While a released Campaign remains in `Ready for Print`, `Sent to Printer`, `Mailed or Published`, or `Completed`, Campaign Slot and Placement composition plus all artwork evidence are protected from meaningful mutation. New payment requirements and waivers are also blocked. A new allocation reversal is blocked exactly at `Ready for Print`; receipts, clearances, and allocations remain permitted. Release evidence survives cancellation.
 
+### Campaign Production Package
+
+Immutable parent evidence for the single printer-ready package derived from one Campaign Production Release. Required attributes are identifier, organization, Campaign, exact production-release identity, organization-scoped operation ID, fixed package and manifest versions, immutable manifest JSON and SHA-256 digest, package fingerprint SHA-256, exact aggregate asset count and byte total, creation timestamp, and creating membership. One package exists per production release; its first creation is allowed only while the Campaign is `Ready for Print`. Update and delete are prohibited.
+
+The manifest is a historical snapshot rather than current display data. It contains Campaign print metadata, every structured production specification, production notes, release timestamp, deterministic slot order, advertiser name at package creation, and deterministic artwork entries. It excludes financial/payment evidence, customer contacts, internal evidence identifiers, and Storage locators. A later advertiser rename changes current display metadata but never rewrites the manifest.
+
+### Campaign Production Package Asset
+
+Immutable child evidence for one exact source Artwork Asset in a Campaign Production Package. Required attributes are organization, parent package, source Artwork Asset, exact Storage object identifier and version, deterministic slot and asset sequences, export-safe logical package path, and SHA-256 of the exact bytes. The child does not copy the raw Storage bucket or object path. Source linkage, package-local path, and sequence uniqueness prevent duplicate or ambiguous evidence. Parent and children remain private evidence tables with no browser or service-role table access.
+
+### Campaign Printer Submission
+
+Immutable evidence for the single manual printer handoff of one Campaign Production Package. Required attributes are identifier, organization, exact Campaign/release/package lineage, organization-scoped operation ID, fixed source `Ready for Print` and target `Sent to Printer`, submission timestamp, submitting membership, normalized submission method, normalized printer name, optional external reference, and request fingerprint SHA-256. Accepted methods are `email`, `printer_portal`, `secure_file_transfer`, and `other`. Exactly one submission exists per package and release; update, delete, replacement, and resubmission are prohibited.
+
+The dedicated submission workflow inserts this evidence, performs the protected Campaign transition, and records one printer-submission audit atomically. Exact replay returns the historical record after forward progression or cancellation. Cancellation preserves the package, its assets, the submission, and their audits, while blocking new downloads and submission.
+
 ## Operations and history
 
 ### Task

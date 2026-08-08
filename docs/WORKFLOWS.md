@@ -253,25 +253,41 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 **Outcome:** A reproducible production set is ready for printer submission, backed by immutable release evidence. The generic campaign transition remains incapable of this edge.
 
-## 16. Send campaign to printer
+## 16. Create and securely download the production package
 
 **Actors:** Owner, Administrator, Designer.
 
-**Preconditions:** Campaign is Ready for Print.
+**Preconditions:** Campaign is exactly Ready for Print, has one valid immutable Phase D production release, has no existing production package, and the released source artwork and private Storage evidence still match.
 
 **Steps:**
 
-1. Confirm printer, production package/version manifest, quantity, send timestamp, and expected completion.
-2. Record printer confirmation/reference or mark confirmation pending.
-3. Change status to Sent to Printer.
-4. Create follow-up Task if confirmation is missing.
-5. Append audit/activity events.
+1. The operator supplies all structured manufacturing specifications and optional printer-facing notes. The browser creates an operation UUID only for the first valid submission and keeps it outside the DOM.
+2. Trusted server orchestration derives Organization and actor from selected authenticated context, obtains the released source graph, downloads each exact private Storage object, and verifies its MIME type, byte count, object identity/version, and SHA-256.
+3. The finalizer locks the Campaign first, locks the remaining source graph in deterministic class/identity order, and revalidates the graph, advertiser-name snapshot, Storage evidence, deterministic manifest, manifest digest, ordered package fingerprint, and aggregate count/bytes.
+4. First success atomically inserts one immutable package parent, the exact ordered child evidence, and one `campaign.production_package_created` audit. Exact replay returns without rehashing, reinserting, or auditing.
+5. Authorized downloads use only Campaign ID and deterministic slot/asset sequences. The manifest and each asset are independently integrity-checked through trusted server routes. No signed URL or browser-supplied Storage path is used.
 
-**Outcome:** Production handoff and exact submitted artwork are traceable.
+**Outcome:** The Campaign remains Ready for Print with one immutable, integrity-verifiable production package. Manifest and individual asset downloads are available; ZIP export is deferred.
 
-## 17. Mark mailed or published
+## 17. Submit campaign to printer
 
-**Actors:** Owner, Administrator; authorized production staff.
+**Actors:** Owner, Administrator, Designer.
+
+**Preconditions:** Campaign is exactly Ready for Print and has one valid immutable production release and its one immutable production package.
+
+**Steps:**
+
+1. Enter a normalized printer name, choose exactly `email`, `printer_portal`, `secure_file_transfer`, or `other`, and optionally enter a non-sensitive external reference.
+2. The browser creates an independent operation UUID only for the first valid submission and keeps it outside the DOM. Trusted context supplies Organization, actor, role, and submitting membership.
+3. `submit_campaign_to_printer` locks the Campaign first, validates exact release/package lineage and the one-submission invariant, and fingerprints the normalized request.
+4. First success atomically inserts immutable submission evidence, changes exactly `Ready for Print -> Sent to Printer`, and appends one `campaign.printer_submitted` audit. It creates no generic status-change audit.
+5. Exact retry returns the historical submission without another transition, evidence row, or audit. The generic transition RPC and direct Campaign update cannot perform this edge.
+
+**Outcome:** The Campaign is Sent to Printer through the sole application-semantic mutation path and retains secure package downloads.
+
+## 18. Mark mailed or published
+
+**Actors:** Owner, Administrator.
 
 **Preconditions:** Campaign is Sent to Printer; mailing/publication occurred.
 
@@ -284,7 +300,7 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 **Outcome:** Delivery/publication is evidenced, not inferred from scheduled date.
 
-## 18. Complete campaign
+## 19. Complete campaign
 
 **Actors:** Owner, Administrator.
 
@@ -300,7 +316,7 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 **Outcome:** Operations are closed while finance history and balances remain active.
 
-## 19. Create renewal opportunity
+## 20. Create renewal opportunity
 
 **Actors:** Owner, Administrator, Sales Manager, assigned Salesperson; System may suggest.
 
@@ -316,7 +332,7 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 **Outcome:** Renewal is a new trackable sale without rewriting the original history.
 
-## 20. Cancel reservation and release inventory
+## 21. Cancel reservation and release inventory
 
 **Actors:** Owner, Administrator, Sales Manager; assigned Salesperson for Held/Reserved if policy permits.
 
@@ -336,9 +352,9 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 ## Edge-case operating behavior
 
-Campaign cancellation is a separate destructive workflow rather than a status shortcut. It requires confirmation and a preserved reason, rejects a repeated request after the campaign becomes terminal, and atomically audits every canceled placement, lost opportunity, and slot actually released. Owner and Administrator may cancel a production Campaign; Sales Manager remains limited to Draft, Selling, and Artwork Collection. Cancellation after release preserves immutable release evidence and exact historical replay. No Phase D reopen workflow exists.
+Campaign cancellation is a separate destructive workflow rather than a status shortcut. It requires confirmation and a preserved reason, rejects a repeated request after the campaign becomes terminal, and atomically audits every canceled placement, lost opportunity, and slot actually released. Owner and Administrator may cancel a production Campaign; Sales Manager remains limited to Draft, Selling, and Artwork Collection. Cancellation after package creation preserves the release, package, package assets, and package audit, while blocking new downloads and submission. Cancellation after submission also preserves the immutable submission and printer audit. Exact package/submission replay remains historical, and no reopen workflow exists. An already-authorized in-flight asset download may finish if cancellation commits afterward.
 
-After a successful release, Slot/Placement composition and artwork evidence are immutable through the protected forward production states. New payment requirements and waivers are blocked. New reversals are blocked exactly at Ready for Print, while receipts, clearances, and allocations remain allowed. Reversal policy beyond Ready for Print remains future work.
+After a successful release, Slot/Placement composition and artwork evidence are immutable through the protected forward production states. New payment requirements and waivers are blocked. New reversals are blocked exactly at Ready for Print, while receipts, clearances, and allocations remain allowed. Reversal policy beyond Ready for Print remains future work. The only controlled forward production path is `Proofing -> release -> Ready for Print -> package creation -> manifest/assets -> printer submission -> Sent to Printer -> Mailed or Published -> Completed`, with Owner/Administrator cancellation branches before completion.
 
 | Edge case | Required behavior |
 |---|---|

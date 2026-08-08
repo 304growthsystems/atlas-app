@@ -94,7 +94,7 @@ Portal-only access to Advertisers granted through separate active Advertiser Por
 | Override category conflict | ✓ | ✓ | L | — | — | — | — | Sales Manager permission requires founder approval |
 | Advance sales-stage campaign statuses | ✓ | ✓ | ✓ | — | V | V | — | Draft through Proofing, subject to gates |
 | Release to Ready for Print | ✓ | ✓ | — | — | ✓ | — | — | Dedicated atomic release RPC only; generic transition denied |
-| Mark Sent to Printer | ✓ | ✓ | — | — | ✓ | — | — | Submission details required |
+| Mark Sent to Printer | ✓ | ✓ | — | — | ✓ | — | — | Dedicated atomic submission RPC and immutable package required; generic transition denied |
 | Mark Mailed/Published | ✓ | ✓ | — | — | — | — | — | Must record evidence |
 | Complete Campaign | ✓ | ✓ | — | — | — | V | — | Closeout gate required |
 | Cancel Campaign | ✓ | ✓ | L | — | — | — | — | Manager only in Draft/Selling/Artwork Collection; Owner/Admin in any nonterminal state |
@@ -170,6 +170,25 @@ This table is the exact implemented authority for Phase D and supersedes broader
 The production-readiness view is advisory and authenticated-only. Owner, Administrator, and Finance receive precise safe financial blocker classes and the aggregate conflict indicator. Sales Manager and Designer receive only coarse `financial_not_ready`, no financially satisfied count, no amounts, no evidence identifiers, and no hidden-financial-conflict oracle. The view cannot mutate or release a Campaign.
 
 Every Phase D operation denies unauthenticated callers, inactive users/memberships/Organizations, foreign-Organization identifiers, wrong-selected-Organization context, ambiguous membership context, and unsupported roles. Direct browser and service-role access to financial, confirmation, and production-release evidence tables is denied; authenticated execution of a named RPC does not grant direct table authority.
+
+## Implemented Phase E production-handoff matrix
+
+`Yes` requires one active membership in the selected active Organization, an active profile, valid tenant-scoped inputs, the required current Campaign state, and valid immutable evidence. Assigned and unassigned Salespeople have the same Phase E denial.
+
+| Operation | Owner | Administrator | Finance | Sales Manager | Designer | Assigned Salesperson | Unassigned Salesperson | Advertiser |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| View production readiness | Yes | Yes | Yes | Yes | Yes | No | No | No |
+| Release to Ready for Print | Yes | Yes | No | No | Yes | No | No | No |
+| Create production package | Yes | Yes | No | No | Yes | No | No | No |
+| Read/download production package | Yes | Yes | No | No | Yes | No | No | No |
+| Submit to printer | Yes | Yes | No | No | Yes | No | No | No |
+| Generic Ready for Print to Sent to Printer | No | No | No | No | No | No | No | No |
+| Cancel Ready for Print Campaign | Yes | Yes | No | No | No | No | No | No |
+| Cancel Sent to Printer Campaign | Yes | Yes | No | No | No | No | No | No |
+| Advance Sent to Printer to Mailed or Published | Yes | Yes | No | No | No | No | No | No |
+| Advance Mailed or Published to Completed | Yes | Yes | No | No | No | No | No | No |
+
+Production package and printer-submission evidence tables have RLS enabled, zero policies, and no direct `PUBLIC`, `anon`, `authenticated`, or `service_role` table privileges. Package preparation/finalization and exact asset resolution are trusted service boundaries; authenticated browser execution is limited to the export-safe package read and dedicated printer-submission RPC. Unauthorized roles retain normal permitted Campaign access but receive no package loader, package details, downloads, or controls.
 
 ## Task, activity, and audit permissions
 

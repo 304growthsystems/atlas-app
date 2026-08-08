@@ -236,6 +236,10 @@ The following must be checked transactionally or by continuous reconciliation:
 - Reversal behavior beyond `Ready for Print` is future policy; Phase D does not infer it.
 - Controlled Owner/Administrator cancellation does not delete or rewrite financial or production-release evidence.
 
+## Phase E export boundary
+
+The immutable Phase D Campaign Production Release remains the sole financial-readiness authority for Phase E. Production-package manifests, package asset evidence, secure downloads, and printer-submission evidence must exclude payment details and financial evidence, including receipt, clearance, allocation, reversal, requirement, waiver, invoice, price, cost, and margin data. Phase E does not recalculate or export financial authority; it consumes the immutable Phase D release result.
+
 ## Open questions requiring founder approval
 
 1. Are taxes, discounts, write-offs, credit notes, and non-placement invoice lines required in Version 1?

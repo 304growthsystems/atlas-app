@@ -62,8 +62,8 @@ Example: “Smith Dental LLC” participating in three postcards remains one Adv
 | Selling | Artwork Collection, Canceled | Normal progression begins after sales work; unsold slots may remain |
 | Artwork Collection | Proofing, Selling, Canceled | Proofing requires artwork submitted for every active confirmed placement |
 | Proofing | Ready for Print, Canceled | Ready for Print is available only through the dedicated production-release RPC; no generic transition or backward transition is accepted |
-| Ready for Print | Sent to Printer, Canceled | No reopen/backward workflow exists in Phase D |
-| Sent to Printer | Mailed or Published, Canceled | Printer submission must be recorded |
+| Ready for Print | Sent to Printer, Canceled | Sent to Printer is available only through the dedicated printer-submission RPC and requires an immutable package; no generic transition or backward transition is accepted |
+| Sent to Printer | Mailed or Published, Canceled | The immutable printer submission is preserved; later progression remains generic for Owner/Administrator |
 | Mailed or Published | Completed | Mailing/publication confirmation required |
 | Completed | — | Terminal in normal operation |
 | Canceled | — | Terminal; restoration requires a future explicit policy |
@@ -77,9 +77,9 @@ Example: “Smith Dental LLC” participating in three postcards remains one Adv
 - Every included Placement has one full-sale-price payment requirement satisfied by cleared allocations net of reversals, or one valid immutable full waiver.
 - Artwork and financial evidence conflicts fail closed.
 
-`Sent to Printer` records printer, timestamp, submitting user, and confirmation/reference when available. `Mailed or Published` records confirmation timestamp and evidence/reference. `Completed` requires mailed/published status and completion of required closeout processing.
+`Sent to Printer` requires one immutable production package and records one immutable submission with the exact Campaign/release/package lineage, submitting membership, normalized method and printer name, optional external reference, request fingerprint, and timestamp. `Mailed or Published` records confirmation timestamp and evidence/reference. `Completed` requires mailed/published status and completion of required closeout processing.
 
-Owner, Administrator, or Designer may release a Campaign to Ready for Print only through `release_campaign_to_ready_for_print`, and may later mark it Sent to Printer. Only Owner or Administrator may mark Mailed or Published and Completed. `transition_campaign_status` always denies `Proofing -> Ready for Print`.
+Owner, Administrator, or Designer may release a Campaign to Ready for Print only through `release_campaign_to_ready_for_print`, create its package only through the accepted production-package orchestration, and mark it Sent to Printer only through `submit_campaign_to_printer`. Only Owner or Administrator may mark Mailed or Published and Completed. `transition_campaign_status` always denies both protected production edges, including after a competing dedicated operation wins the Campaign lock.
 
 Automated status advancement is not approved; the system enforces gates when an authorized user advances status.
 
@@ -241,7 +241,20 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 - New payment requirements and full waivers are blocked in protected forward states.
 - A new allocation reversal is blocked exactly at `Ready for Print`; reversal policy beyond that state remains future work.
 - Receipt recording, receipt clearance, and allocation remain allowed because they do not weaken the evidence used for release.
-- Owner or Administrator may still use controlled cancellation. Historical release evidence and exact replay survive cancellation.
+- Owner or Administrator may still use controlled cancellation. Historical release, package, package-asset, submission, and audit evidence survive cancellation, as does exact historical replay.
+
+## Phase E production package and printer handoff
+
+- One and only one immutable production package may exist for a Campaign Production Release. The first attempt requires a valid immutable Phase D release, Campaign status exactly `Ready for Print`, and an active Owner, Administrator, or Designer in the selected Organization.
+- Package preparation downloads the actual private Storage bytes on the server, verifies exact MIME type and byte count, streams SHA-256 over those bytes, and then atomically re-locks and revalidates the Campaign-first source graph, advertiser snapshot, Storage object identifier/version/metadata, manifest digest, package fingerprint, parent, children, and one creation audit.
+- The manifest contains `finished_width`, `finished_height`, `dimension_unit`, `bleed`, `safe_margin`, `printed_sides`, `color_mode`, `minimum_resolution_dpi`, `stock_substrate`, `finish_coating`, `output_profile`, `preferred_print_method`, `proof_type`, `quantity_tolerance_percent`, and printer-facing `notes`. Optional values are deterministic `null` values.
+- Dimensions, bleed, safe margin, and quantity tolerance are canonical decimal strings validated with scaled-integer semantics. Printed sides and DPI are strict bounded integers. Byte totals use bigint-safe representation. Browser floating-point arithmetic never authorizes creation or submission.
+- The package contains no financial/payment evidence, receipt or waiver evidence, customer contact data, or raw Storage path. Its immutable child evidence captures source Artwork Asset, exact Storage object identifier/version, deterministic sequences, logical export path, and SHA-256.
+- Package reads and downloads are limited to Owner, Administrator, and Designer while current Campaign status is `Ready for Print`, `Sent to Printer`, `Mailed or Published`, or `Completed`. Cancellation blocks new reads/downloads. Manifest digest, aggregate count and bytes, current Storage evidence, and downloaded asset SHA-256 are reverified; download routes are private, no-store, `nosniff`, and mutation-free.
+- Printer submission requires Campaign status exactly `Ready for Print`, the valid immutable release and package, and one of `email`, `printer_portal`, `secure_file_transfer`, or `other`. First success inserts one immutable submission, changes exactly `Ready for Print -> Sent to Printer`, and emits one `campaign.printer_submitted` audit with no generic status-change audit.
+- Exact package or submission retry returns the historical first result without new evidence or audit, including after later progression or cancellation. Changed reuse of a successful operation ID conflicts. A failed transaction leaves no evidence and its operation ID remains retryable. A different operation for the same release/package cannot replace or resubmit it.
+- Cancellation before submission preserves the package, assets, and package-created audit but blocks submission and new downloads. Cancellation after submission additionally preserves submission evidence and printer audit. No cancellation branch reopens, replaces, or deletes production evidence.
+- Current advertiser display names may change after package creation; the manifest retains the historical advertiser-name snapshot. Protected artwork lineage cannot be changed in the normal released lifecycle, and Storage replacement is detected rather than silently accepted.
 
 ## Open questions requiring founder approval
 

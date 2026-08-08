@@ -10,7 +10,7 @@ Campaign cancellation requires explicit confirmation and a nonblank reason of at
 
 Owner and Administrator may perform every valid campaign transition. Sales Manager may advance Draft through Selling and Artwork Collection to Proofing, and may cancel only before production (Draft, Selling, or Artwork Collection). Designer may move Proofing to Ready for Print and Ready for Print to Sent to Printer. Only Owner or Administrator may mark Mailed/Published or Completed, or cancel at/after Proofing. Campaign cost and gross-margin reporting is limited to Owner, Administrator, and Finance; sales roles receive sales/revenue metrics without cost breakdowns, and Designer receives no financial-margin or cost data.
 
-The generic `Proofing -> Ready for Print` authority described above is superseded by FD-017. Owner, Administrator, and Designer retain production-release authority only through the dedicated controlled release workflow.
+The two generic production-handoff authorities described above are superseded by FD-017 and FD-019. Owner, Administrator, and Designer retain authority for `Proofing -> Ready for Print` only through the controlled release workflow and for `Ready for Print -> Sent to Printer` only through the controlled printer-submission workflow.
 
 ## Record conventions
 
@@ -84,7 +84,7 @@ This is the authoritative decision log for approved Project Atlas business polic
 
 **Decision:** Owner, Administrator, and Designer may mark Ready for Print after all gates and may mark Sent to Printer. Only Owner and Administrator may mark Mailed or Published and Completed.
 
-**Clarification:** FD-017 supersedes only the mutation path for marking Ready for Print. The same three roles use the dedicated release RPC; the generic campaign-transition path is forbidden. Their later `Ready for Print -> Sent to Printer` authority is unchanged.
+**Clarification:** FD-017 supersedes the mutation path for marking Ready for Print, and FD-019 supersedes the mutation path for marking Sent to Printer. The same three roles retain authority, but each protected edge requires its dedicated evidence-writing workflow; the generic campaign-transition path is forbidden.
 
 **Reasoning:** Designers can control artwork/production handoff, while fulfillment confirmation and final organizational closeout remain accountable operational decisions.
 
@@ -135,3 +135,15 @@ Release requires authoritative campaign data, including mailing quantity greater
 House Ads are unsupported for the first production release. Phase D defines no reopen workflow; Canceled and Completed remain terminal. Designer and Sales Manager readiness views expose only coarse financial readiness, never amounts or financial-evidence identity.
 
 **Reasoning:** Release must remain durable without preventing valid post-release bookkeeping. Narrow guards protect the evidence that justified production while leaving later reversal policy and any future House Ad or reopen workflow explicit future decisions.
+
+## FD-019 - Phase E production package and printer handoff
+
+**Decision:** Each immutable Phase D Campaign Production Release may have exactly one immutable production package. First creation is allowed only while the Campaign is exactly `Ready for Print`, by an active selected-workspace Owner, Administrator, or Designer. The package contains a deterministic manifest and ordered asset evidence: structured manufacturing specifications, printer-facing production notes, exact released artwork lineage, exact private Storage object identifier and version, byte count and MIME type, one SHA-256 digest per asset, a manifest SHA-256 digest, and a package fingerprint over the manifest digest and ordered asset evidence. Optional specifications are deterministic `null` values. Financial/payment evidence, customer contact data, and raw Storage paths are excluded.
+
+Exact operation-ID replay returns the historical package without re-downloading or rehashing assets, inserting evidence, or creating another audit event. Changed reuse conflicts. Package replacement, reopening, and re-release are unsupported. The first export surface is one integrity-checked manifest download plus individually integrity-checked asset downloads through trusted server routes; ZIP is deferred. Cancellation preserves immutable evidence but blocks new downloads and printer submission. An already-authorized in-flight download may finish if cancellation commits afterward.
+
+After a valid package exists, the same three production roles may record exactly one immutable manual printer submission through `submit_campaign_to_printer`. Accepted methods are `email`, `printer_portal`, `secure_file_transfer`, and `other`. The submission records exact Campaign/release/package lineage, submitting membership, normalized method and printer name, optional normalized external reference, request fingerprint, timestamp, and fixed `Ready for Print -> Sent to Printer` edge. First success atomically records evidence, advances the Campaign, and emits one `campaign.printer_submitted` audit event; the generic status RPC and direct Campaign update cannot perform this edge. Exact replay remains historical after later progression or cancellation; resubmission is unsupported.
+
+**Reasoning:** A single immutable package and submission make the handoff reproducible, attributable, and race-safe without introducing a vendor subsystem. The controlled forward path is `Proofing -> release -> Ready for Print -> package -> secure manifest/assets -> printer submission -> Sent to Printer -> Mailed or Published -> Completed`.
+
+**Accepted limitations and future work:** House Ads, reopen/re-release, package replacement, resubmission, ZIP export, printer/vendor APIs, USPS or other mailing integration, mailing-list export, shipment tracking, automated notifications, production scheduling, and printer vendor/account management are unsupported. A per-asset server download may materialize one Blob of up to 100 MiB. Privileged infrastructure administrators must protect private Storage.
