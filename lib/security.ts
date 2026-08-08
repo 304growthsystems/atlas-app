@@ -6,7 +6,7 @@ export const CAMPAIGN_TRANSITIONS:Record<string,Partial<Record<InternalRole,stri
   selling:{owner:["artwork_collection"],administrator:["artwork_collection"],sales_manager:["artwork_collection"]},
   artwork_collection:{owner:["proofing"],administrator:["proofing"],sales_manager:["proofing"]},
   proofing:{owner:[],administrator:[],designer:[]},
-  ready_for_print:{owner:["sent_to_printer"],administrator:["sent_to_printer"],designer:["sent_to_printer"]},
+  ready_for_print:{owner:[],administrator:[],designer:[]},
   sent_to_printer:{owner:["mailed_or_published"],administrator:["mailed_or_published"]},
   mailed_or_published:{owner:["completed"],administrator:["completed"]},
 };

@@ -741,6 +741,7 @@ from d3b4_cases as fixture
 where fixture.should_release;
 reset role;
 
+set local session_replication_role = replica;
 update public.campaigns as campaign set status = target.status
 from (values
   ('protected_sent', 'sent_to_printer'::public.campaign_status),
@@ -757,6 +758,7 @@ from (values
 ) as target(label, status)
 join d3b4_cases as fixture on fixture.label = target.label
 where campaign.id = fixture.campaign_id;
+set local session_replication_role = origin;
 
 select ok(
   public.is_campaign_in_protected_production_state(
@@ -1433,15 +1435,23 @@ select lives_ok(
 -- Accepted forward transitions remain available and keep guards active.
 set local request.jwt.claim.sub = 'd3b40000-0000-0000-0000-000000000003';
 set local role authenticated;
-select lives_ok(
+select throws_ok(
   pg_catalog.format(
     'select public.transition_campaign_status(%L::uuid,%L::uuid,''sent_to_printer'')',
     'd3b41000-0000-0000-0000-000000000001', fixture.campaign_id
   ),
-  'Designer retains ready_for_print to sent_to_printer transition'
+  '55000', 'CAMPAIGN_PRINTER_SUBMISSION_RPC_REQUIRED',
+  'Designer must use the dedicated printer-submission RPC'
 )
 from d3b4_cases as fixture where fixture.label = 'forward';
+reset role;
+set local session_replication_role = replica;
+update public.campaigns as campaign set status = 'sent_to_printer'
+from d3b4_cases as fixture
+where fixture.label = 'forward' and campaign.id = fixture.campaign_id;
+set local session_replication_role = origin;
 set local request.jwt.claim.sub = 'd3b40000-0000-0000-0000-000000000001';
+set local role authenticated;
 select lives_ok(
   pg_catalog.format(
     'select public.transition_campaign_status(%L::uuid,%L::uuid,''mailed_or_published'')',

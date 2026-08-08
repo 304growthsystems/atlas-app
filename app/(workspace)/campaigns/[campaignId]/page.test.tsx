@@ -348,7 +348,7 @@ describe("campaign detail page", () => {
     expect(html).not.toContain("ready_for_print");
   });
 
-  it("preserves generic transitions outside the protected production-release edge", async () => {
+  it("removes printer submission while preserving unprotected generic transitions", async () => {
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({
         campaign: {
@@ -369,7 +369,30 @@ describe("campaign detail page", () => {
       }),
     );
     html = await renderPage();
-    expect(html).toContain("Generic transitions: sent_to_printer");
+    expect(html).toContain("Generic transitions: ");
+    expect(html).not.toContain("sent_to_printer");
+
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        campaign: {
+          ...detailData().campaign,
+          status: "sent_to_printer",
+        },
+      }),
+    );
+    html = await renderPage();
+    expect(html).toContain("Generic transitions: mailed_or_published");
+
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        campaign: {
+          ...detailData().campaign,
+          status: "mailed_or_published",
+        },
+      }),
+    );
+    html = await renderPage();
+    expect(html).toContain("Generic transitions: completed");
 
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({

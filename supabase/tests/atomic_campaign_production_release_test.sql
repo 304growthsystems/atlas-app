@@ -729,11 +729,13 @@ select results_eq(
   'exact replay returns the original historical release result'
 );
 
+set local session_replication_role = replica;
 update public.campaigns as campaign
 set status = 'sent_to_printer'
 from d3b3_cases as fixture
 where fixture.label = 'owner'
   and campaign.id = fixture.campaign_id;
+set local session_replication_role = origin;
 set local role authenticated;
 select results_eq(
   $$
