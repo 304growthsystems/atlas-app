@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 
@@ -21,13 +21,41 @@ const competingConfirmationOperationB = randomUUID();
 const cancellationConfirmationOperationId = randomUUID();
 const reversalConfirmationOperationId = randomUUID();
 const paymentReversalOperationId = randomUUID();
-const productionProbeNames = [
+const phaseDProductionProbeNames = [
   "duplicateRelease",
   "genericTransition",
   "controlledCancellation",
   "paymentReversal",
   "artworkRevision",
   "slotMutation",
+];
+const phaseEProductionProbeNames = [
+  "e6PackageDuplicate",
+  "e6PackageDifferent",
+  "e6PackageOperationReuseA",
+  "e6PackageOperationReuseB",
+  "e6PackageCancelCancellationFirst",
+  "e6PackageCancelPackageFirst",
+  "e6PackageSubmissionSubmissionFirst",
+  "e6PackageSubmissionPackageFirst",
+  "e6AdvertiserRename",
+  "e6ArtworkMutation",
+  "e6StorageMutation",
+  "e6SubmissionDuplicate",
+  "e6SubmissionDifferent",
+  "e6SubmissionOperationReuseA",
+  "e6SubmissionOperationReuseB",
+  "e6SubmissionCancelCancellationFirst",
+  "e6SubmissionCancelSubmissionFirst",
+  "e6SubmissionGeneric",
+  "e6SubmissionDirect",
+  "e6SubmissionMailed",
+  "e6LifecycleReplay",
+  "e6CanceledReplay",
+];
+const productionProbeNames = [
+  ...phaseDProductionProbeNames,
+  ...phaseEProductionProbeNames,
 ];
 const productionFixtures = Object.fromEntries(productionProbeNames.map((name) => [name, {
   campaignId: randomUUID(),
@@ -39,11 +67,16 @@ const productionFixtures = Object.fromEntries(productionProbeNames.map((name) =>
   versionId: randomUUID(),
   reviewId: randomUUID(),
   assetId: randomUUID(),
+  storageObjectId: randomUUID(),
   requirementId: randomUUID(),
   receiptId: randomUUID(),
   clearanceId: randomUUID(),
   allocationId: randomUUID(),
   releaseOperationId: randomUUID(),
+  packageOperationA: randomUUID(),
+  packageOperationB: randomUUID(),
+  submissionOperationA: randomUUID(),
+  submissionOperationB: randomUUID(),
   reversalOperationId: randomUUID(),
   laterVersionId: randomUUID(),
 }]));
@@ -51,6 +84,57 @@ const cli = process.platform === "win32" ? "npx.cmd" : "npx";
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 const jsonb = (value) => `${quote(JSON.stringify(value))}::jsonb`;
+const sha256Hex = (value) => createHash("sha256").update(value).digest("hex");
+
+const canonicalJson = (value) => {
+  if (value === null || typeof value === "boolean" || typeof value === "string" || typeof value === "number") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+};
+
+const productionPackageSpecifications = {
+  finished_width: "9",
+  finished_height: "12.25",
+  dimension_unit: "in",
+  bleed: "0.125",
+  safe_margin: "0.25",
+  printed_sides: 2,
+  color_mode: "CMYK",
+  minimum_resolution_dpi: 300,
+  stock_substrate: "Gloss cover",
+  finish_coating: "Aqueous",
+  output_profile: null,
+  preferred_print_method: null,
+  proof_type: null,
+  quantity_tolerance_percent: null,
+  notes: null,
+};
+
+const extensionForMime = (mimeType) => ({
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+  "application/pdf": "pdf",
+})[mimeType];
+
+const safeProductionPathComponent = (value, fallback) => {
+  let component = value.normalize("NFKC").toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "")
+    .slice(0, 60).replace(/-+$/gu, "");
+  if (!component) component = fallback;
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/u.test(component)) component = `safe-${component}`;
+  return component;
+};
+
+const productionPackagePath = (slot, asset) => {
+  const slotNumber = String(slot.slot_sequence).padStart(3, "0");
+  const assetNumber = String(asset.asset_sequence).padStart(2, "0");
+  return `artwork/slot-${slotNumber}-${safeProductionPathComponent(slot.identifier, `slot-${slotNumber}`)}/${assetNumber}-${safeProductionPathComponent(asset.asset_role, `asset-${assetNumber}`)}.${extensionForMime(asset.mime_type)}`;
+};
 
 function localSupabaseConfiguration() {
   let url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -120,19 +204,61 @@ const authenticatedSql = (statement) => `
   rollback;
 `;
 
-const race = async (name, statements, verify, acceptableFailures, assertOutcome) => {
-  const results = await Promise.all(statements.map((statement) => psql(`
-    set default_transaction_isolation='read committed';
-    set lock_timeout='5s';
-    set statement_timeout='10s';
-    set request.jwt.claim.sub=${quote(fixtureUserId)};
-    set role authenticated;
-    ${statement}
-  `)));
+const concurrentSql = (statement) => `
+  set default_transaction_isolation='read committed';
+  set lock_timeout='5s';
+  set statement_timeout='10s';
+  set request.jwt.claim.sub=${quote(fixtureUserId)};
+  set role authenticated;
+  ${statement}
+`;
+
+const validateRaceFailures = (name, results, acceptableFailures) => {
   for (const result of results.filter((item) => !item.ok)) {
-    if (result.stderr.includes("deadlock detected") || result.stderr.includes("lock timeout")) throw new Error(`${name}: lock-order failure: ${result.stderr}`);
-    if (!acceptableFailures.some((message) => result.stderr.includes(message))) throw new Error(`${name}: unsafe failure: ${result.stderr}`);
+    if (result.stderr.includes("deadlock detected") || result.stderr.includes("lock timeout")) {
+      throw new Error(`${name}: lock-order failure: ${result.stderr}`);
+    }
+    if (!acceptableFailures.some((message) => result.stderr.includes(message))) {
+      throw new Error(`${name}: unsafe failure: ${result.stderr}`);
+    }
   }
+};
+
+const race = async (name, statements, verify, acceptableFailures, assertOutcome) => {
+  const results = await Promise.all(statements.map((statement) => psql(concurrentSql(statement))));
+  validateRaceFailures(name, results, acceptableFailures);
+  assertOutcome(results);
+  await must(`${name} committed-state verification`, verify(results));
+  console.log(`PASS: ${name}`);
+};
+
+const orderedRace = async (
+  name,
+  signalId,
+  leaderStatement,
+  followerStatement,
+  verify,
+  acceptableFailures,
+  assertOutcome,
+) => {
+  const leader = psql(concurrentSql(leaderStatement));
+  let signaled = false;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const lock = await psql(`select count(*) from pg_catalog.pg_locks where locktype='advisory' and classid=8606 and objid=${signalId} and objsubid=2 and granted;`);
+    if (!lock.ok) throw new Error(`${name}: leader synchronization failed: ${lock.stderr}`);
+    if (lock.stdout === "1") {
+      signaled = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  if (!signaled) {
+    const leaderResult = await leader;
+    throw new Error(`${name}: leader did not publish its advisory synchronization lock: ${leaderResult.stderr || leaderResult.stdout}`);
+  }
+  const follower = psql(concurrentSql(followerStatement));
+  const results = await Promise.all([leader, follower]);
+  validateRaceFailures(name, results, acceptableFailures);
   assertOutcome(results);
   await must(`${name} committed-state verification`, verify(results));
   console.log(`PASS: ${name}`);
@@ -194,8 +320,8 @@ const productionFixtureSetupSql = () => Object.entries(productionFixtures).map((
       values(${quote(fixture.reviewId)},${quote(organizationId)},${quote(fixture.placementId)},${quote(fixture.packageId)},${quote(fixture.versionId)},${quote(membershipId)},'approve');
     insert into public.artwork_assets(id,organization_id,artwork_version_id,asset_role,storage_bucket,storage_object_path,original_filename,mime_type,byte_size,metadata)
       values(${quote(fixture.assetId)},${quote(organizationId)},${quote(fixture.versionId)},'final_artwork','artwork-assets',${quote(assetPath)},'final.png','image/png',100,'{}'::jsonb);
-    insert into storage.objects(bucket_id,name,metadata)
-      values('artwork-assets',${quote(assetPath)},jsonb_build_object('size','100','mimetype','image/png'));
+    insert into storage.objects(id,bucket_id,name,metadata,version)
+      values(${quote(fixture.storageObjectId)},'artwork-assets',${quote(assetPath)},jsonb_build_object('size','100','mimetype','image/png'),${quote(`fixture-${fixture.assetId}`)});
     insert into public.artwork_print_ready_releases(organization_id,placement_id,artwork_package_id,artwork_version_id,approval_review_decision_id,releasing_membership_id)
       values(${quote(organizationId)},${quote(fixture.placementId)},${quote(fixture.packageId)},${quote(fixture.versionId)},${quote(fixture.reviewId)},${quote(membershipId)});
     insert into public.placement_payment_requirements(id,organization_id,placement_id,advertiser_id,campaign_id,required_amount_cents,currency,requirement_basis,created_by_membership_id)
@@ -218,6 +344,125 @@ const productionRecords = (fixture) => `
 `;
 
 const releaseStatement = (fixture) => `select * from public.release_campaign_to_ready_for_print(${quote(organizationId)},${quote(fixture.campaignId)},${quote(fixture.releaseOperationId)});`;
+const finalizePackageCall = (payload, operationId = payload.operationId) => `select * from public.finalize_campaign_production_package(
+  ${quote(organizationId)}::uuid,
+  ${quote(payload.campaignId)}::uuid,
+  ${quote(operationId)}::uuid,
+  ${quote(fixtureUserId)}::uuid,
+  ${jsonb(payload.manifest)},
+  ${quote(payload.manifestDigest)},
+  ${quote(payload.packageFingerprint)},
+  ${jsonb(payload.preflight)}
+);`;
+const finalizePackageStatement = (payload, operationId = payload.operationId) => `
+  reset role;
+  set role service_role;
+  ${finalizePackageCall(payload, operationId)}
+  reset role;
+`;
+const printerSubmissionStatement = (fixture, operationId = fixture.submissionOperationA) => `select * from public.submit_campaign_to_printer(
+  ${quote(organizationId)}::uuid,
+  ${quote(fixture.campaignId)}::uuid,
+  ${quote(operationId)}::uuid,
+  'email',
+  'E6 Printer',
+  'E6-REFERENCE'
+);`;
+const leaderSignal = (signalId) => `
+  select pg_catalog.pg_advisory_xact_lock(8606,${signalId});
+  select pg_catalog.pg_sleep(1.5);
+`;
+
+const preparePackagePayload = async (
+  fixture,
+  operationId = fixture.packageOperationA,
+  releaseCampaign = true,
+) => {
+  if (releaseCampaign) {
+    await must(`E6 release ${fixture.campaignId}`, concurrentSql(releaseStatement(fixture)));
+  }
+  const sourceResult = await must(`E6 source preparation ${fixture.campaignId}`, `
+    set role service_role;
+    select source_json::text from public.resolve_campaign_production_package_source(
+      ${quote(organizationId)}::uuid,
+      ${quote(fixture.campaignId)}::uuid,
+      ${quote(operationId)}::uuid,
+      ${quote(fixtureUserId)}::uuid
+    );
+    reset role;
+  `);
+  const source = JSON.parse(sourceResult.stdout);
+  const assetDigest = sha256Hex(Buffer.alloc(100, 6));
+  const preflight = [];
+  const manifestSlots = source.slots.map((slot) => ({
+    sequence: slot.slot_sequence,
+    label: slot.identifier,
+    section: slot.side_or_section,
+    advertiser_name: slot.advertiser_name,
+    artwork: slot.assets.map((asset) => {
+      const packagePath = productionPackagePath(slot, asset);
+      preflight.push({
+        source_artwork_asset_id: asset.source_artwork_asset_id,
+        storage_object_id: asset.storage_object_id,
+        storage_object_version: asset.storage_object_version,
+        slot_sequence: slot.slot_sequence,
+        asset_sequence: asset.asset_sequence,
+        package_path: packagePath,
+        mime_type: asset.mime_type,
+        byte_size: asset.byte_size,
+        sha256_checksum: assetDigest,
+        advertiser_name: slot.advertiser_name,
+      });
+      return {
+        sequence: asset.asset_sequence,
+        role: asset.asset_role,
+        path: packagePath,
+        media_type: asset.mime_type,
+        bytes: Number(asset.byte_size),
+        sha256: assetDigest,
+      };
+    }),
+  }));
+  const manifest = {
+    schema: "atlas.production-manifest.v1",
+    campaign: {
+      name: source.campaign.name,
+      territory: source.campaign.territory,
+      product_type: source.campaign.product_type,
+      publication_date: source.campaign.publication_date,
+      print_deadline: source.campaign.print_deadline,
+      mailing_quantity: source.campaign.mailing_quantity,
+      slot_count: source.campaign.slot_count,
+    },
+    production: productionPackageSpecifications,
+    release: { released_at: source.campaign.released_at },
+    slots: manifestSlots,
+  };
+  const manifestDigest = sha256Hex(canonicalJson(manifest));
+  const packageFingerprint = sha256Hex(canonicalJson({
+    manifest_sha256: manifestDigest,
+    assets: preflight.map((asset) => ({
+      path: asset.package_path,
+      sha256: asset.sha256_checksum,
+      storage_object_id: asset.storage_object_id,
+      storage_object_version: asset.storage_object_version,
+    })),
+  }));
+  return {
+    operationId,
+    campaignId: fixture.campaignId,
+    advertiserName: source.slots[0].advertiser_name,
+    manifest,
+    manifestDigest,
+    packageFingerprint,
+    preflight,
+  };
+};
+
+const createPackage = (name, payload, operationId = payload.operationId) => must(
+  name,
+  concurrentSql(finalizePackageStatement(payload, operationId)),
+);
 const productionPlacementIdsSql = () => Object.values(productionFixtures).map((fixture) => quote(fixture.placementId)).join(",");
 const productionOpportunityIdsSql = () => Object.values(productionFixtures).map((fixture) => quote(fixture.opportunityId)).join(",");
 const productionAssetPaths = () => Object.values(productionFixtures).map((fixture) => `d3b4-concurrency/${organizationId}/${fixture.assetId}.png`);
@@ -615,6 +860,440 @@ try {
     if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("D3B4 slot mutation race: expected exactly one accepted winner");
   });
 
+  const phaseEIsolation = await must("E6 isolation level", "show transaction_isolation;");
+  if (phaseEIsolation.stdout !== "read committed") throw new Error(`E6 concurrency requires READ COMMITTED isolation, found ${phaseEIsolation.stdout}`);
+  console.log("PASS: E6 probes use READ COMMITTED with 5s lock and 10s statement timeouts; ordered winner cases use advisory synchronization");
+
+  const packageDuplicate = productionFixtures.e6PackageDuplicate;
+  const packageDuplicatePayload = await preparePackagePayload(packageDuplicate);
+  await race("E6 duplicate package finalization with the same operation", [
+    finalizePackageStatement(packageDuplicatePayload),
+    finalizePackageStatement(packageDuplicatePayload),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.campaign_production_packages where campaign_id=${quote(packageDuplicate.campaignId)}::uuid)<>1 then raise exception 'E6 duplicate package invariant failed: parent count'; end if;
+    if (select count(*) from public.campaign_production_package_assets asset join public.campaign_production_packages package on package.id=asset.campaign_production_package_id where package.campaign_id=${quote(packageDuplicate.campaignId)}::uuid)<>1 then raise exception 'E6 duplicate package invariant failed: child count'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(packageDuplicate.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 then raise exception 'E6 duplicate package invariant failed: audit count'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("E6 duplicate package finalization: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`E6 duplicate package finalization: expected first success and replay, found ${replayFlags.join(",")}`);
+  });
+
+  const packageDifferent = productionFixtures.e6PackageDifferent;
+  const packageDifferentPayload = await preparePackagePayload(packageDifferent);
+  await race("E6 competing package finalizations with different operations", [
+    finalizePackageStatement(packageDifferentPayload, packageDifferent.packageOperationA),
+    finalizePackageStatement(packageDifferentPayload, packageDifferent.packageOperationB),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.campaign_production_packages where campaign_id=${quote(packageDifferent.campaignId)}::uuid)<>1 then raise exception 'E6 competing package invariant failed: parent count'; end if;
+    if (select count(*) from public.campaign_production_package_assets asset join public.campaign_production_packages package on package.id=asset.campaign_production_package_id where package.campaign_id=${quote(packageDifferent.campaignId)}::uuid)<>1 then raise exception 'E6 competing package invariant failed: child count'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(packageDifferent.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 then raise exception 'E6 competing package invariant failed: audit count'; end if;
+  end $verify$;`, ["CAMPAIGN_PRODUCTION_PACKAGE_ALREADY_EXISTS"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("E6 competing package finalizations: expected one success");
+  });
+
+  const packageOperationReuseA = productionFixtures.e6PackageOperationReuseA;
+  const packageOperationReuseB = productionFixtures.e6PackageOperationReuseB;
+  const sharedPackageOperation = packageOperationReuseA.packageOperationA;
+  const packageOperationReusePayloadA = await preparePackagePayload(packageOperationReuseA, sharedPackageOperation);
+  const packageOperationReusePayloadB = await preparePackagePayload(packageOperationReuseB, sharedPackageOperation);
+  await race("E6 package operation reuse across Campaigns", [
+    finalizePackageStatement(packageOperationReusePayloadA, sharedPackageOperation),
+    finalizePackageStatement(packageOperationReusePayloadB, sharedPackageOperation),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.campaign_production_packages where campaign_id in (${quote(packageOperationReuseA.campaignId)}::uuid,${quote(packageOperationReuseB.campaignId)}::uuid))<>1 then raise exception 'E6 package operation reuse invariant failed: parent count'; end if;
+    if (select count(*) from public.audit_events where entity_id in (${quote(packageOperationReuseA.campaignId)}::uuid,${quote(packageOperationReuseB.campaignId)}::uuid) and event_type='campaign.production_package_created')<>1 then raise exception 'E6 package operation reuse invariant failed: audit count'; end if;
+  end $verify$;`, ["CAMPAIGN_PRODUCTION_PACKAGE_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("E6 package operation reuse: expected one success and one conflict");
+  });
+
+  const packageCancelCancellationFirst = productionFixtures.e6PackageCancelCancellationFirst;
+  const packageCancelCancellationFirstPayload = await preparePackagePayload(packageCancelCancellationFirst);
+  await orderedRace(
+    "E6 package finalization versus cancellation with cancellation first",
+    1,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(packageCancelCancellationFirst.campaignId)}::uuid for update;
+      ${leaderSignal(1)}
+      set local role authenticated;
+      select * from public.cancel_campaign(${quote(organizationId)}::uuid,${quote(packageCancelCancellationFirst.campaignId)}::uuid,'E6 cancellation wins');
+      commit;`,
+    finalizePackageStatement(packageCancelCancellationFirstPayload),
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(packageCancelCancellationFirst.campaignId)}::uuid and status='canceled') then raise exception 'E6 cancellation-first package invariant failed: state'; end if;
+      if exists(select 1 from public.campaign_production_packages where campaign_id=${quote(packageCancelCancellationFirst.campaignId)}::uuid) then raise exception 'E6 cancellation-first package invariant failed: parent residue'; end if;
+      if exists(select 1 from public.audit_events where entity_id=${quote(packageCancelCancellationFirst.campaignId)}::uuid and event_type='campaign.production_package_created') then raise exception 'E6 cancellation-first package invariant failed: audit residue'; end if;
+    end $verify$;`,
+    ["CAMPAIGN_PRODUCTION_PACKAGE_SOURCE_STATUS_INVALID"],
+    (results) => {
+      if (!results[0].ok || results[1].ok) throw new Error("E6 cancellation-first package race: expected cancellation success and finalization denial");
+    },
+  );
+
+  const packageCancelPackageFirst = productionFixtures.e6PackageCancelPackageFirst;
+  const packageCancelPackageFirstPayload = await preparePackagePayload(packageCancelPackageFirst);
+  await orderedRace(
+    "E6 package finalization versus cancellation with package first",
+    2,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(packageCancelPackageFirst.campaignId)}::uuid for update;
+      ${leaderSignal(2)}
+      set local role service_role;
+      ${finalizePackageCall(packageCancelPackageFirstPayload)}
+      commit;`,
+    `select * from public.cancel_campaign(${quote(organizationId)}::uuid,${quote(packageCancelPackageFirst.campaignId)}::uuid,'E6 package wins then cancel');`,
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(packageCancelPackageFirst.campaignId)}::uuid and status='canceled') then raise exception 'E6 package-first cancellation invariant failed: state'; end if;
+      if (select count(*) from public.campaign_production_packages where campaign_id=${quote(packageCancelPackageFirst.campaignId)}::uuid)<>1 then raise exception 'E6 package-first cancellation invariant failed: parent'; end if;
+      if (select count(*) from public.campaign_production_package_assets asset join public.campaign_production_packages package on package.id=asset.campaign_production_package_id where package.campaign_id=${quote(packageCancelPackageFirst.campaignId)}::uuid)<>1 then raise exception 'E6 package-first cancellation invariant failed: child'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(packageCancelPackageFirst.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 then raise exception 'E6 package-first cancellation invariant failed: package audit'; end if;
+    end $verify$;`,
+    [],
+    (results) => {
+      if (results.some((result) => !result.ok)) throw new Error("E6 package-first cancellation race: both serialized operations must succeed");
+    },
+  );
+
+  const packageSubmissionSubmissionFirst = productionFixtures.e6PackageSubmissionSubmissionFirst;
+  const packageSubmissionSubmissionFirstPayload = await preparePackagePayload(packageSubmissionSubmissionFirst);
+  await orderedRace(
+    "E6 package finalization versus submission with missing-package submission first",
+    3,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(packageSubmissionSubmissionFirst.campaignId)}::uuid for update;
+      ${leaderSignal(3)}
+      set local role authenticated;
+      ${printerSubmissionStatement(packageSubmissionSubmissionFirst)}
+      commit;`,
+    finalizePackageStatement(packageSubmissionSubmissionFirstPayload),
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(packageSubmissionSubmissionFirst.campaignId)}::uuid and status='ready_for_print') then raise exception 'E6 missing-package submission-first invariant failed: state'; end if;
+      if (select count(*) from public.campaign_production_packages where campaign_id=${quote(packageSubmissionSubmissionFirst.campaignId)}::uuid)<>1 then raise exception 'E6 missing-package submission-first invariant failed: package'; end if;
+      if exists(select 1 from public.campaign_printer_submissions where campaign_id=${quote(packageSubmissionSubmissionFirst.campaignId)}::uuid) then raise exception 'E6 missing-package submission-first invariant failed: submission residue'; end if;
+    end $verify$;`,
+    ["CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED"],
+    (results) => {
+      if (results[0].ok || !results[1].ok) throw new Error("E6 missing-package submission-first race: expected retryable submission denial and package success");
+    },
+  );
+  await must("E6 retry missing-package submission operation", concurrentSql(printerSubmissionStatement(packageSubmissionSubmissionFirst)));
+  await must("E6 verify missing-package submission operation reuse", `do $verify$ begin
+    if not exists(select 1 from public.campaigns where id=${quote(packageSubmissionSubmissionFirst.campaignId)}::uuid and status='sent_to_printer') then raise exception 'E6 reusable submission operation did not advance'; end if;
+    if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(packageSubmissionSubmissionFirst.campaignId)}::uuid)<>1 then raise exception 'E6 reusable submission operation evidence count'; end if;
+  end $verify$;`);
+
+  const packageSubmissionPackageFirst = productionFixtures.e6PackageSubmissionPackageFirst;
+  const packageSubmissionPackageFirstPayload = await preparePackagePayload(packageSubmissionPackageFirst);
+  await orderedRace(
+    "E6 package finalization versus submission with package first",
+    4,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(packageSubmissionPackageFirst.campaignId)}::uuid for update;
+      ${leaderSignal(4)}
+      set local role service_role;
+      ${finalizePackageCall(packageSubmissionPackageFirstPayload)}
+      commit;`,
+    printerSubmissionStatement(packageSubmissionPackageFirst),
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(packageSubmissionPackageFirst.campaignId)}::uuid and status='sent_to_printer') then raise exception 'E6 package-first submission invariant failed: state'; end if;
+      if (select count(*) from public.campaign_production_packages where campaign_id=${quote(packageSubmissionPackageFirst.campaignId)}::uuid)<>1 or (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(packageSubmissionPackageFirst.campaignId)}::uuid)<>1 then raise exception 'E6 package-first submission invariant failed: evidence'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(packageSubmissionPackageFirst.campaignId)}::uuid and event_type in ('campaign.production_package_created','campaign.printer_submitted'))<>2 then raise exception 'E6 package-first submission invariant failed: audit'; end if;
+    end $verify$;`,
+    [],
+    (results) => {
+      if (results.some((result) => !result.ok)) throw new Error("E6 package-first submission race: both serialized operations must succeed");
+    },
+  );
+
+  const advertiserRename = productionFixtures.e6AdvertiserRename;
+  const advertiserRenamePayload = await preparePackagePayload(advertiserRename);
+  await orderedRace(
+    "E6 advertiser rename during package finalization",
+    5,
+    `reset role; begin;
+      update public.advertisers set name='E6 Renamed Advertiser' where id=${quote(advertiserRename.advertiserId)}::uuid;
+      ${leaderSignal(5)}
+      commit;`,
+    finalizePackageStatement(advertiserRenamePayload),
+    () => `do $verify$ begin
+      if not exists(select 1 from public.advertisers where id=${quote(advertiserRename.advertiserId)}::uuid and name='E6 Renamed Advertiser') then raise exception 'E6 advertiser rename invariant failed: rename'; end if;
+      if exists(select 1 from public.campaign_production_packages where campaign_id=${quote(advertiserRename.campaignId)}::uuid) or exists(select 1 from public.audit_events where entity_id=${quote(advertiserRename.campaignId)}::uuid and event_type='campaign.production_package_created') then raise exception 'E6 advertiser rename invariant failed: residue'; end if;
+    end $verify$;`,
+    ["CAMPAIGN_PRODUCTION_PACKAGE_CONCURRENT_STATE_CHANGE"],
+    (results) => {
+      if (!results[0].ok || results[1].ok) throw new Error("E6 advertiser rename race: expected committed rename and clean finalization denial");
+    },
+  );
+  const advertiserRenameRetryPayload = await preparePackagePayload(advertiserRename, advertiserRename.packageOperationA, false);
+  await createPackage("E6 advertiser rename retry", advertiserRenameRetryPayload);
+
+  const artworkMutation = productionFixtures.e6ArtworkMutation;
+  const artworkMutationPayload = await preparePackagePayload(artworkMutation);
+  await race("E6 protected artwork mutation versus package finalization", [
+    finalizePackageStatement(artworkMutationPayload),
+    `reset role;
+      insert into public.artwork_versions(id,organization_id,artwork_package_id,version_number,submission_source,submitted_by_membership_id)
+      values(${quote(artworkMutation.laterVersionId)}::uuid,${quote(organizationId)}::uuid,${quote(artworkMutation.packageId)}::uuid,2,'designer_created',${quote(membershipId)}::uuid);`,
+  ], () => `do $verify$ begin
+    if (select count(*) from public.campaign_production_packages where campaign_id=${quote(artworkMutation.campaignId)}::uuid)<>1 then raise exception 'E6 artwork mutation invariant failed: package'; end if;
+    if exists(select 1 from public.artwork_versions where id=${quote(artworkMutation.laterVersionId)}::uuid) then raise exception 'E6 artwork mutation invariant failed: protected revision residue'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(artworkMutation.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 then raise exception 'E6 artwork mutation invariant failed: audit'; end if;
+  end $verify$;`, ["CAMPAIGN_PRODUCTION_ARTWORK_IMMUTABLE"], (results) => {
+    if (!results[0].ok || results[1].ok) throw new Error("E6 protected artwork mutation race: package must succeed and mutation must fail");
+  });
+
+  const storageMutation = productionFixtures.e6StorageMutation;
+  const storageMutationPayload = await preparePackagePayload(storageMutation);
+  await orderedRace(
+    "E6 Storage version mutation after preflight versus package finalization",
+    6,
+    `reset role; begin;
+      update storage.objects set version='e6-mutated-version' where id=${quote(storageMutationPayload.preflight[0].storage_object_id)}::uuid;
+      ${leaderSignal(6)}
+      commit;`,
+    finalizePackageStatement(storageMutationPayload),
+    () => `do $verify$ begin
+      if exists(select 1 from public.campaign_production_packages where campaign_id=${quote(storageMutation.campaignId)}::uuid) or exists(select 1 from public.audit_events where entity_id=${quote(storageMutation.campaignId)}::uuid and event_type='campaign.production_package_created') then raise exception 'E6 Storage mutation invariant failed: residue'; end if;
+    end $verify$;`,
+    ["CAMPAIGN_PRODUCTION_PACKAGE_STORAGE_EVIDENCE_MISMATCH"],
+    (results) => {
+      if (!results[0].ok || results[1].ok) throw new Error("E6 Storage mutation race: expected committed Storage evidence change and clean finalization denial");
+    },
+  );
+  const storageMutationRetryPayload = await preparePackagePayload(storageMutation, storageMutation.packageOperationA, false);
+  await createPackage("E6 Storage mutation retry", storageMutationRetryPayload);
+
+  const submissionDuplicate = productionFixtures.e6SubmissionDuplicate;
+  const submissionDuplicatePayload = await preparePackagePayload(submissionDuplicate);
+  await createPackage("E6 duplicate submission package setup", submissionDuplicatePayload);
+  await race("E6 duplicate printer submission with the same operation", [
+    printerSubmissionStatement(submissionDuplicate),
+    printerSubmissionStatement(submissionDuplicate),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.campaigns where id=${quote(submissionDuplicate.campaignId)}::uuid and status='sent_to_printer') then raise exception 'E6 duplicate submission invariant failed: state'; end if;
+    if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionDuplicate.campaignId)}::uuid)<>1 then raise exception 'E6 duplicate submission invariant failed: evidence'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(submissionDuplicate.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 then raise exception 'E6 duplicate submission invariant failed: printer audit'; end if;
+    if exists(select 1 from public.audit_events where entity_id=${quote(submissionDuplicate.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='sent_to_printer') then raise exception 'E6 duplicate submission invariant failed: generic audit'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("E6 duplicate submission: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`E6 duplicate submission: expected first success and replay, found ${replayFlags.join(",")}`);
+  });
+
+  const submissionDifferent = productionFixtures.e6SubmissionDifferent;
+  const submissionDifferentPayload = await preparePackagePayload(submissionDifferent);
+  await createPackage("E6 competing submission package setup", submissionDifferentPayload);
+  await race("E6 competing printer submissions with different operations", [
+    printerSubmissionStatement(submissionDifferent, submissionDifferent.submissionOperationA),
+    printerSubmissionStatement(submissionDifferent, submissionDifferent.submissionOperationB),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionDifferent.campaignId)}::uuid)<>1 then raise exception 'E6 competing submission invariant failed: evidence'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(submissionDifferent.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 then raise exception 'E6 competing submission invariant failed: audit'; end if;
+  end $verify$;`, ["CAMPAIGN_ALREADY_SUBMITTED_TO_PRINTER"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("E6 competing submissions: expected one success and one already-submitted denial");
+  });
+
+  const submissionOperationReuseA = productionFixtures.e6SubmissionOperationReuseA;
+  const submissionOperationReuseB = productionFixtures.e6SubmissionOperationReuseB;
+  const submissionOperationReusePayloadA = await preparePackagePayload(submissionOperationReuseA);
+  const submissionOperationReusePayloadB = await preparePackagePayload(submissionOperationReuseB);
+  await createPackage("E6 submission operation reuse package A", submissionOperationReusePayloadA);
+  await createPackage("E6 submission operation reuse package B", submissionOperationReusePayloadB);
+  const sharedSubmissionOperation = submissionOperationReuseA.submissionOperationA;
+  await race("E6 printer submission operation reuse across Campaigns", [
+    printerSubmissionStatement(submissionOperationReuseA, sharedSubmissionOperation),
+    printerSubmissionStatement(submissionOperationReuseB, sharedSubmissionOperation),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.campaign_printer_submissions where campaign_id in (${quote(submissionOperationReuseA.campaignId)}::uuid,${quote(submissionOperationReuseB.campaignId)}::uuid))<>1 then raise exception 'E6 submission operation reuse invariant failed: evidence'; end if;
+    if (select count(*) from public.audit_events where entity_id in (${quote(submissionOperationReuseA.campaignId)}::uuid,${quote(submissionOperationReuseB.campaignId)}::uuid) and event_type='campaign.printer_submitted')<>1 then raise exception 'E6 submission operation reuse invariant failed: audit'; end if;
+  end $verify$;`, ["CAMPAIGN_PRINTER_SUBMISSION_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("E6 submission operation reuse: expected one success and one conflict");
+  });
+
+  const submissionCancelCancellationFirst = productionFixtures.e6SubmissionCancelCancellationFirst;
+  const submissionCancelCancellationFirstPayload = await preparePackagePayload(submissionCancelCancellationFirst);
+  await createPackage("E6 cancellation-first submission package setup", submissionCancelCancellationFirstPayload);
+  await orderedRace(
+    "E6 printer submission versus cancellation with cancellation first",
+    7,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(submissionCancelCancellationFirst.campaignId)}::uuid for update;
+      ${leaderSignal(7)}
+      set local role authenticated;
+      select * from public.cancel_campaign(${quote(organizationId)}::uuid,${quote(submissionCancelCancellationFirst.campaignId)}::uuid,'E6 cancellation wins submission race');
+      commit;`,
+    printerSubmissionStatement(submissionCancelCancellationFirst),
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(submissionCancelCancellationFirst.campaignId)}::uuid and status='canceled') then raise exception 'E6 cancellation-first submission invariant failed: state'; end if;
+      if exists(select 1 from public.campaign_printer_submissions where campaign_id=${quote(submissionCancelCancellationFirst.campaignId)}::uuid) or exists(select 1 from public.audit_events where entity_id=${quote(submissionCancelCancellationFirst.campaignId)}::uuid and event_type='campaign.printer_submitted') then raise exception 'E6 cancellation-first submission invariant failed: residue'; end if;
+      if (select count(*) from public.campaign_production_packages where campaign_id=${quote(submissionCancelCancellationFirst.campaignId)}::uuid)<>1 then raise exception 'E6 cancellation-first submission invariant failed: package preservation'; end if;
+    end $verify$;`,
+    ["CAMPAIGN_PRINTER_SUBMISSION_SOURCE_STATUS_INVALID"],
+    (results) => {
+      if (!results[0].ok || results[1].ok) throw new Error("E6 cancellation-first submission race: expected cancellation success and submission denial");
+    },
+  );
+
+  const submissionCancelSubmissionFirst = productionFixtures.e6SubmissionCancelSubmissionFirst;
+  const submissionCancelSubmissionFirstPayload = await preparePackagePayload(submissionCancelSubmissionFirst);
+  await createPackage("E6 submission-first cancellation package setup", submissionCancelSubmissionFirstPayload);
+  await orderedRace(
+    "E6 printer submission versus cancellation with submission first",
+    8,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(submissionCancelSubmissionFirst.campaignId)}::uuid for update;
+      ${leaderSignal(8)}
+      set local role authenticated;
+      ${printerSubmissionStatement(submissionCancelSubmissionFirst)}
+      commit;`,
+    `select * from public.cancel_campaign(${quote(organizationId)}::uuid,${quote(submissionCancelSubmissionFirst.campaignId)}::uuid,'E6 submission wins then cancel');`,
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(submissionCancelSubmissionFirst.campaignId)}::uuid and status='canceled') then raise exception 'E6 submission-first cancellation invariant failed: state'; end if;
+      if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionCancelSubmissionFirst.campaignId)}::uuid)<>1 then raise exception 'E6 submission-first cancellation invariant failed: evidence'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(submissionCancelSubmissionFirst.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 then raise exception 'E6 submission-first cancellation invariant failed: audit'; end if;
+    end $verify$;`,
+    [],
+    (results) => {
+      if (results.some((result) => !result.ok)) throw new Error("E6 submission-first cancellation race: both serialized operations must succeed");
+    },
+  );
+  const submissionCancelReplay = await must("E6 submission replay after cancellation", concurrentSql(printerSubmissionStatement(submissionCancelSubmissionFirst)));
+  if (submissionCancelReplay.stdout.split("|").slice(-3).join("|") !== "E6 Printer|E6-REFERENCE|t") {
+    throw new Error(`E6 submission replay after cancellation returned an unexpected result: ${submissionCancelReplay.stdout}`);
+  }
+
+  const submissionGeneric = productionFixtures.e6SubmissionGeneric;
+  const submissionGenericPayload = await preparePackagePayload(submissionGeneric);
+  await createPackage("E6 generic transition race package setup", submissionGenericPayload);
+  await race("E6 dedicated submission versus generic printer transition", [
+    printerSubmissionStatement(submissionGeneric),
+    `select * from public.transition_campaign_status(${quote(organizationId)}::uuid,${quote(submissionGeneric.campaignId)}::uuid,'sent_to_printer');`,
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.campaigns where id=${quote(submissionGeneric.campaignId)}::uuid and status='sent_to_printer') then raise exception 'E6 generic transition race invariant failed: state'; end if;
+    if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionGeneric.campaignId)}::uuid)<>1 then raise exception 'E6 generic transition race invariant failed: evidence'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(submissionGeneric.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 or exists(select 1 from public.audit_events where entity_id=${quote(submissionGeneric.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='sent_to_printer') then raise exception 'E6 generic transition race invariant failed: audit'; end if;
+  end $verify$;`, ["CAMPAIGN_PRINTER_SUBMISSION_RPC_REQUIRED"], (results) => {
+    if (!results[0].ok || results[1].ok) throw new Error("E6 generic transition race: dedicated submission must succeed and generic path must fail");
+  });
+
+  const submissionDirect = productionFixtures.e6SubmissionDirect;
+  const submissionDirectPayload = await preparePackagePayload(submissionDirect);
+  await createPackage("E6 direct status race package setup", submissionDirectPayload);
+  await orderedRace(
+    "E6 direct privileged printer status update versus submission",
+    9,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(submissionDirect.campaignId)}::uuid for update;
+      ${leaderSignal(9)}
+      update public.campaigns set status='sent_to_printer' where id=${quote(submissionDirect.campaignId)}::uuid;
+      commit;`,
+    printerSubmissionStatement(submissionDirect),
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(submissionDirect.campaignId)}::uuid and status='sent_to_printer') then raise exception 'E6 direct status race invariant failed: state'; end if;
+      if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionDirect.campaignId)}::uuid)<>1 then raise exception 'E6 direct status race invariant failed: evidence'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(submissionDirect.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 then raise exception 'E6 direct status race invariant failed: audit'; end if;
+    end $verify$;`,
+    ["CAMPAIGN_PRINTER_SUBMISSION_REQUIRED"],
+    (results) => {
+      if (results[0].ok || !results[1].ok) throw new Error("E6 direct status race: bypass must fail before dedicated submission succeeds");
+    },
+  );
+
+  const submissionMailed = productionFixtures.e6SubmissionMailed;
+  const submissionMailedPayload = await preparePackagePayload(submissionMailed);
+  await createPackage("E6 mailed progression race package setup", submissionMailedPayload);
+  await orderedRace(
+    "E6 printer submission versus mailed progression",
+    10,
+    `reset role; begin;
+      select 1 from public.campaigns where id=${quote(submissionMailed.campaignId)}::uuid for update;
+      ${leaderSignal(10)}
+      set local role authenticated;
+      ${printerSubmissionStatement(submissionMailed)}
+      commit;`,
+    `select * from public.transition_campaign_status(${quote(organizationId)}::uuid,${quote(submissionMailed.campaignId)}::uuid,'mailed_or_published');`,
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(submissionMailed.campaignId)}::uuid and status='mailed_or_published') then raise exception 'E6 mailed progression invariant failed: state'; end if;
+      if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionMailed.campaignId)}::uuid)<>1 then raise exception 'E6 mailed progression invariant failed: evidence'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(submissionMailed.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 or (select count(*) from public.audit_events where entity_id=${quote(submissionMailed.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='mailed_or_published')<>1 then raise exception 'E6 mailed progression invariant failed: audit'; end if;
+    end $verify$;`,
+    [],
+    (results) => {
+      if (results.some((result) => !result.ok)) throw new Error("E6 mailed progression race: submission must serialize before mailed progression");
+    },
+  );
+  const mailedReplay = await must("E6 submission replay after mailed progression", concurrentSql(printerSubmissionStatement(submissionMailed)));
+  if (!mailedReplay.stdout.endsWith("|t")) throw new Error(`E6 mailed progression replay was not historical: ${mailedReplay.stdout}`);
+
+  const lifecycleReplay = productionFixtures.e6LifecycleReplay;
+  const lifecycleReplayPayload = await preparePackagePayload(lifecycleReplay);
+  await createPackage("E6 lifecycle replay package setup", lifecycleReplayPayload);
+  await must("E6 lifecycle replay submission setup", concurrentSql(printerSubmissionStatement(lifecycleReplay)));
+  const packageReplayAtSent = await must("E6 package replay at sent_to_printer", concurrentSql(finalizePackageStatement(lifecycleReplayPayload)));
+  if (!packageReplayAtSent.stdout.endsWith("|t")) throw new Error("E6 package replay at sent_to_printer was not historical");
+  await must("E6 lifecycle replay mailed progression", concurrentSql(`select * from public.transition_campaign_status(${quote(organizationId)}::uuid,${quote(lifecycleReplay.campaignId)}::uuid,'mailed_or_published');`));
+  const packageReplayAtMailed = await must("E6 package replay at mailed_or_published", concurrentSql(finalizePackageStatement(lifecycleReplayPayload)));
+  if (!packageReplayAtMailed.stdout.endsWith("|t")) throw new Error("E6 package replay at mailed_or_published was not historical");
+  await must("E6 lifecycle replay completion", concurrentSql(`select * from public.transition_campaign_status(${quote(organizationId)}::uuid,${quote(lifecycleReplay.campaignId)}::uuid,'completed');`));
+  await must("E6 mutate Storage after completed package", `update storage.objects set version='e6-post-completion-version' where id=${quote(lifecycleReplayPayload.preflight[0].storage_object_id)}::uuid;`);
+  const packageReplayAtCompleted = await must("E6 package replay at completed", concurrentSql(finalizePackageStatement(lifecycleReplayPayload)));
+  const sourceReplayAtCompleted = await must("E6 package source replay at completed", `set role service_role; select replayed from public.resolve_campaign_production_package_source(${quote(organizationId)}::uuid,${quote(lifecycleReplay.campaignId)}::uuid,${quote(lifecycleReplay.packageOperationA)}::uuid,${quote(fixtureUserId)}::uuid); reset role;`);
+  const submissionReplayAtCompleted = await must("E6 submission replay at completed", concurrentSql(printerSubmissionStatement(lifecycleReplay)));
+  if (!packageReplayAtCompleted.stdout.endsWith("|t") || sourceReplayAtCompleted.stdout !== "t" || !submissionReplayAtCompleted.stdout.endsWith("|t")) {
+    throw new Error("E6 completed lifecycle replays were not exact historical replays");
+  }
+
+  const canceledReplay = productionFixtures.e6CanceledReplay;
+  const canceledReplayPayload = await preparePackagePayload(canceledReplay);
+  await createPackage("E6 canceled replay package setup", canceledReplayPayload);
+  await must("E6 post-package advertiser display rename", `update public.advertisers set name='E6 Post-Package Display Name' where id=${quote(canceledReplay.advertiserId)}::uuid;`);
+  await must("E6 package-only cancellation", concurrentSql(`select * from public.cancel_campaign(${quote(organizationId)}::uuid,${quote(canceledReplay.campaignId)}::uuid,'E6 package-only cancellation');`));
+  const canceledFinalizerReplay = await must("E6 package finalizer replay after cancellation", concurrentSql(finalizePackageStatement(canceledReplayPayload)));
+  const canceledSourceReplay = await must("E6 package source replay after cancellation", `set role service_role; select replayed from public.resolve_campaign_production_package_source(${quote(organizationId)}::uuid,${quote(canceledReplay.campaignId)}::uuid,${quote(canceledReplay.packageOperationA)}::uuid,${quote(fixtureUserId)}::uuid); reset role;`);
+  if (!canceledFinalizerReplay.stdout.endsWith("|t") || canceledSourceReplay.stdout !== "t") throw new Error("E6 canceled package replay was not historical");
+  await must("E6 canceled manifest read denial", concurrentSql(`do $verify$ begin
+    begin
+      perform * from public.get_campaign_production_package(${quote(organizationId)}::uuid,${quote(canceledReplay.campaignId)}::uuid);
+      raise exception 'E6_CANCELED_MANIFEST_UNEXPECTEDLY_AVAILABLE';
+    exception when others then
+      if sqlerrm<>'CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE' then raise; end if;
+    end;
+  end $verify$;`));
+  await must("E6 canceled asset resolver denial", `set role service_role; do $verify$ begin
+    begin
+      perform * from public.resolve_campaign_production_package_asset_access(${quote(organizationId)}::uuid,${quote(canceledReplay.campaignId)}::uuid,1,1,${quote(fixtureUserId)}::uuid);
+      raise exception 'E6_CANCELED_ASSET_UNEXPECTEDLY_AVAILABLE';
+    exception when others then
+      if sqlerrm<>'CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE' then raise; end if;
+    end;
+  end $verify$; reset role;`);
+  await must("E6 terminal lifecycle evidence verification", `do $verify$ begin
+    if (select manifest_json->'slots'->0->>'advertiser_name' from public.campaign_production_packages where campaign_id=${quote(canceledReplay.campaignId)}::uuid) is distinct from ${quote(canceledReplayPayload.advertiserName)} then raise exception 'E6 immutable display snapshot changed'; end if;
+    if (select count(*) from public.campaign_production_packages where campaign_id=${quote(canceledReplay.campaignId)}::uuid)<>1 or (select count(*) from public.campaign_production_package_assets asset join public.campaign_production_packages package on package.id=asset.campaign_production_package_id where package.campaign_id=${quote(canceledReplay.campaignId)}::uuid)<>1 then raise exception 'E6 cancellation did not preserve package evidence'; end if;
+    if (select count(*) from public.audit_events where entity_id=${quote(canceledReplay.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 then raise exception 'E6 cancellation changed package audit count'; end if;
+    begin
+      update public.campaign_production_packages set asset_count=2 where campaign_id=${quote(lifecycleReplay.campaignId)}::uuid;
+      raise exception 'E6_TERMINAL_PACKAGE_UPDATE_UNEXPECTEDLY_ALLOWED';
+    exception when others then
+      if sqlerrm<>'CAMPAIGN_PRODUCTION_PACKAGE_IMMUTABLE' then raise; end if;
+    end;
+    begin
+      delete from public.campaign_production_package_assets where campaign_production_package_id=(select id from public.campaign_production_packages where campaign_id=${quote(canceledReplay.campaignId)}::uuid);
+      raise exception 'E6_CANCELED_PACKAGE_ASSET_DELETE_UNEXPECTEDLY_ALLOWED';
+    exception when others then
+      if sqlerrm<>'CAMPAIGN_PRODUCTION_PACKAGE_ASSET_IMMUTABLE' then raise; end if;
+    end;
+    begin
+      delete from public.campaign_printer_submissions where campaign_id=${quote(lifecycleReplay.campaignId)}::uuid;
+      raise exception 'E6_TERMINAL_SUBMISSION_DELETE_UNEXPECTEDLY_ALLOWED';
+    exception when others then
+      if sqlerrm<>'CAMPAIGN_PRINTER_SUBMISSION_IMMUTABLE' then raise; end if;
+    end;
+    if (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 or (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 then raise exception 'E6 replay audit count changed'; end if;
+    if exists(select 1 from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='sent_to_printer') then raise exception 'E6 protected transition created generic audit'; end if;
+  end $verify$;`);
+  console.log("PASS: E6 historical replays, canceled download denial, immutable snapshots, terminal evidence immutability, and audit invariants");
+
   console.log("PASS: local concurrency harness completed");
 } catch (error) {
   runError = error;
@@ -626,6 +1305,9 @@ try {
   }
   if (organizationId) {
     const cleanup = await psql(`begin;
+      alter table public.campaign_printer_submissions disable trigger campaign_printer_submissions_reject_mutation;
+      alter table public.campaign_production_package_assets disable trigger campaign_production_package_assets_reject_mutation;
+      alter table public.campaign_production_packages disable trigger campaign_production_packages_reject_mutation;
       alter table public.campaign_production_releases disable trigger campaign_production_releases_reject_mutation;
       alter table public.artwork_print_ready_releases disable trigger artwork_print_ready_releases_reject_mutation;
       alter table public.artwork_review_decisions disable trigger artwork_review_decisions_reject_mutation;
@@ -638,6 +1320,9 @@ try {
       alter table public.placement_payment_waivers disable trigger placement_payment_waivers_reject_mutation;
       alter table public.payment_receipts disable trigger payment_receipts_reject_mutation;
       alter table public.placement_payment_requirements disable trigger placement_payment_requirements_reject_mutation;
+      delete from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid;
+      delete from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid;
+      delete from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid;
       delete from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid;
       delete from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid;
@@ -665,6 +1350,9 @@ try {
       alter table public.artwork_review_decisions enable trigger artwork_review_decisions_reject_mutation;
       alter table public.artwork_print_ready_releases enable trigger artwork_print_ready_releases_reject_mutation;
       alter table public.campaign_production_releases enable trigger campaign_production_releases_reject_mutation;
+      alter table public.campaign_production_packages enable trigger campaign_production_packages_reject_mutation;
+      alter table public.campaign_production_package_assets enable trigger campaign_production_package_assets_reject_mutation;
+      alter table public.campaign_printer_submissions enable trigger campaign_printer_submissions_reject_mutation;
       delete from public.audit_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.placements where organization_id=${quote(organizationId)}::uuid;
       delete from public.opportunities where organization_id=${quote(organizationId)}::uuid;
@@ -684,10 +1372,10 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
-  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, audit, and Storage fixture families; 0 temporary objects remain");
+  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, production-package, printer-submission, audit, and Storage fixture families; 0 temporary objects remain");
   if (cleanupErrors.length > 0) {
     const cleanupError = new Error(cleanupErrors.join("; "));
     if (runError) cleanupError.cause = runError;

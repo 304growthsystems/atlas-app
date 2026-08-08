@@ -734,6 +734,48 @@ select is((select replayed from public.resolve_campaign_production_package_sourc
   true, 'replay remains valid after canceled progression')
 from e2_campaigns where label='designer';
 
+set local role service_role;
+select is((select replayed from public.finalize_campaign_production_package(
+  'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,
+  actor_user_id,manifest,manifest_digest,fingerprint,preflight)),true,
+  'exact finalizer replay remains historical after sent_to_printer')
+from e2_payloads where label='admin';
+select is((select replayed from public.finalize_campaign_production_package(
+  'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,
+  actor_user_id,manifest,manifest_digest,fingerprint,preflight)),true,
+  'exact finalizer replay remains historical after completed')
+from e2_payloads where label='owner';
+select is((select replayed from public.finalize_campaign_production_package(
+  'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,
+  actor_user_id,manifest,manifest_digest,fingerprint,preflight)),true,
+  'exact finalizer replay remains historical after cancellation')
+from e2_payloads where label='designer';
+reset role;
+select is((select count(*)::integer from public.campaign_production_packages),4,
+  'later-state finalizer replays create no parent evidence');
+select is((select count(*)::integer from public.audit_events
+  where event_type='campaign.production_package_created'),4,
+  'later-state finalizer replays create no audit evidence');
+
+create temporary table e2_snapshot_name as
+select manifest_json->'slots'->0->>'advertiser_name' as advertiser_name
+from public.campaign_production_packages package
+join e2_campaigns fixture using(campaign_id)
+where fixture.label='owner';
+update public.advertisers advertiser set name='E2 Post-Package Display Name'
+where advertiser.id=(
+  select placement.advertiser_id from public.placements placement
+  join public.campaign_slots slot on slot.id=placement.campaign_slot_id
+  join e2_campaigns fixture on fixture.campaign_id=placement.campaign_id
+  where fixture.label='owner'
+  order by slot.identifier collate "C",slot.id limit 1
+);
+select is((select manifest_json->'slots'->0->>'advertiser_name'
+  from public.campaign_production_packages package
+  join e2_campaigns fixture using(campaign_id) where fixture.label='owner'),
+  (select advertiser_name from e2_snapshot_name),
+  'package retains immutable advertiser snapshot after display-name change');
+
 select throws_ok(format(
   'select * from public.resolve_campaign_production_package_source(%L,%L,%L,%L)',
   'e2100000-0000-0000-0000-000000000001',

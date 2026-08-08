@@ -615,6 +615,20 @@ select is(
   0::bigint,
   'dedicated release emits no generic status-change audit duplicate'
 );
+set local role authenticated;
+select throws_ok(
+  $$
+    with claim as (select set_config('request.jwt.claim.sub', 'd3b30000-0000-0000-0000-000000000001', true))
+    select public.transition_campaign_status(
+      'd3b31000-0000-0000-0000-000000000001',
+      fixture.campaign_id,
+      'ready_for_print'
+    ) from claim cross join d3b3_cases as fixture where fixture.label='owner'
+  $$,
+  '55000', 'CAMPAIGN_PRODUCTION_RELEASE_RPC_REQUIRED',
+  'generic release edge keeps its protected token after dedicated release wins'
+);
+reset role;
 select results_eq(
   $$
     select pg_catalog.array_to_string(

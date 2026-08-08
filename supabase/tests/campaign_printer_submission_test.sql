@@ -411,6 +411,11 @@ select lives_ok(pg_catalog.format(
   'select public.submit_campaign_to_printer(%L::uuid,%L::uuid,%L::uuid,''email'',''Replay Printer'',''R-1'')',
   'e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress'),(select operation_id from e4_replay_operation)
 ), 'first replay case submission succeeds');
+select throws_ok(pg_catalog.format(
+  'select public.transition_campaign_status(%L::uuid,%L::uuid,''sent_to_printer'')',
+  'e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress')
+), '55000', 'CAMPAIGN_PRINTER_SUBMISSION_RPC_REQUIRED',
+  'generic printer edge keeps its protected token after dedicated submission wins');
 select results_eq(pg_catalog.format(
   'select previous_status::text||''|''||current_status||''|''||replayed from public.submit_campaign_to_printer(%L::uuid,%L::uuid,%L::uuid,''email'',''Replay Printer'',''R-1'')',
   'e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress'),(select operation_id from e4_replay_operation)
