@@ -21,6 +21,8 @@ const competingConfirmationOperationB = randomUUID();
 const cancellationConfirmationOperationId = randomUUID();
 const reversalConfirmationOperationId = randomUUID();
 const paymentReversalOperationId = randomUUID();
+const taskTargetUserId = randomUUID();
+const taskTargetMembershipId = randomUUID();
 const phaseDProductionProbeNames = [
   "duplicateRelease",
   "genericTransition",
@@ -1294,6 +1296,173 @@ try {
   end $verify$;`);
   console.log("PASS: E6 historical replays, canceled download denial, immutable snapshots, terminal evidence immutability, and audit invariants");
 
+  const taskRpc = (name, args) => `select * from public.${name}(${args.join(",")});`;
+  const newTask = async (label, title = label) => {
+    const operationId = randomUUID();
+    const result = await must(label, concurrentSql(taskRpc("create_task", [
+      `${quote(organizationId)}::uuid`, `${quote(operationId)}::uuid`, quote(title),
+    ])));
+    return { taskId: result.stdout.split("|")[0], operationId };
+  };
+  const taskIsolation = await must("F3B Task isolation level", "show transaction_isolation;");
+  if (taskIsolation.stdout !== "read committed") throw new Error(`F3B Task concurrency requires READ COMMITTED isolation, found ${taskIsolation.stdout}`);
+  console.log("PASS: F3B Task probes use READ COMMITTED with 5s lock and 10s statement timeouts; ordered winner cases use advisory synchronization");
+
+  const duplicateCreateOperation = randomUUID();
+  await race("F3B manual duplicate with the same operation", [
+    taskRpc("create_task", [`${quote(organizationId)}::uuid`, `${quote(duplicateCreateOperation)}::uuid`, quote("Duplicate manual Task")]),
+    taskRpc("create_task", [`${quote(organizationId)}::uuid`, `${quote(duplicateCreateOperation)}::uuid`, quote("Duplicate manual Task")]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.task_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(duplicateCreateOperation)}::uuid)<>1 then raise exception 'F3B duplicate manual invariant failed: operation'; end if;
+    if (select count(*) from public.tasks task join public.task_operations operation on operation.task_id=task.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(duplicateCreateOperation)}::uuid)<>1 then raise exception 'F3B duplicate manual invariant failed: task'; end if;
+    if (select count(*) from public.task_events event join public.task_operations operation on operation.task_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(duplicateCreateOperation)}::uuid and event.event_type='created')<>1 then raise exception 'F3B duplicate manual invariant failed: event'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("F3B manual duplicate: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`F3B manual duplicate: expected first success and exact replay, found ${replayFlags.join(",")}`);
+  });
+
+  const changedCreateOperation = randomUUID();
+  await race("F3B changed request reusing one operation", [
+    taskRpc("create_task", [`${quote(organizationId)}::uuid`, `${quote(changedCreateOperation)}::uuid`, quote("Changed request A")]),
+    taskRpc("create_task", [`${quote(organizationId)}::uuid`, `${quote(changedCreateOperation)}::uuid`, quote("Changed request B")]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.task_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(changedCreateOperation)}::uuid)<>1 then raise exception 'F3B changed request invariant failed: operation'; end if;
+    if (select count(*) from public.tasks task join public.task_operations operation on operation.task_id=task.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(changedCreateOperation)}::uuid)<>1 then raise exception 'F3B changed request invariant failed: task'; end if;
+  end $verify$;`, ["TASK_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("F3B changed request reuse: expected one success and one conflict");
+  });
+
+  const crossCreationOperation = randomUUID();
+  const relationA = productionFixtures.e6PackageDuplicate.campaignId;
+  const relationB = productionFixtures.e6PackageDifferent.campaignId;
+  await race("F3B one operation across different intended creations", [
+    taskRpc("create_task", [`${quote(organizationId)}::uuid`, `${quote(crossCreationOperation)}::uuid`, quote("Cross creation"), "null", quote("normal"), "null", "null", quote("campaign"), `${quote(relationA)}::uuid`]),
+    taskRpc("create_task", [`${quote(organizationId)}::uuid`, `${quote(crossCreationOperation)}::uuid`, quote("Cross creation"), "null", quote("normal"), "null", "null", quote("campaign"), `${quote(relationB)}::uuid`]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.task_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(crossCreationOperation)}::uuid)<>1 then raise exception 'F3B cross creation invariant failed: operation'; end if;
+  end $verify$;`, ["TASK_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("F3B cross creation reuse: expected one success and one conflict");
+  });
+
+  await must("F3B attention fixture", `update public.organizations set timezone='Invalid/F3B' where id=${quote(organizationId)}::uuid;`);
+  const attentionLookup = await must("F3B attention lookup", concurrentSql(`select attention_key from public.get_operational_attention(${quote(organizationId)}::uuid,200) where condition_code='organization_timezone_invalid';`));
+  const taskAttentionKey = attentionLookup.stdout;
+  if (!/^oa1_[0-9a-f]{64}$/u.test(taskAttentionKey)) throw new Error(`F3B attention fixture returned invalid key: ${taskAttentionKey}`);
+  const attentionOperationA = randomUUID();
+  const attentionOperationB = randomUUID();
+  await race("F3B attention duplicate with different operations", [
+    taskRpc("create_task_from_attention", [`${quote(organizationId)}::uuid`, `${quote(attentionOperationA)}::uuid`, quote(taskAttentionKey), quote("Attention duplicate")]),
+    taskRpc("create_task_from_attention", [`${quote(organizationId)}::uuid`, `${quote(attentionOperationB)}::uuid`, quote(taskAttentionKey), quote("Attention duplicate")]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.tasks where organization_id=${quote(organizationId)}::uuid and source_attention_key=${quote(taskAttentionKey)} and status in ('open','in_progress'))<>1 then raise exception 'F3B attention duplicate invariant failed: active task'; end if;
+    if (select count(*) from public.task_events event join public.tasks task on task.id=event.task_id where task.organization_id=${quote(organizationId)}::uuid and task.source_attention_key=${quote(taskAttentionKey)} and event.event_type='created')<>1 then raise exception 'F3B attention duplicate invariant failed: event'; end if;
+  end $verify$;`, ["TASK_ATTENTION_ALREADY_ACTIVE"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("F3B attention duplicate: expected one success and one active-condition denial");
+  });
+
+  const terminalRaceTask = await newTask("F3B complete-cancel setup");
+  const completeOperation = randomUUID();
+  const cancelOperation = randomUUID();
+  await race("F3B complete versus cancel", [
+    taskRpc("complete_task", [`${quote(organizationId)}::uuid`, `${quote(terminalRaceTask.taskId)}::uuid`, `${quote(completeOperation)}::uuid`]),
+    taskRpc("cancel_task", [`${quote(organizationId)}::uuid`, `${quote(terminalRaceTask.taskId)}::uuid`, `${quote(cancelOperation)}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(terminalRaceTask.taskId)}::uuid and ((status='completed' and completed_at is not null and canceled_at is null) or (status='canceled' and canceled_at is not null and completed_at is null))) then raise exception 'F3B complete-cancel invariant failed: state'; end if;
+    if (select count(*) from public.task_events where task_id=${quote(terminalRaceTask.taskId)}::uuid and event_type in ('completed','canceled'))<>1 then raise exception 'F3B complete-cancel invariant failed: terminal event'; end if;
+  end $verify$;`, ["TASK_TERMINAL"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1 || results.filter((result) => !result.ok).length !== 1) throw new Error("F3B complete versus cancel: expected exactly one terminal winner");
+  });
+
+  const startCompleteTask = await newTask("F3B start-complete setup");
+  await race("F3B start versus complete", [
+    taskRpc("start_task", [`${quote(organizationId)}::uuid`, `${quote(startCompleteTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+    taskRpc("complete_task", [`${quote(organizationId)}::uuid`, `${quote(startCompleteTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(startCompleteTask.taskId)}::uuid and status='completed' and completed_at is not null and canceled_at is null) then raise exception 'F3B start-complete invariant failed: state'; end if;
+    if (select count(*) from public.task_events where task_id=${quote(startCompleteTask.taskId)}::uuid and event_type='completed')<>1 or (select count(*) from public.task_events where task_id=${quote(startCompleteTask.taskId)}::uuid and event_type='started') not in (0,1) then raise exception 'F3B start-complete invariant failed: events'; end if;
+  end $verify$;`, ["TASK_TERMINAL"], (results) => {
+    if (!results[1].ok) throw new Error("F3B start versus complete: completion must succeed");
+  });
+
+  const assignCompleteTask = await newTask("F3B assign-complete setup");
+  await race("F3B assign versus complete", [
+    taskRpc("assign_task", [`${quote(organizationId)}::uuid`, `${quote(assignCompleteTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`, `${quote(membershipId)}::uuid`]),
+    taskRpc("complete_task", [`${quote(organizationId)}::uuid`, `${quote(assignCompleteTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(assignCompleteTask.taskId)}::uuid and status='completed') then raise exception 'F3B assign-complete invariant failed: state'; end if;
+    if (select count(*) from public.task_events where task_id=${quote(assignCompleteTask.taskId)}::uuid and event_type='completed')<>1 or (select count(*) from public.task_events where task_id=${quote(assignCompleteTask.taskId)}::uuid and event_type='reassigned') not in (0,1) then raise exception 'F3B assign-complete invariant failed: events'; end if;
+  end $verify$;`, ["TASK_TERMINAL"], (results) => {
+    if (!results[1].ok) throw new Error("F3B assign versus complete: completion must succeed");
+  });
+
+  const dueCancelTask = await newTask("F3B due-cancel setup");
+  await race("F3B due date versus cancel", [
+    taskRpc("update_task_due_at", [`${quote(organizationId)}::uuid`, `${quote(dueCancelTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("2031-01-01T12:00:00Z")]),
+    taskRpc("cancel_task", [`${quote(organizationId)}::uuid`, `${quote(dueCancelTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(dueCancelTask.taskId)}::uuid and status='canceled') then raise exception 'F3B due-cancel invariant failed: state'; end if;
+    if (select count(*) from public.task_events where task_id=${quote(dueCancelTask.taskId)}::uuid and event_type='canceled')<>1 or (select count(*) from public.task_events where task_id=${quote(dueCancelTask.taskId)}::uuid and event_type='due_date_changed') not in (0,1) then raise exception 'F3B due-cancel invariant failed: events'; end if;
+  end $verify$;`, ["TASK_TERMINAL"], (results) => {
+    if (!results[1].ok) throw new Error("F3B due date versus cancel: cancellation must succeed");
+  });
+
+  const editAssignTask = await newTask("F3B edit-reassign setup");
+  await race("F3B details edit versus reassignment", [
+    taskRpc("update_task_details", [`${quote(organizationId)}::uuid`, `${quote(editAssignTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`, "true", quote("Edited concurrently"), "false", "null"]),
+    taskRpc("assign_task", [`${quote(organizationId)}::uuid`, `${quote(editAssignTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`, `${quote(membershipId)}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(editAssignTask.taskId)}::uuid and title='Edited concurrently' and assignee_membership_id=${quote(membershipId)}::uuid) then raise exception 'F3B edit-reassign invariant failed: state'; end if;
+    if (select count(*) from public.task_events where task_id=${quote(editAssignTask.taskId)}::uuid and event_type in ('details_updated','reassigned'))<>2 then raise exception 'F3B edit-reassign invariant failed: events'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("F3B details edit versus reassignment: both serialized edits must succeed");
+  });
+
+  const attentionWinnerTask = await must("F3B attention winner lookup", `select id from public.tasks where organization_id=${quote(organizationId)}::uuid and source_attention_key=${quote(taskAttentionKey)} and status in ('open','in_progress');`);
+  await must("F3B terminalize attention winner", concurrentSql(taskRpc("complete_task", [`${quote(organizationId)}::uuid`, `${quote(attentionWinnerTask.stdout)}::uuid`, `${quote(randomUUID())}::uuid`])));
+  await orderedRace(
+    "F3B attention disappears before authoritative validation",
+    20,
+    `reset role; begin;
+      select 1 from public.organizations where id=${quote(organizationId)}::uuid for update;
+      update public.organizations set timezone='America/New_York' where id=${quote(organizationId)}::uuid;
+      ${leaderSignal(20)}
+      commit;`,
+    taskRpc("create_task_from_attention", [`${quote(organizationId)}::uuid`, `${quote(randomUUID())}::uuid`, quote(taskAttentionKey), quote("Stale attention")]),
+    () => `do $verify$ begin
+      if exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid and source_attention_key=${quote(taskAttentionKey)} and status in ('open','in_progress')) then raise exception 'F3B disappearing attention invariant failed: active task'; end if;
+    end $verify$;`,
+    ["TASK_ATTENTION_NOT_AVAILABLE"],
+    (results) => {
+      if (!results[0].ok || results[1].ok) throw new Error("F3B disappearing attention: state change must win and stale create must fail");
+    },
+  );
+
+  await must("F3B inactive assignee fixture", `begin;
+    insert into auth.users(id,email,encrypted_password,raw_user_meta_data,created_at,updated_at) values(${quote(taskTargetUserId)}::uuid,${quote(`atlas-task-target-${taskTargetUserId}@local.test`)},'x','{}',now(),now());
+    insert into public.organization_memberships(id,organization_id,user_id,role,status) values(${quote(taskTargetMembershipId)}::uuid,${quote(organizationId)}::uuid,${quote(taskTargetUserId)}::uuid,'designer','active');
+    commit;`);
+  const inactiveAssignTask = await newTask("F3B inactive-assignee setup");
+  await orderedRace(
+    "F3B target Membership becomes inactive before assignment validation",
+    21,
+    `reset role; begin;
+      select 1 from public.organization_memberships where id=${quote(taskTargetMembershipId)}::uuid for update;
+      update public.organization_memberships set status='archived' where id=${quote(taskTargetMembershipId)}::uuid;
+      ${leaderSignal(21)}
+      commit;`,
+    taskRpc("assign_task", [`${quote(organizationId)}::uuid`, `${quote(inactiveAssignTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`, `${quote(taskTargetMembershipId)}::uuid`]),
+    () => `do $verify$ begin
+      if exists(select 1 from public.tasks where id=${quote(inactiveAssignTask.taskId)}::uuid and assignee_membership_id is not null) then raise exception 'F3B inactive assignee invariant failed: assignment'; end if;
+      if exists(select 1 from public.task_events where task_id=${quote(inactiveAssignTask.taskId)}::uuid and event_type='reassigned') then raise exception 'F3B inactive assignee invariant failed: event'; end if;
+    end $verify$;`,
+    ["TASK_ASSIGNEE_INVALID"],
+    (results) => {
+      if (!results[0].ok || results[1].ok) throw new Error("F3B inactive assignee: deactivation must win and assignment must fail");
+    },
+  );
+  console.log("PASS: F3B Task concurrency completed 11 scenarios with exact event/evidence invariants");
+
   console.log("PASS: local concurrency harness completed");
 } catch (error) {
   runError = error;
@@ -1305,6 +1474,8 @@ try {
   }
   if (organizationId) {
     const cleanup = await psql(`begin;
+      alter table public.task_operations disable trigger task_operations_reject_mutation;
+      alter table public.task_events disable trigger task_events_reject_mutation;
       alter table public.campaign_printer_submissions disable trigger campaign_printer_submissions_reject_mutation;
       alter table public.campaign_production_package_assets disable trigger campaign_production_package_assets_reject_mutation;
       alter table public.campaign_production_packages disable trigger campaign_production_packages_reject_mutation;
@@ -1320,6 +1491,9 @@ try {
       alter table public.placement_payment_waivers disable trigger placement_payment_waivers_reject_mutation;
       alter table public.payment_receipts disable trigger payment_receipts_reject_mutation;
       alter table public.placement_payment_requirements disable trigger placement_payment_requirements_reject_mutation;
+      delete from public.task_operations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.task_events where organization_id=${quote(organizationId)}::uuid;
+      delete from public.tasks where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid;
@@ -1353,6 +1527,8 @@ try {
       alter table public.campaign_production_packages enable trigger campaign_production_packages_reject_mutation;
       alter table public.campaign_production_package_assets enable trigger campaign_production_package_assets_reject_mutation;
       alter table public.campaign_printer_submissions enable trigger campaign_printer_submissions_reject_mutation;
+      alter table public.task_events enable trigger task_events_reject_mutation;
+      alter table public.task_operations enable trigger task_operations_reject_mutation;
       delete from public.audit_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.placements where organization_id=${quote(organizationId)}::uuid;
       delete from public.opportunities where organization_id=${quote(organizationId)}::uuid;
@@ -1362,6 +1538,7 @@ try {
       delete from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid;
       delete from public.advertisers where organization_id=${quote(organizationId)}::uuid;
       delete from public.organization_memberships where organization_id=${quote(organizationId)}::uuid;
+      delete from auth.users where id=${quote(taskTargetUserId)}::uuid;
       delete from public.profiles where id=${quote(fixtureUserId)}::uuid;
       delete from public.organizations where id=${quote(organizationId)}::uuid;
       commit;`);
@@ -1372,10 +1549,10 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
-  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, production-package, printer-submission, audit, and Storage fixture families; 0 temporary objects remain");
+  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Task, Task event/operation evidence, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, production-package, printer-submission, audit, and Storage fixture families; 0 temporary objects remain");
   if (cleanupErrors.length > 0) {
     const cleanupError = new Error(cleanupErrors.join("; "));
     if (runError) cleanupError.cause = runError;

@@ -152,6 +152,7 @@ select is(
    from pg_catalog.pg_indexes
    where schemaname = 'public' and tablename = 'tasks'),
   array[
+    'tasks_one_active_attention_condition_per_org_idx',
     'tasks_organization_active_due_idx',
     'tasks_organization_assignee_status_due_idx',
     'tasks_organization_created_at_idx',
@@ -169,6 +170,7 @@ select is(
   array[
     'task_events_organization_actor_idx',
     'task_events_organization_task_created_at_idx',
+    'task_events_organization_task_id_key',
     'task_events_pkey'
   ]::text[],
   'Task event index inventory is exact'
@@ -199,7 +201,7 @@ select is(
         pg_catalog.quote_ident(index_row.indexname))::regclass,
        'pg_class'
      ) is not null),
-  10,
+  12,
   'every Task-domain index documents its purpose'
 );
 
@@ -426,9 +428,26 @@ select lives_ok($$
     organization_id, title, created_by_membership_id,
     origin, source_attention_key
   ) values
-    ('f3a10000-0000-0000-0000-000000000001','Recurring attention A','f3a20000-0000-0000-0000-000000000001','from_attention','oa1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'),
+    ('f3a10000-0000-0000-0000-000000000001','Recurring attention A','f3a20000-0000-0000-0000-000000000001','from_attention','oa1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+$$, 'one active Task is accepted for an attention key');
+select throws_ok($$
+  insert into public.tasks(
+    organization_id, title, created_by_membership_id,
+    origin, source_attention_key
+  ) values
     ('f3a10000-0000-0000-0000-000000000001','Recurring attention B','f3a20000-0000-0000-0000-000000000001','from_attention','oa1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
-$$, 'F3A intentionally permits duplicate active Tasks from one attention key');
+$$, '23505', null,
+  'F3B rejects a second active Task from the same attention key');
+select lives_ok($$
+  update public.tasks
+  set status = 'completed', completed_at = pg_catalog.transaction_timestamp()
+  where title = 'Recurring attention A';
+  insert into public.tasks(
+    organization_id, title, created_by_membership_id,
+    origin, source_attention_key
+  ) values
+    ('f3a10000-0000-0000-0000-000000000001','Recurring attention later','f3a20000-0000-0000-0000-000000000001','from_attention','oa1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+$$, 'terminal history does not block a later active Task');
 
 -- Membership tenant lineage and status independence.
 select lives_ok($$insert into public.tasks(organization_id,title,assignee_membership_id,created_by_membership_id,origin) values('f3a10000-0000-0000-0000-000000000001','Same tenant Memberships','f3a20000-0000-0000-0000-000000000001','f3a20000-0000-0000-0000-000000000001','manual')$$,
