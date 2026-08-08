@@ -1,24 +1,72 @@
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { CreateProductionPackageForm } from "@/components/campaigns/create-production-package-form";
+import { CampaignCancellationControl, CancellationControl, StatusControl } from "@/components/campaigns/management-controls";
 import { ReleaseCampaignToReadyForPrintForm } from "@/components/campaigns/release-campaign-to-ready-for-print-form";
 import { ReserveForm } from "@/components/campaigns/reserve-form";
-import { CampaignCancellationControl, CancellationControl, StatusControl } from "@/components/campaigns/management-controls";
-import { formatCurrency } from "@/lib/money";
-import { loadCampaignProductionReadiness } from "@/lib/query";
+import { SubmitCampaignToPrinterForm } from "@/components/campaigns/submit-campaign-to-printer-form";
+import {
+  CampaignProductionPackageQueryError,
+  loadCampaignProductionPackage,
+  loadCampaignProductionReadiness,
+} from "@/lib/query";
 import { canCancelCampaign, canManageFirstSlice, permittedCampaignTransitions } from "@/lib/security";
+import { formatCurrency } from "@/lib/money";
+import type { CampaignProductionPackageViewModel } from "@/lib/view-models/campaign-production-package";
 import { loadCampaignDetailPageData, type CampaignPlacementRecord } from "./data";
 
-export default async function CampaignDetail({ params }: { params: Promise<{ campaignId: string }> }) {
+const PRODUCTION_PACKAGE_ROLES = new Set(["owner", "administrator", "designer"]);
+const PACKAGE_LOADABLE_STATUSES = new Set([
+  "ready_for_print",
+  "sent_to_printer",
+  "mailed_or_published",
+  "completed",
+]);
+const PRE_READY_FOR_PRINT_STATUSES = new Set([
+  "draft",
+  "selling",
+  "artwork_collection",
+  "proofing",
+]);
+
+function formatStatus(status: string): string {
+  return status.replaceAll("_", " ");
+}
+
+function formatByteString(totalBytes: string): string {
+  return `${totalBytes.replace(/\B(?=(\d{3})+(?!\d))/gu, ",")} bytes`;
+}
+
+export default async function CampaignDetail({
+  params,
+}: {
+  params: Promise<{ campaignId: string }>;
+}) {
   const { campaignId } = await params;
-  const [{ campaign, slots, advertisers, placements, membershipRole }, readiness] =
-    await Promise.all([
-      loadCampaignDetailPageData(campaignId),
-      loadCampaignProductionReadiness(campaignId),
-    ]);
+  const [{ campaign, slots, advertisers, placements, membershipRole }, readiness] = await Promise.all([
+    loadCampaignDetailPageData(campaignId),
+    loadCampaignProductionReadiness(campaignId),
+  ]);
+
   const canManage = canManageFirstSlice(membershipRole);
-  const canReleaseCampaignToProduction = ["owner", "administrator", "designer"].includes(
-    membershipRole,
-  );
+  const canManageProductionPackage = PRODUCTION_PACKAGE_ROLES.has(membershipRole);
+  const canSubmitCampaignToPrinter = canManageProductionPackage;
+  const canReleaseCampaignToProduction = canManageProductionPackage;
+
+  const shouldLoadProductionPackage =
+    canManageProductionPackage && PACKAGE_LOADABLE_STATUSES.has(campaign.status);
+
+  let productionPackage: CampaignProductionPackageViewModel | null = null;
+  if (shouldLoadProductionPackage) {
+    try {
+      productionPackage = await loadCampaignProductionPackage(campaignId);
+    } catch (error) {
+      if (!(error instanceof CampaignProductionPackageQueryError)) {
+        throw error;
+      }
+    }
+  }
+
   const bySlot = new Map(placements.map((placement) => [placement.campaign_slot_id, placement]));
   const available = slots.filter((slot) => slot.status === "available").length;
   const reserved = slots.filter((slot) => slot.status === "reserved").length;
@@ -27,13 +75,31 @@ export default async function CampaignDetail({ params }: { params: Promise<{ cam
     (total, placement) => total + placement.sale_price_cents,
     0,
   );
-  const grossRevenue =
-    campaign.standard_slot_price_cents * campaign.configured_slot_count;
+  const grossRevenue = campaign.standard_slot_price_cents * campaign.configured_slot_count;
   const remaining = campaign.standard_slot_price_cents * available;
   const margin = grossRevenue
     - campaign.estimated_printing_cost_cents
     - campaign.estimated_postage_cost_cents;
-  const metrics = [["Status", campaign.status.replaceAll("_", " ")], ["Product type", campaign.product_type], ["Publication", campaign.publication_date], ["Mailing quantity", String(campaign.mailing_quantity)], ["Slots", String(campaign.configured_slot_count)], ["Available", String(available)], ["Reserved", String(reserved)], ["Confirmed", String(confirmed)], ["Standard slot price", formatCurrency(campaign.standard_slot_price_cents, campaign.currency)], ["Printing cost", formatCurrency(campaign.estimated_printing_cost_cents, campaign.currency)], ["Postage cost", formatCurrency(campaign.estimated_postage_cost_cents, campaign.currency)], ["Estimated gross revenue", formatCurrency(grossRevenue, campaign.currency)], ["Reserved revenue", formatCurrency(reservedRevenue, campaign.currency)], ["Remaining inventory value", formatCurrency(remaining, campaign.currency)], ["Gross margin estimate", formatCurrency(margin, campaign.currency)], ["Category exclusivity", campaign.category_exclusivity_enabled ? "Enabled" : "Disabled"]] as const;
+
+  const metrics = [
+    ["Status", formatStatus(campaign.status)],
+    ["Product type", campaign.product_type],
+    ["Publication", campaign.publication_date],
+    ["Mailing quantity", String(campaign.mailing_quantity)],
+    ["Slots", String(campaign.configured_slot_count)],
+    ["Available", String(available)],
+    ["Reserved", String(reserved)],
+    ["Confirmed", String(confirmed)],
+    ["Standard slot price", formatCurrency(campaign.standard_slot_price_cents, campaign.currency)],
+    ["Printing cost", formatCurrency(campaign.estimated_printing_cost_cents, campaign.currency)],
+    ["Postage cost", formatCurrency(campaign.estimated_postage_cost_cents, campaign.currency)],
+    ["Estimated gross revenue", formatCurrency(grossRevenue, campaign.currency)],
+    ["Reserved revenue", formatCurrency(reservedRevenue, campaign.currency)],
+    ["Remaining inventory value", formatCurrency(remaining, campaign.currency)],
+    ["Gross margin estimate", formatCurrency(margin, campaign.currency)],
+    ["Category exclusivity", campaign.category_exclusivity_enabled ? "Enabled" : "Disabled"],
+  ] as const;
+
   const canShowReleaseForm = campaign.status === "proofing"
     && readiness.overallReady
     && readiness.blocker.code === null
@@ -62,11 +128,320 @@ export default async function CampaignDetail({ params }: { params: Promise<{ cam
     };
   }
 
-  return <><ApplicationHeader title={campaign.name} eyebrow={campaign.territory} actions={canManage && ["draft", "selling"].includes(campaign.status) ? [{ label: "Edit campaign", variant: "primary", href: `/campaigns/${campaignId}/edit` }] : []}/><PageContainer>
-    <section className="grid gap-4 rounded-2xl border bg-white p-5 sm:grid-cols-3 xl:grid-cols-4">{metrics.map(([label, value]) => <div key={label}><p className="text-xs text-slate-500">{label}</p><p className="font-bold capitalize">{value}</p></div>)}</section>
-    <section className="rounded-2xl border bg-white p-5"><h2 className="text-xl font-bold">Deadlines</h2><div className="mt-3 grid gap-3 sm:grid-cols-5">{[["Sales", campaign.sales_deadline], ["Artwork", campaign.artwork_deadline], ["Proof", campaign.proof_deadline], ["Print", campaign.print_deadline], ["Publication", campaign.publication_date]].map(([label, value]) => <div key={label}><p className="text-xs text-slate-500">{label}</p><p className="font-semibold">{value}</p></div>)}</div></section>
-    <section className="rounded-2xl border bg-white p-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold">Production Readiness</h2>{indicator(readiness.overallReady, "Ready for production", "Not ready for production")}</div><div className="mt-4 grid gap-4 md:grid-cols-2"><article className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">Campaign composition</h3>{indicator(readiness.composition.ready)}</div><dl className="mt-3 space-y-2 text-sm text-slate-700"><div className="flex justify-between gap-3"><dt>Configured slot count</dt><dd>{readiness.counts.configuredSlots ?? "Not available"}</dd></div><div className="flex justify-between gap-3"><dt>Actual slot count</dt><dd>{readiness.counts.actualSlots ?? "Not available"}</dd></div><div className="flex justify-between gap-3"><dt>Eligible finalized Placements</dt><dd>{readiness.counts.eligiblePlacements ?? "Not available"}</dd></div></dl></article><article className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">Artwork</h3>{indicator(readiness.artwork.ready)}</div><dl className="mt-3 space-y-2 text-sm text-slate-700"><div className="flex justify-between gap-3"><dt>Artwork-ready Placements</dt><dd>{readiness.counts.artworkReadyPlacements ?? "Not available"}</dd></div><div className="flex justify-between gap-3"><dt>Eligible finalized Placements</dt><dd>{readiness.counts.eligiblePlacements ?? "Not available"}</dd></div></dl></article><article className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">Financial requirements</h3>{indicator(readiness.financial.ready)}</div><dl className="mt-3 space-y-2 text-sm text-slate-700">{readiness.counts.financiallyReadyPlacements !== null && <div className="flex justify-between gap-3"><dt>Financially ready Placements</dt><dd>{readiness.counts.financiallyReadyPlacements}</dd></div>}<div className="flex justify-between gap-3"><dt>Financial readiness</dt><dd>{readiness.financial.ready ? "Ready" : "Not ready"}</dd></div></dl></article><article className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">Overall readiness</h3>{indicator(readiness.overallReady, "Ready for production", "Not ready for production")}</div>{readiness.blocker.label && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p className="font-semibold">{readiness.blocker.label}</p><p className="mt-1">{readiness.blocker.explanation}</p></div>}{readiness.released.present && <p className="mt-3 text-sm text-slate-700">Production released: {readiness.released.releasedAtDisplay ?? "Recorded"}</p>}</article></div>{canShowReleaseForm && <div className="mt-4"><ReleaseCampaignToReadyForPrintForm campaignId={campaignId} campaignName={campaign.name}/></div>}</section>
-    <div className="flex flex-wrap gap-3"><StatusControl kind="campaign" id={campaignId} currentStatus={campaign.status} next={permittedCampaignTransitions(membershipRole, campaign.status)}/>{canCancelCampaign(membershipRole, campaign.status) && <CampaignCancellationControl campaignId={campaignId} currentStatus={campaign.status}/>}</div>
-    <section><h2 className="mb-3 text-xl font-bold">Campaign slots</h2><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{slots.map((slot) => { const placement = bySlot.get(slot.id); const summary = placement ? placementSummary(placement) : null; return <article key={slot.id} className="rounded-2xl border bg-white p-5"><div className="flex justify-between"><div><h3 className="font-bold">{slot.identifier}</h3><p className="text-sm text-slate-500">{slot.side_or_section}</p></div><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold capitalize">{slot.status}</span></div>{placement ? <div className="mt-4 text-sm"><p>Advertiser: <strong>{summary?.advertiserName}</strong></p><p>Placement: <strong className="capitalize">{placement.status}</strong></p><p>Opportunity: <strong className="capitalize">{summary?.opportunityStage}</strong></p><p>Sale price: <strong>{formatCurrency(placement.sale_price_cents, campaign.currency)}</strong></p>{canManage && !["mailed_or_published", "completed"].includes(campaign.status) && <CancellationControl placementId={placement.id} campaignId={campaignId}/>}</div> : canManage && campaign.status === "selling" && advertisers.length ? <ReserveForm campaignId={campaignId} slotId={slot.id} price={slot.standard_price_cents} advertisers={advertisers}/> : <p className="mt-4 text-sm text-slate-500">No active reservation.</p>}</article> })}</div></section>
-  </PageContainer></>;
+  const manifest = productionPackage?.package.manifest ?? null;
+  const packagePresent = productionPackage?.package.present ?? false;
+
+  return (
+    <>
+      <ApplicationHeader
+        title={campaign.name}
+        eyebrow={campaign.territory}
+        actions={canManage && ["draft", "selling"].includes(campaign.status)
+          ? [{ label: "Edit campaign", variant: "primary", href: `/campaigns/${campaignId}/edit` }]
+          : []}
+      />
+      <PageContainer>
+        <section className="grid gap-4 rounded-2xl border bg-white p-5 sm:grid-cols-3 xl:grid-cols-4">
+          {metrics.map(([label, value]) => (
+            <div key={label}>
+              <p className="text-xs text-slate-500">{label}</p>
+              <p className="font-bold capitalize">{value}</p>
+            </div>
+          ))}
+        </section>
+
+        <section className="rounded-2xl border bg-white p-5">
+          <h2 className="text-xl font-bold">Deadlines</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-5">
+            {[
+              ["Sales", campaign.sales_deadline],
+              ["Artwork", campaign.artwork_deadline],
+              ["Proof", campaign.proof_deadline],
+              ["Print", campaign.print_deadline],
+              ["Publication", campaign.publication_date],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <p className="text-xs text-slate-500">{label}</p>
+                <p className="font-semibold">{value}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border bg-white p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">Production Readiness</h2>
+            {indicator(readiness.overallReady, "Ready for production", "Not ready for production")}
+          </div>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <article className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-bold">Campaign composition</h3>
+                {indicator(readiness.composition.ready)}
+              </div>
+              <dl className="mt-3 space-y-2 text-sm text-slate-700">
+                <div className="flex justify-between gap-3">
+                  <dt>Configured slot count</dt>
+                  <dd>{readiness.counts.configuredSlots ?? "Not available"}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Actual slot count</dt>
+                  <dd>{readiness.counts.actualSlots ?? "Not available"}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Eligible finalized Placements</dt>
+                  <dd>{readiness.counts.eligiblePlacements ?? "Not available"}</dd>
+                </div>
+              </dl>
+            </article>
+            <article className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-bold">Artwork</h3>
+                {indicator(readiness.artwork.ready)}
+              </div>
+              <dl className="mt-3 space-y-2 text-sm text-slate-700">
+                <div className="flex justify-between gap-3">
+                  <dt>Artwork-ready Placements</dt>
+                  <dd>{readiness.counts.artworkReadyPlacements ?? "Not available"}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Eligible finalized Placements</dt>
+                  <dd>{readiness.counts.eligiblePlacements ?? "Not available"}</dd>
+                </div>
+              </dl>
+            </article>
+            <article className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-bold">Financial requirements</h3>
+                {indicator(readiness.financial.ready)}
+              </div>
+              <dl className="mt-3 space-y-2 text-sm text-slate-700">
+                {readiness.counts.financiallyReadyPlacements !== null && (
+                  <div className="flex justify-between gap-3">
+                    <dt>Financially ready Placements</dt>
+                    <dd>{readiness.counts.financiallyReadyPlacements}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-3">
+                  <dt>Financial readiness</dt>
+                  <dd>{readiness.financial.ready ? "Ready" : "Not ready"}</dd>
+                </div>
+              </dl>
+            </article>
+            <article className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-bold">Overall readiness</h3>
+                {indicator(readiness.overallReady, "Ready for production", "Not ready for production")}
+              </div>
+              {readiness.blocker.label && (
+                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p className="font-semibold">{readiness.blocker.label}</p>
+                  <p className="mt-1">{readiness.blocker.explanation}</p>
+                </div>
+              )}
+              {readiness.released.present && (
+                <p className="mt-3 text-sm text-slate-700">
+                  Production released: {readiness.released.releasedAtDisplay ?? "Recorded"}
+                </p>
+              )}
+            </article>
+          </div>
+          {canShowReleaseForm && (
+            <div className="mt-4">
+              <ReleaseCampaignToReadyForPrintForm campaignId={campaignId} campaignName={campaign.name} />
+            </div>
+          )}
+        </section>
+
+        {canManageProductionPackage && (
+          <section className="rounded-2xl border bg-white p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xl font-bold">Production Package</h2>
+              <p className="text-sm capitalize text-slate-600">{formatStatus(campaign.status)}</p>
+            </div>
+
+            {PRE_READY_FOR_PRINT_STATUSES.has(campaign.status) && (
+              <p className="mt-3 text-sm text-slate-700">
+                Production package will be available when this campaign reaches ready for print.
+              </p>
+            )}
+
+            {campaign.status === "canceled" && (
+              <p className="mt-3 text-sm text-slate-700">
+                Production package downloads are unavailable for canceled campaigns.
+              </p>
+            )}
+
+            {!PRE_READY_FOR_PRINT_STATUSES.has(campaign.status)
+              && campaign.status !== "canceled"
+              && campaign.status === "ready_for_print"
+              && !packagePresent
+              && (
+                <>
+                  <p className="mt-3 text-sm text-slate-700">Production package not created</p>
+                  <div className="mt-4">
+                    <CreateProductionPackageForm
+                      campaignId={campaignId}
+                      canCreate={canManageProductionPackage}
+                    />
+                  </div>
+                </>
+              )}
+
+            {!PRE_READY_FOR_PRINT_STATUSES.has(campaign.status)
+              && campaign.status !== "canceled"
+              && packagePresent
+              && productionPackage?.package
+              && manifest
+              && (
+                <div className="mt-4 grid gap-4">
+                  <article className="rounded-xl border border-slate-200 p-4">
+                    <h3 className="font-bold">Package summary</h3>
+                    <dl className="mt-2 space-y-2 text-sm text-slate-700">
+                      <div className="flex justify-between gap-3">
+                        <dt>Created</dt>
+                        <dd>{productionPackage.package.createdAtDisplay ?? "Recorded"}</dd>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <dt>Asset count</dt>
+                        <dd>{productionPackage.package.assetCount ?? "Not available"}</dd>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <dt>Total size</dt>
+                        <dd>
+                          {productionPackage.package.totalAssetBytes
+                            ? formatByteString(productionPackage.package.totalAssetBytes)
+                            : "Not available"}
+                        </dd>
+                      </div>
+                      {productionPackage.package.manifestVersion && (
+                        <div className="flex justify-between gap-3">
+                          <dt>Manifest version</dt>
+                          <dd>{productionPackage.package.manifestVersion}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </article>
+
+                  <article className="rounded-xl border border-slate-200 p-4">
+                    <h3 className="font-bold">Downloads</h3>
+                    <p className="mt-2 text-sm">
+                      <a
+                        className="font-semibold text-slate-900 underline"
+                        href={`/campaigns/${campaignId}/production-package/manifest`}
+                      >
+                        Download production manifest
+                      </a>
+                    </p>
+
+                    <div className="mt-4 grid gap-3">
+                      {manifest.slots.map((slot) => (
+                        <article key={slot.sequence} className="rounded-lg border border-slate-200 p-3">
+                          <h4 className="font-semibold">
+                            Slot {slot.sequence}: {slot.label}
+                          </h4>
+                          <p className="text-sm text-slate-600">
+                            Section: {slot.section} | Advertiser: {slot.advertiser_name}
+                          </p>
+                          <ul className="mt-2 space-y-2 text-sm">
+                            {slot.artwork.map((asset) => (
+                              <li key={asset.sequence} className="flex flex-wrap items-center gap-2">
+                                <span className="font-medium">{asset.role}</span>
+                                <span className="text-slate-500">{asset.media_type}</span>
+                                <span className="text-slate-500">{formatByteString(String(asset.bytes))}</span>
+                                <a
+                                  className="text-slate-900 underline"
+                                  href={`/campaigns/${campaignId}/production-package/assets/${slot.sequence}/${asset.sequence}`}
+                                >
+                                  Download asset {slot.sequence}.{asset.sequence}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </article>
+                      ))}
+                    </div>
+                  </article>
+
+                  {campaign.status === "ready_for_print" && canSubmitCampaignToPrinter && (
+                    <SubmitCampaignToPrinterForm
+                      campaignId={campaignId}
+                      canSubmit={canSubmitCampaignToPrinter}
+                    />
+                  )}
+
+                  {campaign.status === "sent_to_printer" && (
+                    <p className="text-sm font-semibold text-slate-800">Submitted to printer</p>
+                  )}
+
+                  {["mailed_or_published", "completed"].includes(campaign.status) && (
+                    <p className="text-sm font-semibold text-slate-800 capitalize">
+                      Campaign is {formatStatus(campaign.status)}
+                    </p>
+                  )}
+                </div>
+              )}
+          </section>
+        )}
+
+        <div className="flex flex-wrap gap-3">
+          <StatusControl
+            kind="campaign"
+            id={campaignId}
+            currentStatus={campaign.status}
+            next={permittedCampaignTransitions(membershipRole, campaign.status)}
+          />
+          {canCancelCampaign(membershipRole, campaign.status) && (
+            <CampaignCancellationControl campaignId={campaignId} currentStatus={campaign.status} />
+          )}
+        </div>
+
+        <section>
+          <h2 className="mb-3 text-xl font-bold">Campaign slots</h2>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {slots.map((slot) => {
+              const placement = bySlot.get(slot.id);
+              const summary = placement ? placementSummary(placement) : null;
+
+              return (
+                <article key={slot.id} className="rounded-2xl border bg-white p-5">
+                  <div className="flex justify-between">
+                    <div>
+                      <h3 className="font-bold">{slot.identifier}</h3>
+                      <p className="text-sm text-slate-500">{slot.side_or_section}</p>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold capitalize">
+                      {slot.status}
+                    </span>
+                  </div>
+                  {placement
+                    ? (
+                      <div className="mt-4 text-sm">
+                        <p>Advertiser: <strong>{summary?.advertiserName}</strong></p>
+                        <p>Placement: <strong className="capitalize">{placement.status}</strong></p>
+                        <p>Opportunity: <strong className="capitalize">{summary?.opportunityStage}</strong></p>
+                        <p>Sale price: <strong>{formatCurrency(placement.sale_price_cents, campaign.currency)}</strong></p>
+                        {canManage && !["mailed_or_published", "completed"].includes(campaign.status) && (
+                          <CancellationControl placementId={placement.id} campaignId={campaignId} />
+                        )}
+                      </div>
+                    )
+                    : canManage && campaign.status === "selling" && advertisers.length
+                    ? (
+                      <ReserveForm
+                        campaignId={campaignId}
+                        slotId={slot.id}
+                        price={slot.standard_price_cents}
+                        advertisers={advertisers}
+                      />
+                    )
+                    : <p className="mt-4 text-sm text-slate-500">No active reservation.</p>}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      </PageContainer>
+    </>
+  );
 }

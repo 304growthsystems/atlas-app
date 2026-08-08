@@ -1,14 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CampaignProductionPackageQueryError } from "@/lib/query";
 import type { CampaignProductionReadinessViewModel } from "@/lib/view-models/campaign-production-readiness";
+import type { CampaignProductionPackageViewModel } from "@/lib/view-models/campaign-production-package";
 
 import type { CampaignDetailPageData } from "./data";
 
 const mocks = vi.hoisted(() => ({
   loadCampaignDetailPageData: vi.fn(),
   loadCampaignProductionReadiness: vi.fn(),
+  loadCampaignProductionPackage: vi.fn(),
   releaseForm: vi.fn(),
+  createPackageForm: vi.fn(),
+  submitPrinterForm: vi.fn(),
   statusControl: vi.fn(),
   campaignCancellationControl: vi.fn(),
   cancellationControl: vi.fn(),
@@ -20,11 +25,29 @@ vi.mock("./data", () => ({
 }));
 vi.mock("@/lib/query", () => ({
   loadCampaignProductionReadiness: mocks.loadCampaignProductionReadiness,
+  loadCampaignProductionPackage: mocks.loadCampaignProductionPackage,
+  CampaignProductionPackageQueryError: class CampaignProductionPackageQueryError extends Error {
+    constructor(public readonly code: string) {
+      super(code);
+    }
+  },
 }));
 vi.mock("@/components/campaigns/release-campaign-to-ready-for-print-form", () => ({
   ReleaseCampaignToReadyForPrintForm: (props: unknown) => {
     mocks.releaseForm(props);
     return <div>Mock controlled campaign release</div>;
+  },
+}));
+vi.mock("@/components/campaigns/create-production-package-form", () => ({
+  CreateProductionPackageForm: (props: unknown) => {
+    mocks.createPackageForm(props);
+    return <div>Mock create production package form</div>;
+  },
+}));
+vi.mock("@/components/campaigns/submit-campaign-to-printer-form", () => ({
+  SubmitCampaignToPrinterForm: (props: unknown) => {
+    mocks.submitPrinterForm(props);
+    return <div>Mock submit campaign to printer form</div>;
   },
 }));
 vi.mock("@/components/campaigns/management-controls", () => ({
@@ -50,8 +73,9 @@ vi.mock("@/components/campaigns/reserve-form", () => ({
 
 import CampaignDetail from "./page";
 
-const campaignId = "50000000-0000-4000-8000-000000000001";
+const campaignId = "11111111-1111-4111-8111-111111111111";
 const releaseTimestamp = "Aug 6, 2026, 5:45 PM UTC";
+const manifestSchema = "atlas.production-manifest.v1" as const;
 
 function detailData(
   overrides: Partial<CampaignDetailPageData> = {},
@@ -78,25 +102,25 @@ function detailData(
     },
     slots: [
       {
-        id: "51000000-0000-4000-8000-000000000001",
+        id: "21111111-1111-4111-8111-111111111111",
         identifier: "A-01",
         side_or_section: "Front",
         status: "sold",
         standard_price_cents: 25000,
       },
       {
-        id: "51000000-0000-4000-8000-000000000002",
+        id: "21111111-1111-4111-8111-111111111112",
         identifier: "A-02",
         side_or_section: "Back",
         status: "available",
         standard_price_cents: 25000,
       },
     ],
-    advertisers: [{ id: "52000000-0000-4000-8000-000000000001", name: "Atlas Dental" }],
+    advertisers: [{ id: "31111111-1111-4111-8111-111111111111", name: "Atlas Dental" }],
     placements: [
       {
-        id: "53000000-0000-4000-8000-000000000001",
-        campaign_slot_id: "51000000-0000-4000-8000-000000000001",
+        id: "41111111-1111-4111-8111-111111111111",
+        campaign_slot_id: "21111111-1111-4111-8111-111111111111",
         sale_price_cents: 25000,
         status: "confirmed",
         advertisers: { name: "Atlas Dental" },
@@ -140,6 +164,100 @@ function readiness(
   };
 }
 
+function packageModel(
+  overrides: Partial<CampaignProductionPackageViewModel> = {},
+): CampaignProductionPackageViewModel {
+  return {
+    campaignId,
+    campaignStatus: "ready_for_print",
+    package: {
+      present: true,
+      createdAt: "2026-08-07T12:34:56.789Z",
+      createdAtDisplay: "Aug 7, 2026, 12:34 PM UTC",
+      manifestVersion: manifestSchema,
+      manifestSha256: "a".repeat(64),
+      packageFingerprintSha256: "b".repeat(64),
+      assetCount: 2,
+      totalAssetBytes: "1234567",
+      manifest: {
+        schema: manifestSchema,
+        campaign: {
+          name: "Spring Mailer",
+          territory: "Ohio",
+          product_type: "mailer",
+          publication_date: "2026-09-01",
+          print_deadline: "2026-08-20",
+          mailing_quantity: 1000,
+          slot_count: 1,
+        },
+        production: {
+          finished_width: "6.25",
+          finished_height: "9",
+          dimension_unit: "in",
+          bleed: "0.125",
+          safe_margin: "0.25",
+          printed_sides: 2,
+          color_mode: "CMYK",
+          minimum_resolution_dpi: 300,
+          stock_substrate: "100 lb gloss cover",
+          finish_coating: "Aqueous",
+          output_profile: null,
+          preferred_print_method: null,
+          proof_type: null,
+          quantity_tolerance_percent: null,
+          notes: null,
+        },
+        release: {
+          released_at: "2026-08-07T12:34:56.789Z",
+        },
+        slots: [
+          {
+            sequence: 2,
+            label: "A-01",
+            section: "Front",
+            advertiser_name: "Atlas Dental",
+            artwork: [
+              {
+                sequence: 3,
+                role: "print_front",
+                path: "private/bucket/storage_object_path/99999999-9999-4999-8999-999999999999",
+                media_type: "application/pdf",
+                bytes: 345678,
+                sha256: "c".repeat(64),
+              },
+              {
+                sequence: 4,
+                role: "proof",
+                path: "trusted/provider/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                media_type: "image/png",
+                bytes: 456789,
+                sha256: "d".repeat(64),
+              },
+            ],
+          },
+          {
+            sequence: 1,
+            label: "B-02",
+            section: "Back",
+            advertiser_name: "Atlas Roofing",
+            artwork: [
+              {
+                sequence: 1,
+                role: "print_back",
+                path: "never/render/me",
+                media_type: "application/pdf",
+                bytes: 111111,
+                sha256: "e".repeat(64),
+              },
+            ],
+          },
+        ],
+      },
+    },
+    ...overrides,
+  };
+}
+
 async function renderPage() {
   return renderToStaticMarkup(
     await CampaignDetail({ params: Promise.resolve({ campaignId }) }),
@@ -150,6 +268,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.loadCampaignDetailPageData.mockResolvedValue(detailData());
   mocks.loadCampaignProductionReadiness.mockResolvedValue(readiness());
+  mocks.loadCampaignProductionPackage.mockResolvedValue(packageModel());
 });
 
 describe("campaign detail page", () => {
@@ -307,6 +426,45 @@ describe("campaign detail page", () => {
     expect(mocks.releaseForm).not.toHaveBeenCalled();
   });
 
+  it("shows the release form only for proofing ready campaigns and authorized roles", async () => {
+    await renderPage();
+
+    expect(mocks.releaseForm).toHaveBeenCalledWith({
+      campaignId,
+      campaignName: "Spring Mailer",
+    });
+  });
+
+  it.each([
+    ["finance"],
+    ["sales_manager"],
+    ["salesperson"],
+    ["advertiser"],
+  ] as const)("does not load or render production package controls for unauthorized role %s", async (membershipRole) => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        membershipRole,
+        campaign: {
+          ...detailData().campaign,
+          status: "ready_for_print",
+        },
+      }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+
+    const html = await renderPage();
+
+    expect(mocks.loadCampaignProductionPackage).not.toHaveBeenCalled();
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+    expect(html).not.toContain("Download production manifest");
+    expect(html).not.toContain("/production-package/assets/");
+    expect(html).toContain("Generic transitions: ");
+    expect(html).toContain("Campaign slots");
+  });
+
   it.each([
     ["owner", true],
     ["administrator", true],
@@ -341,6 +499,164 @@ describe("campaign detail page", () => {
     expect(mocks.releaseForm).toHaveBeenCalledTimes(visible ? 1 : 0);
   });
 
+  it("does not show package creation before ready_for_print", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "proofing" } }),
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain("Production package will be available when this campaign reaches ready for print.");
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+    expect(mocks.loadCampaignProductionPackage).not.toHaveBeenCalled();
+  });
+
+  it("shows package creation form only for ready_for_print when package is absent", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "ready_for_print" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(
+      packageModel({
+        campaignStatus: "ready_for_print",
+        package: {
+          ...packageModel().package,
+          present: false,
+          createdAt: null,
+          createdAtDisplay: null,
+          manifestVersion: null,
+          manifestSha256: null,
+          packageFingerprintSha256: null,
+          assetCount: null,
+          totalAssetBytes: null,
+          manifest: null,
+        },
+      }),
+    );
+
+    const html = await renderPage();
+
+    expect(mocks.loadCampaignProductionPackage).toHaveBeenCalledTimes(1);
+    expect(mocks.loadCampaignProductionPackage).toHaveBeenCalledWith(campaignId);
+    expect(html).toContain("Production package not created");
+    expect(mocks.createPackageForm).toHaveBeenCalledWith({
+      campaignId,
+      canCreate: true,
+    });
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+    expect(html).not.toContain("Download production manifest");
+    expect(html).not.toContain("/production-package/assets/");
+  });
+
+  it("shows package summary, manifest, assets, and printer submission form for ready_for_print package", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "ready_for_print" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain("Package summary");
+    expect(html).toContain("Aug 7, 2026, 12:34 PM UTC");
+    expect(html).toContain("1,234,567 bytes");
+    expect(html).toContain("Download production manifest");
+    expect(html).toContain(
+      `href="/campaigns/${campaignId}/production-package/manifest"`,
+    );
+
+    expect(html).toContain("Slot 2: A-01");
+    expect(html).toContain("Section: Front | Advertiser: Atlas Dental");
+    expect(html).toContain(
+      `href="/campaigns/${campaignId}/production-package/assets/2/3"`,
+    );
+    expect(html).toContain(
+      `href="/campaigns/${campaignId}/production-package/assets/2/4"`,
+    );
+    expect(html).toContain(
+      `href="/campaigns/${campaignId}/production-package/assets/1/1"`,
+    );
+
+    expect(html).not.toContain("private/bucket");
+    expect(html).not.toContain("storage_object_path");
+    expect(html).not.toContain("99999999-9999-4999-8999-999999999999");
+    expect(html).not.toContain("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    expect(html).not.toContain("releaseId");
+    expect(html).not.toContain("operationId");
+    expect(html).not.toContain("sourceAssetId");
+    expect(html).not.toContain("digest");
+    expect(html).not.toContain("productionPackageId");
+
+    expect(mocks.submitPrinterForm).toHaveBeenCalledWith({
+      campaignId,
+      canSubmit: true,
+    });
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+  });
+
+  it("shows downloads but no forms and submitted state when campaign is sent_to_printer", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "sent_to_printer" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "sent_to_printer", released: { present: true, releasedAt: "2026-08-06T17:45:00.000Z", releasedAtDisplay: releaseTimestamp } }),
+    );
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(
+      packageModel({ campaignStatus: "sent_to_printer" }),
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain("Submitted to printer");
+    expect(html).toContain("Download production manifest");
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["mailed_or_published", "Campaign is mailed or published"],
+    ["completed", "Campaign is completed"],
+  ] as const)("shows package downloads and no forms for %s", async (status, stateText) => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: status, released: { present: true, releasedAt: "2026-08-06T17:45:00.000Z", releasedAtDisplay: releaseTimestamp } }),
+    );
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(
+      packageModel({ campaignStatus: status }),
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain("Download production manifest");
+    expect(html).toContain(stateText);
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+  });
+
+  it("for canceled campaigns shows coarse package unavailability and hides active download/submission controls", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "canceled" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "canceled" }),
+    );
+
+    const html = await renderPage();
+
+    expect(mocks.loadCampaignProductionPackage).not.toHaveBeenCalled();
+    expect(html).toContain("Production package downloads are unavailable for canceled campaigns.");
+    expect(html).not.toContain("Download production manifest");
+    expect(html).not.toContain("/production-package/assets/");
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+  });
+
   it("removes only the generic proofing to ready-for-print transition", async () => {
     const html = await renderPage();
 
@@ -349,6 +665,160 @@ describe("campaign detail page", () => {
   });
 
   it("removes printer submission while preserving unprotected generic transitions", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        campaign: {
+          ...detailData().campaign,
+          status: "artwork_collection",
+        },
+      }),
+    );
+    let html = await renderPage();
+    expect(html).toContain("Generic transitions: proofing");
+
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        campaign: {
+          ...detailData().campaign,
+          status: "ready_for_print",
+        },
+      }),
+    );
+    html = await renderPage();
+    expect(html).toContain("Generic transitions: ");
+    expect(html).not.toContain("sent_to_printer");
+
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        campaign: {
+          ...detailData().campaign,
+          status: "sent_to_printer",
+        },
+      }),
+    );
+    html = await renderPage();
+    expect(html).toContain("Generic transitions: mailed_or_published");
+
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        campaign: {
+          ...detailData().campaign,
+          status: "mailed_or_published",
+        },
+      }),
+    );
+    html = await renderPage();
+    expect(html).toContain("Generic transitions: completed");
+
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({
+        campaign: {
+          ...detailData().campaign,
+          status: "draft",
+        },
+      }),
+    );
+    html = await renderPage();
+    expect(html).toContain("Generic transitions: selling");
+  });
+
+  it("keeps generic ready_for_print to sent_to_printer transition absent", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "ready_for_print" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain("Generic transitions: ");
+    expect(html).not.toContain("sent_to_printer");
+  });
+
+  it("passes only campaign id and boolean capability props to client production forms", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "ready_for_print" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+
+    await renderPage();
+
+    expect(mocks.submitPrinterForm).toHaveBeenCalledWith({
+      campaignId,
+      canSubmit: true,
+    });
+
+    const submittedProps = JSON.stringify(mocks.submitPrinterForm.mock.calls[0][0]);
+    expect(submittedProps).not.toContain("role");
+    expect(submittedProps).not.toContain("organization");
+    expect(submittedProps).not.toContain("release");
+    expect(submittedProps).not.toContain("package");
+  });
+
+  it("loads production package at most once and only for authorized statuses", async () => {
+    for (const status of ["ready_for_print", "sent_to_printer", "mailed_or_published", "completed"] as const) {
+      vi.clearAllMocks();
+      mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+        detailData({ campaign: { ...detailData().campaign, status }, membershipRole: "owner" }),
+      );
+      mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+        readiness({ campaignStatus: status }),
+      );
+      mocks.loadCampaignProductionPackage.mockResolvedValueOnce(
+        packageModel({ campaignStatus: status }),
+      );
+
+      await renderPage();
+
+      expect(mocks.loadCampaignProductionPackage).toHaveBeenCalledTimes(1);
+      expect(mocks.loadCampaignProductionPackage).toHaveBeenCalledWith(campaignId);
+    }
+  });
+
+  it.each(["draft", "selling", "artwork_collection", "proofing", "canceled"] as const)(
+    "does not load production package for status %s",
+    async (status) => {
+      mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+        detailData({ campaign: { ...detailData().campaign, status }, membershipRole: "owner" }),
+      );
+      mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+        readiness({ campaignStatus: status }),
+      );
+
+      await renderPage();
+
+      expect(mocks.loadCampaignProductionPackage).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["finance", "sales_manager", "salesperson", "advertiser"] as const)(
+    "does not load production package for unauthorized membership role %s",
+    async (membershipRole) => {
+      mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+        detailData({
+          membershipRole,
+          campaign: {
+            ...detailData().campaign,
+            status: "ready_for_print",
+          },
+        }),
+      );
+      mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+        readiness({ campaignStatus: "ready_for_print" }),
+      );
+
+      const html = await renderPage();
+
+      expect(mocks.loadCampaignProductionPackage).not.toHaveBeenCalled();
+      expect(html).toContain("Campaign slots");
+      expect(html).toContain("Generic transitions: ");
+    },
+  );
+
+  it("keeps existing generic transitions while keeping ready_for_print to sent_to_printer non-generic", async () => {
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({
         campaign: {
@@ -420,9 +890,32 @@ describe("campaign detail page", () => {
       "reversal",
       "storage_bucket",
       "storage_object_path",
-      "53000000-0000-4000-8000-000000000001",
+      "41111111-1111-4111-8111-111111111111",
+      "99999999-9999-4999-8999-999999999999",
     ]) {
       expect(html).not.toContain(text);
     }
+  });
+
+  it("fails closed on package query authorization errors without breaking core campaign page", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "ready_for_print" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+    mocks.loadCampaignProductionPackage.mockRejectedValueOnce(
+      new CampaignProductionPackageQueryError("CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED"),
+    );
+
+    const html = await renderPage();
+
+    expect(mocks.loadCampaignProductionPackage).toHaveBeenCalledTimes(1);
+    expect(html).toContain("Campaign slots");
+    expect(html).not.toContain("Download production manifest");
+    expect(mocks.createPackageForm).toHaveBeenCalledWith({
+      campaignId,
+      canCreate: true,
+    });
   });
 });
