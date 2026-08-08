@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   context: vi.fn(),
   createClient: vi.fn(),
   createStorageAdminClient: vi.fn(),
+  prepareCampaignProductionPackage: vi.fn(),
   redirect: vi.fn(),
   revalidatePath: vi.fn(),
 }));
@@ -13,10 +14,24 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/supabase/storage-admin", () => ({
   createStorageAdminClient: mocks.createStorageAdminClient,
 }));
+vi.mock("@/lib/production-package", () => {
+  class ProductionPackageError extends Error {
+    constructor(token: string) {
+      super(token);
+      this.name = "ProductionPackageError";
+    }
+  }
+
+  return {
+    prepareCampaignProductionPackage: mocks.prepareCampaignProductionPackage,
+    ProductionPackageError,
+  };
+});
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
   safeArtworkDownloadFilename,
@@ -3617,6 +3632,499 @@ describe("releaseCampaignToReadyForPrint", () => {
     ]) {
       expect(serialized).not.toContain(forbidden);
     }
+    consoleError.mockRestore();
+  });
+});
+
+describe("createCampaignProductionPackage", () => {
+  const campaignId = "50000000-0000-4000-8000-000000000001";
+  const operationId = "60000000-0000-4000-8000-000000000001";
+  const productionPackageId = "70000000-0000-4000-8000-000000000001";
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const actorId = "10000000-0000-4000-8000-000000000001";
+  const digest = "a".repeat(64);
+  const fingerprint = "b".repeat(64);
+  const validSpecifications = {
+    finishedWidth: "6.25",
+    finishedHeight: "9",
+    dimensionUnit: "in" as const,
+    bleed: "0.125",
+    safeMargin: "0.25",
+    printedSides: 2,
+    colorMode: "CMYK",
+    minimumResolutionDpi: 300,
+    stockSubstrate: "100 lb gloss cover",
+    finishCoating: "Aqueous coating",
+    outputProfile: null,
+    preferredPrintMethod: "Offset",
+    proofType: "Contract proof",
+    quantityTolerancePercent: "5",
+    productionNotes: null,
+  };
+  const validInput = {
+    campaignId,
+    operationId,
+    specifications: validSpecifications,
+  };
+  const validResult = {
+    campaignId,
+    productionPackageId,
+    createdAt: "2026-08-07T12:34:56.789Z",
+    assetCount: 4,
+    totalAssetBytes: "1234567",
+    manifestSha256Checksum: digest,
+    packageFingerprintSha256Checksum: fingerprint,
+    replayed: false,
+  };
+  const validationFailure = {
+    ok: false,
+    message: "Review the production package details.",
+    refreshRecommended: false,
+  };
+  const genericFailure = {
+    ok: false,
+    message: "Production package could not be created safely.",
+    refreshRecommended: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.prepareCampaignProductionPackage.mockReset();
+    mocks.prepareCampaignProductionPackage.mockResolvedValue(validResult);
+  });
+
+  const invoke = (input: unknown) =>
+    createCampaignProductionPackage(
+      input as Parameters<typeof createCampaignProductionPackage>[0],
+    );
+
+  it("calls only the accepted E2 orchestration once with the validated public input", async () => {
+    const result = await createCampaignProductionPackage(validInput);
+
+    expect(mocks.prepareCampaignProductionPackage).toHaveBeenCalledTimes(1);
+    expect(mocks.prepareCampaignProductionPackage).toHaveBeenCalledWith({
+      campaignId,
+      operationId,
+      specifications: validSpecifications,
+    });
+    expect(Object.keys(mocks.prepareCampaignProductionPackage.mock.calls[0][0]).sort()).toEqual([
+      "campaignId",
+      "operationId",
+      "specifications",
+    ]);
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.createStorageAdminClient).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      ok: true,
+      message: "Production package created successfully.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+  });
+
+  it("leaves trusted organization and actor derivation inside E2 and forwards no identity claims", async () => {
+    await createCampaignProductionPackage(validInput);
+
+    const forwarded = mocks.prepareCampaignProductionPackage.mock.calls[0][0];
+    expect(JSON.stringify(forwarded)).not.toContain(organizationId);
+    expect(JSON.stringify(forwarded)).not.toContain(actorId);
+    expect(Object.keys(forwarded)).not.toEqual(
+      expect.arrayContaining(["organizationId", "userId", "membershipId", "role"]),
+    );
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["string primitive", campaignId],
+    ["number primitive", 1],
+    ["boolean primitive", true],
+    ["array", [validInput]],
+    ["missing campaign", { operationId, specifications: validSpecifications }],
+    ["missing operation", { campaignId, specifications: validSpecifications }],
+    ["missing specifications", { campaignId, operationId }],
+    ["malformed campaign UUID", { ...validInput, campaignId: "not-a-uuid" }],
+    ["noncanonical campaign UUID", { ...validInput, campaignId: "ABCDEFAB-0000-4000-8000-000000000001" }],
+    ["malformed operation UUID", { ...validInput, operationId: "not-a-uuid" }],
+    ["noncanonical operation UUID", { ...validInput, operationId: "ABCDEFAB-0000-4000-8000-000000000002" }],
+  ])("rejects %s outer input before E2 orchestration", async (_label, input) => {
+    expect(await invoke(input)).toEqual(validationFailure);
+    expect(mocks.prepareCampaignProductionPackage).not.toHaveBeenCalled();
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["organizationId", organizationId],
+    ["userId", actorId],
+    ["actorId", actorId],
+    ["membershipId", "30000000-0000-4000-8000-000000000001"],
+    ["role", "owner"],
+    ["status", "ready_for_print"],
+    ["releaseId", "80000000-0000-4000-8000-000000000001"],
+    ["productionPackageId", productionPackageId],
+    ["assetIds", ["90000000-0000-4000-8000-000000000001"]],
+    ["storagePath", "private/campaign/package.pdf"],
+    ["manifest", { schema: "attacker" }],
+    ["manifestSha256Checksum", digest],
+    ["packageFingerprintSha256Checksum", fingerprint],
+    ["readiness", true],
+    ["printingCost", "12.00"],
+  ])("rejects browser-supplied outer field %s", async (key, value) => {
+    const result = await invoke({ ...validInput, [key]: value });
+
+    expect(result).toEqual(validationFailure);
+    expect(mocks.prepareCampaignProductionPackage).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain(String(value));
+  });
+
+  it("rejects outer accessors, inherited fields, symbols, and non-enumerable fields without invoking accessors", async () => {
+    const campaignRead = vi.fn(() => campaignId);
+    const accessorInput = { operationId, specifications: validSpecifications } as Record<string, unknown>;
+    Object.defineProperty(accessorInput, "campaignId", {
+      enumerable: true,
+      get: campaignRead,
+    });
+    const inheritedInput = Object.assign(
+      Object.create({ role: "owner" }) as Record<string, unknown>,
+      validInput,
+    );
+    const symbolInput = { ...validInput, [Symbol("actor")]: actorId };
+    const nonEnumerableRequired = { ...validInput };
+    Object.defineProperty(nonEnumerableRequired, "operationId", {
+      enumerable: false,
+      value: operationId,
+    });
+    const nonEnumerableUnexpected = { ...validInput };
+    Object.defineProperty(nonEnumerableUnexpected, "organizationId", {
+      enumerable: false,
+      value: organizationId,
+    });
+
+    for (const input of [
+      accessorInput,
+      inheritedInput,
+      symbolInput,
+      nonEnumerableRequired,
+      nonEnumerableUnexpected,
+    ]) {
+      vi.clearAllMocks();
+      expect(await invoke(input)).toEqual(validationFailure);
+      expect(mocks.prepareCampaignProductionPackage).not.toHaveBeenCalled();
+    }
+    expect(campaignRead).not.toHaveBeenCalled();
+  });
+
+  it("accepts null-prototype outer and specification objects", async () => {
+    const specifications = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      validSpecifications,
+    );
+    const input = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      { campaignId, operationId, specifications },
+    );
+
+    expect(await invoke(input)).toEqual({
+      ok: true,
+      message: "Production package created successfully.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(mocks.prepareCampaignProductionPackage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["null", null],
+    ["primitive", "specifications"],
+    ["array", [validSpecifications]],
+    ["missing field", (() => {
+      const value: Record<string, unknown> = { ...validSpecifications };
+      delete value.finishedWidth;
+      return value;
+    })()],
+    ["extra field", { ...validSpecifications, printerId: "attacker" }],
+  ])("rejects %s specifications before E2 orchestration", async (_label, specifications) => {
+    expect(await invoke({ campaignId, operationId, specifications })).toEqual(validationFailure);
+    expect(mocks.prepareCampaignProductionPackage).not.toHaveBeenCalled();
+  });
+
+  it("rejects specification accessors, inherited fields, symbols, and non-enumerable fields without invoking accessors", async () => {
+    const widthRead = vi.fn(() => "6.25");
+    const accessorSpecifications = { ...validSpecifications } as Record<string, unknown>;
+    Object.defineProperty(accessorSpecifications, "finishedWidth", {
+      enumerable: true,
+      get: widthRead,
+    });
+    const inheritedSpecifications = Object.assign(
+      Object.create({ printerId: "attacker" }) as Record<string, unknown>,
+      validSpecifications,
+    );
+    const symbolSpecifications = {
+      ...validSpecifications,
+      [Symbol("manifest")]: { attacker: true },
+    };
+    const nonEnumerableSpecifications = { ...validSpecifications };
+    Object.defineProperty(nonEnumerableSpecifications, "productionNotes", {
+      enumerable: false,
+      value: null,
+    });
+
+    for (const specifications of [
+      accessorSpecifications,
+      inheritedSpecifications,
+      symbolSpecifications,
+      nonEnumerableSpecifications,
+    ]) {
+      vi.clearAllMocks();
+      expect(await invoke({ campaignId, operationId, specifications })).toEqual(validationFailure);
+      expect(mocks.prepareCampaignProductionPackage).not.toHaveBeenCalled();
+    }
+    expect(widthRead).not.toHaveBeenCalled();
+  });
+
+  it("delegates manufacturing canonicalization to E2", async () => {
+    mocks.prepareCampaignProductionPackage.mockRejectedValue(
+      new ProductionPackageError(
+        "CAMPAIGN_PRODUCTION_PACKAGE_SPECIFICATIONS_INVALID",
+      ),
+    );
+    const specifications = {
+      ...validSpecifications,
+      finishedWidth: "01.000",
+      colorMode: "<invalid>",
+      printedSides: 100,
+    };
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await createCampaignProductionPackage({
+      campaignId,
+      operationId,
+      specifications,
+    });
+
+    expect(mocks.prepareCampaignProductionPackage).toHaveBeenCalledTimes(1);
+    expect(mocks.prepareCampaignProductionPackage.mock.calls[0][0].specifications).toEqual(specifications);
+    expect(result).toEqual({
+      ok: false,
+      message: "Production specifications are invalid.",
+      refreshRecommended: false,
+    });
+    consoleError.mockRestore();
+  });
+
+  it("returns exact first-creation and replay public successes without internal evidence", async () => {
+    const first = await createCampaignProductionPackage(validInput);
+    mocks.prepareCampaignProductionPackage.mockResolvedValue({
+      ...validResult,
+      replayed: true,
+    });
+    const replay = await createCampaignProductionPackage(validInput);
+
+    expect(first).toEqual({
+      ok: true,
+      message: "Production package created successfully.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(replay).toEqual({
+      ok: true,
+      message: "Production package was already created successfully.",
+      replayed: true,
+      refreshRecommended: true,
+    });
+    expect(Object.keys(first).sort()).toEqual(["message", "ok", "refreshRecommended", "replayed"]);
+    const serialized = JSON.stringify({ first, replay });
+    for (const secret of [productionPackageId, digest, fingerprint, campaignId, operationId]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["null", null],
+    ["primitive", "success"],
+    ["array", [validResult]],
+    ["wrong campaign", { ...validResult, campaignId: "51000000-0000-4000-8000-000000000001" }],
+    ["malformed package UUID", { ...validResult, productionPackageId: "bad" }],
+    ["malformed timestamp", { ...validResult, createdAt: "August 7, 2026" }],
+    ["timestamp without offset", { ...validResult, createdAt: "2026-08-07T12:34:56" }],
+    ["zero asset count", { ...validResult, assetCount: 0 }],
+    ["excess asset count", { ...validResult, assetCount: 25_001 }],
+    ["fractional asset count", { ...validResult, assetCount: 1.5 }],
+    ["malformed bigint", { ...validResult, totalAssetBytes: "01" }],
+    ["zero bigint", { ...validResult, totalAssetBytes: "0" }],
+    ["malformed manifest digest", { ...validResult, manifestSha256Checksum: "A".repeat(64) }],
+    ["malformed fingerprint", { ...validResult, packageFingerprintSha256Checksum: "b".repeat(63) }],
+    ["invalid replay boolean", { ...validResult, replayed: "false" }],
+    ["extra field", { ...validResult, storagePath: "private/package.pdf" }],
+  ])("fails closed for helper result with %s", async (_label, helperResult) => {
+    mocks.prepareCampaignProductionPackage.mockResolvedValue(helperResult);
+
+    expect(await createCampaignProductionPackage(validInput)).toEqual(genericFailure);
+  });
+
+  it("fails closed for every missing helper result field", async () => {
+    for (const field of Object.keys(validResult)) {
+      vi.clearAllMocks();
+      const helperResult: Record<string, unknown> = { ...validResult };
+      delete helperResult[field];
+      mocks.prepareCampaignProductionPackage.mockResolvedValue(helperResult);
+
+      expect(await createCampaignProductionPackage(validInput)).toEqual(genericFailure);
+    }
+  });
+
+  it("fails closed for accessor, inherited, symbol-keyed, and non-enumerable helper results without invoking accessors", async () => {
+    const packageRead = vi.fn(() => productionPackageId);
+    const accessorResult = { ...validResult } as Record<string, unknown>;
+    Object.defineProperty(accessorResult, "productionPackageId", {
+      enumerable: true,
+      get: packageRead,
+    });
+    const inheritedResult = Object.assign(
+      Object.create({ storagePath: "private/package.pdf" }) as Record<string, unknown>,
+      validResult,
+    );
+    const symbolResult = { ...validResult, [Symbol("manifest")]: digest };
+    const nonEnumerableResult = { ...validResult };
+    Object.defineProperty(nonEnumerableResult, "createdAt", {
+      enumerable: false,
+      value: validResult.createdAt,
+    });
+
+    for (const helperResult of [accessorResult, inheritedResult, symbolResult, nonEnumerableResult]) {
+      vi.clearAllMocks();
+      mocks.prepareCampaignProductionPackage.mockResolvedValue(helperResult);
+      expect(await createCampaignProductionPackage(validInput)).toEqual(genericFailure);
+    }
+    expect(packageRead).not.toHaveBeenCalled();
+  });
+
+  it("accepts an exact null-prototype helper result", async () => {
+    mocks.prepareCampaignProductionPackage.mockResolvedValue(
+      Object.assign(Object.create(null) as Record<string, unknown>, validResult),
+    );
+
+    expect(await createCampaignProductionPackage(validInput)).toEqual({
+      ok: true,
+      message: "Production package created successfully.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+  });
+
+  it.each([
+    ["AUTH_REQUIRED", "Sign in again to create the production package."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_TRUSTED_CONTEXT_INVALID", "You are not authorized to create this production package."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED", "You are not authorized to create this production package."],
+    ["CAMPAIGN_NOT_FOUND", "The campaign is no longer available."],
+    ["CAMPAIGN_PRODUCTION_RELEASE_REQUIRED", "Release the campaign for production before creating its production package."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_SOURCE_STATUS_INVALID", "The campaign is not ready for production-package creation."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_ALREADY_EXISTS", "A production package already exists. Refresh the page to view its current status."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_OPERATION_CONFLICT", "This production-package request conflicts with an earlier operation."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_SPECIFICATIONS_INVALID", "Production specifications are invalid."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_ARTWORK_MISMATCH", "Campaign artwork could not be verified. Review the current artwork."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_STORAGE_EVIDENCE_MISMATCH", "Campaign artwork storage evidence could not be verified. Review the current artwork."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_CONCURRENT_STATE_CHANGE", "The campaign changed while production-package creation was in progress. Refresh the page and try again."],
+    ["CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE", "Production package could not be created safely."],
+  ])("maps E2 token %s to a safe message", async (token, message) => {
+    mocks.prepareCampaignProductionPackage.mockRejectedValue(
+      new ProductionPackageError(token),
+    );
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await createCampaignProductionPackage(validInput);
+
+    expect(result).toEqual({ ok: false, message, refreshRecommended: false });
+    expect(JSON.stringify(result)).not.toContain(token);
+    expect(JSON.stringify(result)).not.toContain(operationId);
+    consoleError.mockRestore();
+  });
+
+  it("does not expose rejected specification, artwork, or Storage evidence", async () => {
+    const sensitiveByToken = [
+      ["CAMPAIGN_PRODUCTION_PACKAGE_SPECIFICATIONS_INVALID", "Pantone secret 123"],
+      ["CAMPAIGN_PRODUCTION_PACKAGE_ARTWORK_MISMATCH", "private-filename.pdf"],
+      ["CAMPAIGN_PRODUCTION_PACKAGE_STORAGE_EVIDENCE_MISMATCH", "private/bucket/path/version-7"],
+      ["CAMPAIGN_PRODUCTION_PACKAGE_OPERATION_CONFLICT", operationId],
+    ] as const;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    for (const [token, sensitive] of sensitiveByToken) {
+      vi.clearAllMocks();
+      const error = new ProductionPackageError(token) as Error & { details?: string };
+      error.details = sensitive;
+      mocks.prepareCampaignProductionPackage.mockRejectedValue(error);
+      const result = await createCampaignProductionPackage(validInput);
+      expect(JSON.stringify(result)).not.toContain(sensitive);
+    }
+    consoleError.mockRestore();
+  });
+
+  it("collapses unknown, near-match, and non-E2 errors to the generic failure", async () => {
+    const errors = [
+      new ProductionPackageError("UNKNOWN_PACKAGE_TOKEN"),
+      new ProductionPackageError(" CAMPAIGN_NOT_FOUND"),
+      new ProductionPackageError("CAMPAIGN_NOT_FOUND "),
+      new ProductionPackageError("campaign_not_found"),
+      new Error("CAMPAIGN_NOT_FOUND"),
+      { message: "CAMPAIGN_NOT_FOUND" },
+      null,
+    ];
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    for (const error of errors) {
+      vi.clearAllMocks();
+      mocks.prepareCampaignProductionPackage.mockRejectedValue(error);
+      expect(await createCampaignProductionPackage(validInput)).toEqual(genericFailure);
+    }
+    consoleError.mockRestore();
+  });
+
+  it("never returns raw SQLSTATE, RPC, table, constraint, Storage, UUID, stack, or provider data", async () => {
+    const sensitive = [
+      "SQLSTATE 23505",
+      "finalize_campaign_production_package",
+      "campaign_production_packages_operation_id_key",
+      "campaign_production_package_assets",
+      "private/artwork/source.pdf",
+      "storage-object-version-9",
+      "90000000-0000-4000-8000-000000000001",
+      productionPackageId,
+      operationId,
+      "stack trace line 77",
+      "nested provider secret",
+    ];
+    const error = new Error("raw package failure") as Error & Record<string, unknown>;
+    error.details = sensitive.join(" | ");
+    error.stack = "stack trace line 77";
+    error.provider = { nested: "nested provider secret" };
+    mocks.prepareCampaignProductionPackage.mockRejectedValue(error);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await createCampaignProductionPackage(validInput);
+
+    expect(result).toEqual(genericFailure);
+    const serialized = JSON.stringify(result);
+    for (const value of ["raw package failure", ...sensitive]) {
+      expect(serialized).not.toContain(value);
+    }
+    consoleError.mockRestore();
+  });
+
+  it("returns only strict public success and failure shapes and never revalidates", async () => {
+    const success = await createCampaignProductionPackage(validInput);
+    mocks.prepareCampaignProductionPackage.mockRejectedValue(
+      new Error("secret dependency failure"),
+    );
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failure = await createCampaignProductionPackage(validInput);
+
+    expect(Object.keys(success).sort()).toEqual(["message", "ok", "refreshRecommended", "replayed"]);
+    expect(Object.keys(failure).sort()).toEqual(["message", "ok", "refreshRecommended"]);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(JSON.stringify({ success, failure })).not.toContain("secret");
     consoleError.mockRestore();
   });
 });

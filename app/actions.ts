@@ -21,8 +21,10 @@ import {
 import {
   hasExactOwnDataKeys,
   isCanonicalIsoTimestamp,
+  isCanonicalPositiveBigintString,
   isCanonicalUuid,
 } from "@/lib/validation";
+import type { ProductionPackageSpecificationsInput } from "@/lib/production-package";
 import { acceptedArtworkAssetMimeTypes, ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS, inlineSafeArtworkMimeTypes, safeArtworkDownloadFilename, type ArtworkAssetAccessMode } from "@/lib/artwork-asset-access";
 import { createStorageAdminClient } from "@/lib/supabase/storage-admin";
 const fields=(f:FormData)=>Object.fromEntries(f.entries()); const report=(op:string,e:unknown):ActionState=>{console.error(`${op} failed`,e);return{message:safeErrorMessage(e)}};
@@ -1682,6 +1684,264 @@ export async function releaseCampaignToReadyForPrint(
     return campaignProductionReleaseFailure(
       "Campaign release could not be completed safely.",
     );
+  }
+}
+
+export type CreateCampaignProductionPackageInput = {
+  campaignId: string;
+  operationId: string;
+  specifications: {
+    finishedWidth: string;
+    finishedHeight: string;
+    dimensionUnit: "in" | "mm";
+    bleed: string;
+    safeMargin: string;
+    printedSides: number;
+    colorMode: string;
+    minimumResolutionDpi: number;
+    stockSubstrate: string;
+    finishCoating: string;
+    outputProfile: string | null;
+    preferredPrintMethod: string | null;
+    proofType: string | null;
+    quantityTolerancePercent: string | null;
+    productionNotes: string | null;
+  };
+};
+
+export type CreateCampaignProductionPackageActionResult =
+  | {
+      ok: true;
+      message: string;
+      replayed: boolean;
+      refreshRecommended: true;
+    }
+  | {
+      ok: false;
+      message: string;
+      refreshRecommended: false;
+    };
+
+const productionPackageInputFields = [
+  "campaignId",
+  "operationId",
+  "specifications",
+] as const;
+
+const productionPackageSpecificationFields = [
+  "finishedWidth",
+  "finishedHeight",
+  "dimensionUnit",
+  "bleed",
+  "safeMargin",
+  "printedSides",
+  "colorMode",
+  "minimumResolutionDpi",
+  "stockSubstrate",
+  "finishCoating",
+  "outputProfile",
+  "preferredPrintMethod",
+  "proofType",
+  "quantityTolerancePercent",
+  "productionNotes",
+] as const;
+
+function exactEnumerableDataObject(
+  value: unknown,
+  fields: readonly string[],
+): value is Record<string, unknown> {
+  if (
+    !hasExactOwnDataKeys(value, fields)
+    || Object.keys(value).length !== fields.length
+  ) {
+    return false;
+  }
+
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) return false;
+  }
+  return true;
+}
+
+function validateCreateCampaignProductionPackageInput(
+  value: unknown,
+): CreateCampaignProductionPackageInput | null {
+  if (!exactEnumerableDataObject(value, productionPackageInputFields)) {
+    return null;
+  }
+
+  const outer = Object.getOwnPropertyDescriptors(value);
+  const campaignId = outer.campaignId.value;
+  const operationId = outer.operationId.value;
+  const specifications = outer.specifications.value;
+  if (
+    !isCanonicalUuid(campaignId)
+    || !isCanonicalUuid(operationId)
+    || !exactEnumerableDataObject(
+      specifications,
+      productionPackageSpecificationFields,
+    )
+  ) {
+    return null;
+  }
+
+  const specificationDescriptors = Object.getOwnPropertyDescriptors(
+    specifications,
+  );
+  const exactSpecifications = Object.fromEntries(
+    productionPackageSpecificationFields.map((field) => [
+      field,
+      specificationDescriptors[field].value,
+    ]),
+  ) as CreateCampaignProductionPackageInput["specifications"];
+
+  return { campaignId, operationId, specifications: exactSpecifications };
+}
+
+const productionPackageResultFields = [
+  "campaignId",
+  "productionPackageId",
+  "createdAt",
+  "assetCount",
+  "totalAssetBytes",
+  "manifestSha256Checksum",
+  "packageFingerprintSha256Checksum",
+  "replayed",
+] as const;
+
+function exactProductionPackageResult(
+  value: unknown,
+  expectedCampaignId: string,
+): { replayed: boolean } | null {
+  if (!exactEnumerableDataObject(value, productionPackageResultFields)) {
+    return null;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const campaignId = descriptors.campaignId.value;
+  const productionPackageId = descriptors.productionPackageId.value;
+  const createdAt = descriptors.createdAt.value;
+  const assetCount = descriptors.assetCount.value;
+  const totalAssetBytes = descriptors.totalAssetBytes.value;
+  const manifestSha256Checksum = descriptors.manifestSha256Checksum.value;
+  const packageFingerprintSha256Checksum =
+    descriptors.packageFingerprintSha256Checksum.value;
+  const replayed = descriptors.replayed.value;
+
+  if (
+    !isCanonicalUuid(campaignId)
+    || campaignId !== expectedCampaignId
+    || !isCanonicalUuid(productionPackageId)
+    || !isCanonicalIsoTimestamp(createdAt)
+    || !Number.isInteger(assetCount)
+    || assetCount < 1
+    || assetCount > 25_000
+    || !isCanonicalPositiveBigintString(totalAssetBytes)
+    || typeof manifestSha256Checksum !== "string"
+    || !/^[0-9a-f]{64}$/.test(manifestSha256Checksum)
+    || typeof packageFingerprintSha256Checksum !== "string"
+    || !/^[0-9a-f]{64}$/.test(packageFingerprintSha256Checksum)
+    || typeof replayed !== "boolean"
+  ) {
+    return null;
+  }
+
+  return { replayed };
+}
+
+const productionPackageErrorMessages = {
+  AUTH_REQUIRED: "Sign in again to create the production package.",
+  CAMPAIGN_PRODUCTION_PACKAGE_TRUSTED_CONTEXT_INVALID:
+    "You are not authorized to create this production package.",
+  CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED:
+    "You are not authorized to create this production package.",
+  CAMPAIGN_NOT_FOUND: "The campaign is no longer available.",
+  CAMPAIGN_PRODUCTION_RELEASE_REQUIRED:
+    "Release the campaign for production before creating its production package.",
+  CAMPAIGN_PRODUCTION_PACKAGE_SOURCE_STATUS_INVALID:
+    "The campaign is not ready for production-package creation.",
+  CAMPAIGN_PRODUCTION_PACKAGE_ALREADY_EXISTS:
+    "A production package already exists. Refresh the page to view its current status.",
+  CAMPAIGN_PRODUCTION_PACKAGE_OPERATION_CONFLICT:
+    "This production-package request conflicts with an earlier operation.",
+  CAMPAIGN_PRODUCTION_PACKAGE_SPECIFICATIONS_INVALID:
+    "Production specifications are invalid.",
+  CAMPAIGN_PRODUCTION_PACKAGE_ARTWORK_MISMATCH:
+    "Campaign artwork could not be verified. Review the current artwork.",
+  CAMPAIGN_PRODUCTION_PACKAGE_STORAGE_EVIDENCE_MISMATCH:
+    "Campaign artwork storage evidence could not be verified. Review the current artwork.",
+  CAMPAIGN_PRODUCTION_PACKAGE_CONCURRENT_STATE_CHANGE:
+    "The campaign changed while production-package creation was in progress. Refresh the page and try again.",
+  CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE:
+    "Production package could not be created safely.",
+} as const;
+
+type ProductionPackageErrorToken = keyof typeof productionPackageErrorMessages;
+
+function productionPackageFailure(
+  message = "Production package could not be created safely.",
+): CreateCampaignProductionPackageActionResult {
+  return { ok: false, message, refreshRecommended: false };
+}
+
+function mapProductionPackageError(
+  error: unknown,
+  errorConstructor: (new (token: string) => Error) | null,
+): CreateCampaignProductionPackageActionResult {
+  if (!errorConstructor || !(error instanceof errorConstructor)) {
+    return productionPackageFailure();
+  }
+
+  const message = Object.getOwnPropertyDescriptor(error, "message");
+  if (
+    !message
+    || !Object.hasOwn(message, "value")
+    || typeof message.value !== "string"
+    || !Object.hasOwn(productionPackageErrorMessages, message.value)
+  ) {
+    return productionPackageFailure();
+  }
+
+  return productionPackageFailure(
+    productionPackageErrorMessages[message.value as ProductionPackageErrorToken],
+  );
+}
+
+export async function createCampaignProductionPackage(
+  input: CreateCampaignProductionPackageInput,
+): Promise<CreateCampaignProductionPackageActionResult> {
+  const parsed = validateCreateCampaignProductionPackageInput(input);
+  if (!parsed) {
+    return productionPackageFailure("Review the production package details.");
+  }
+
+  let errorConstructor: (new (token: string) => Error) | null = null;
+  try {
+    const productionPackage = await import("@/lib/production-package");
+    errorConstructor = productionPackage.ProductionPackageError;
+    const result = await productionPackage.prepareCampaignProductionPackage({
+      campaignId: parsed.campaignId,
+      operationId: parsed.operationId,
+      specifications:
+        parsed.specifications as ProductionPackageSpecificationsInput,
+    });
+    const exactResult = exactProductionPackageResult(
+      result,
+      parsed.campaignId,
+    );
+    if (!exactResult) return productionPackageFailure();
+
+    return {
+      ok: true,
+      message: exactResult.replayed
+        ? "Production package was already created successfully."
+        : "Production package created successfully.",
+      replayed: exactResult.replayed,
+      refreshRecommended: true,
+    };
+  } catch (error) {
+    console.error("Campaign production package creation failed");
+    return mapProductionPackageError(error, errorConstructor);
   }
 }
 
