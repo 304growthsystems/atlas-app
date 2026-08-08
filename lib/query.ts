@@ -17,9 +17,31 @@ import {
   type CampaignProductionReadinessViewModel,
   type CampaignProductionStatus,
 } from "@/lib/view-models/campaign-production-readiness";
+import {
+  CampaignProductionPackageValidationError,
+  buildCampaignProductionPackageViewModel,
+  validateCampaignProductionPackageResult,
+  type CampaignProductionPackageViewModel,
+} from "@/lib/view-models/campaign-production-package";
 
 export class ApplicationQueryError extends Error {
   constructor(public readonly operation: string) { super("APPLICATION_QUERY_FAILED"); this.name = "ApplicationQueryError"; }
+}
+
+export type CampaignProductionPackageQueryFailure =
+  | "AUTH_REQUIRED"
+  | "CAMPAIGN_PRODUCTION_PACKAGE_TRUSTED_CONTEXT_INVALID"
+  | "CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED"
+  | "CAMPAIGN_NOT_FOUND"
+  | "CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED"
+  | "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE"
+  | "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE";
+
+export class CampaignProductionPackageQueryError extends ApplicationQueryError {
+  constructor(public readonly code: CampaignProductionPackageQueryFailure) {
+    super("campaign production package");
+    this.name = "CampaignProductionPackageQueryError";
+  }
 }
 
 export function requireQueryData<T>(operation: string, result: { data: T | null; error: unknown }): T {
@@ -557,6 +579,78 @@ export async function loadCampaignProductionReadiness(
   if (row.blocker_code === "campaign_not_available") notFound();
 
   return buildCampaignProductionReadinessViewModel(row);
+}
+
+const CAMPAIGN_PRODUCTION_PACKAGE_RPC = "get_campaign_production_package";
+const CAMPAIGN_PRODUCTION_PACKAGE_ROLES = new Set([
+  "owner", "administrator", "designer",
+]);
+const CAMPAIGN_PRODUCTION_PACKAGE_FAILURES = new Set<CampaignProductionPackageQueryFailure>([
+  "AUTH_REQUIRED",
+  "CAMPAIGN_PRODUCTION_PACKAGE_TRUSTED_CONTEXT_INVALID",
+  "CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED",
+  "CAMPAIGN_NOT_FOUND",
+  "CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED",
+  "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE",
+  "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+]);
+
+function packageQueryFailure(error: unknown): CampaignProductionPackageQueryFailure {
+  const message = typeof error === "object" && error !== null
+    && "message" in error && typeof error.message === "string"
+    ? error.message
+    : "";
+  for (const failure of CAMPAIGN_PRODUCTION_PACKAGE_FAILURES) {
+    if (message.includes(failure)) return failure;
+  }
+  return "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE";
+}
+
+export async function loadCampaignProductionPackage(
+  campaignId: string,
+): Promise<CampaignProductionPackageViewModel> {
+  if (!isCanonicalUuid(campaignId)) {
+    throw new CampaignProductionPackageQueryError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+    );
+  }
+
+  const { getCurrentContext } = await import("@/lib/auth");
+  const { supabase, organizationId, membership } = await getCurrentContext();
+  if (!CAMPAIGN_PRODUCTION_PACKAGE_ROLES.has(membership.role)) {
+    throw new CampaignProductionPackageQueryError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED",
+    );
+  }
+
+  const result = await queryRpc<unknown>(
+    supabase as unknown as QueryClient,
+    CAMPAIGN_PRODUCTION_PACKAGE_RPC,
+    { p_org_id: organizationId, p_campaign_id: campaignId },
+  );
+  if (result.error) {
+    throw new CampaignProductionPackageQueryError(
+      packageQueryFailure(result.error),
+    );
+  }
+  if (!Array.isArray(result.data) || result.data.length !== 1) {
+    throw new CampaignProductionPackageQueryError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+    );
+  }
+
+  try {
+    return buildCampaignProductionPackageViewModel(
+      validateCampaignProductionPackageResult(result.data[0], campaignId),
+    );
+  } catch (error) {
+    if (error instanceof CampaignProductionPackageValidationError) {
+      throw new CampaignProductionPackageQueryError(
+        "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+      );
+    }
+    throw error;
+  }
 }
 
 function isUuid(value: string): boolean {

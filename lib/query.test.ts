@@ -11,11 +11,14 @@ import { getCurrentContext } from "@/lib/auth";
 import { notFound, redirect } from "next/navigation";
 import {
   ApplicationQueryError,
+  CampaignProductionPackageQueryError,
   getArtworkAssetIntakeRecovery,
   getArtworkWorkspace,
+  loadCampaignProductionPackage,
   loadCampaignProductionReadiness,
   requireQueryArrayData,
 } from "./query";
+import { productionManifestDigest } from "@/lib/production-package";
 
 const organizationId = "organization-1";
 const membership = { id: "membership-owner", role: "owner", status: "active" };
@@ -1102,5 +1105,115 @@ describe("loadCampaignProductionReadiness", () => {
 
     expect(model.campaignStatus).toBe("sent_to_printer");
     expect(model.released.present).toBe(true);
+  });
+});
+
+const packageCampaignId = "a4000000-0000-4000-8000-000000000001";
+const packageOrganizationId = "a4000000-0000-4000-8000-000000000002";
+
+function packageManifest() {
+  return {
+    schema: "atlas.production-manifest.v1",
+    campaign: { name: "Atlas", territory: "North", product_type: "Postcard", publication_date: "2028-12-31", print_deadline: "2028-12-15", mailing_quantity: 5000, slot_count: 1 },
+    production: { finished_width: "9", finished_height: "12.25", dimension_unit: "in", bleed: "0.125", safe_margin: "0.25", printed_sides: 2, color_mode: "CMYK", minimum_resolution_dpi: 300, stock_substrate: "Gloss", finish_coating: "Aqueous", output_profile: null, preferred_print_method: null, proof_type: null, quantity_tolerance_percent: null, notes: null },
+    release: { released_at: "2028-12-10T15:30:00.000000Z" },
+    slots: [{ sequence: 1, label: "Front", section: "Front", advertiser_name: "Advertiser", artwork: [{ sequence: 1, role: "front", path: "artwork/slot-001-front/01-front.pdf", media_type: "application/pdf", bytes: 111, sha256: "a".repeat(64) }] }],
+  };
+}
+
+function packageRow(overrides: Record<string, unknown> = {}) {
+  const manifest = packageManifest();
+  return { campaign_id: packageCampaignId, campaign_status: "ready_for_print", package_present: true, created_at: "2028-12-10T16:00:00Z", manifest_version: "atlas.production-manifest.v1", manifest_json: manifest, manifest_sha256_checksum: productionManifestDigest(manifest), package_fingerprint_sha256_checksum: "b".repeat(64), asset_count: 1, total_asset_bytes: "111", ...overrides };
+}
+
+function arrangePackageLoader(data: unknown = [packageRow()], error: unknown = null, role = "owner") {
+  const from = vi.fn(() => { throw new Error("Direct package table reads are forbidden."); });
+  const rpc = vi.fn((_name: string, _args: Record<string, unknown>) => {
+    void _name;
+    void _args;
+    return Promise.resolve({ data, error });
+  });
+  mockedGetCurrentContext.mockResolvedValue({
+    supabase: { from, rpc }, organizationId: packageOrganizationId,
+    membership: { id: "membership", role, status: "active" }, user: { id: "user" },
+  } as never);
+  return { from, rpc };
+}
+
+describe("loadCampaignProductionPackage", () => {
+  beforeEach(() => mockedGetCurrentContext.mockReset());
+
+  it("calls only the exact safe RPC with trusted organization and campaign parameters", async () => {
+    const { from, rpc } = arrangePackageLoader();
+    const model = await loadCampaignProductionPackage(packageCampaignId);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("get_campaign_production_package", {
+      p_org_id: packageOrganizationId,
+      p_campaign_id: packageCampaignId,
+    });
+    expect(Object.keys(rpc.mock.calls[0][1])).toEqual(["p_org_id", "p_campaign_id"]);
+    expect(from).not.toHaveBeenCalled();
+    expect(model.package.totalAssetBytes).toBe("111");
+  });
+
+  it.each(["", "campaign", "A4000000-0000-4000-8000-000000000001", "a4000000-0000-0000-8000-000000000001"])(
+    "rejects noncanonical Campaign UUID %j before context resolution",
+    async (value) => {
+      await expect(loadCampaignProductionPackage(value)).rejects.toBeInstanceOf(CampaignProductionPackageQueryError);
+      expect(mockedGetCurrentContext).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["finance", "sales_manager", "salesperson", "advertiser"])(
+    "fails closed for trusted context role %s without calling the RPC",
+    async (role) => {
+      const { rpc } = arrangePackageLoader([packageRow()], null, role);
+      const error = await loadCampaignProductionPackage(packageCampaignId).catch((caught) => caught);
+      expect(error).toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED" });
+      expect(rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([null, "row", {}, [], [packageRow(), packageRow()]])(
+    "rejects malformed RPC cardinality/value %j",
+    async (data) => {
+      arrangePackageLoader(data);
+      await expect(loadCampaignProductionPackage(packageCampaignId)).rejects.toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE" });
+    },
+  );
+
+  it("maps only stable dependency tokens and hides the raw provider error", async () => {
+    arrangePackageLoader(null, { code: "42501", message: "private uuid CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE storage/path" });
+    const error = await loadCampaignProductionPackage(packageCampaignId).catch((caught) => caught);
+    expect(error).toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE", message: "APPLICATION_QUERY_FAILED" });
+    expect(String(error)).not.toContain("storage/path");
+  });
+
+  it("maps unknown dependency errors to a safe invariant failure", async () => {
+    arrangePackageLoader(null, { message: "raw provider internals" });
+    await expect(loadCampaignProductionPackage(packageCampaignId)).rejects.toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE" });
+  });
+
+  it("accepts the exact absent package row and preserves nulls", async () => {
+    arrangePackageLoader([packageRow({ package_present: false, created_at: null, manifest_version: null, manifest_json: null, manifest_sha256_checksum: null, package_fingerprint_sha256_checksum: null, asset_count: null, total_asset_bytes: null })]);
+    const model = await loadCampaignProductionPackage(packageCampaignId);
+    expect(model.package).toEqual({ present: false, createdAt: null, createdAtDisplay: null, manifestVersion: null, manifestSha256: null, packageFingerprintSha256: null, assetCount: null, totalAssetBytes: null, manifest: null });
+  });
+
+  it("rejects malformed manifests, aggregate mismatches, and digest corruption", async () => {
+    const malformed = packageManifest(); malformed.slots[0].artwork[0].path = "storage/private";
+    for (const candidate of [
+      packageRow({ manifest_json: malformed }),
+      packageRow({ total_asset_bytes: "112" }),
+      packageRow({ manifest_sha256_checksum: "c".repeat(64) }),
+    ]) {
+      arrangePackageLoader([candidate]);
+      await expect(loadCampaignProductionPackage(packageCampaignId)).rejects.toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE" });
+    }
+  });
+
+  it("rejects sensitive extra fields without partially projecting them", async () => {
+    arrangePackageLoader([{ ...packageRow(), storage_path: "secret", production_package_id: "secret" }]);
+    await expect(loadCampaignProductionPackage(packageCampaignId)).rejects.toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE" });
   });
 });
