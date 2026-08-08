@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -4126,5 +4126,525 @@ describe("createCampaignProductionPackage", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(JSON.stringify({ success, failure })).not.toContain("secret");
     consoleError.mockRestore();
+  });
+});
+
+describe("submitCampaignToPrinter", () => {
+  const campaignId = "50000000-0000-4000-8000-000000000001";
+  const operationId = "60000000-0000-4000-8000-000000000001";
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const membershipId = "30000000-0000-4000-8000-000000000001";
+  const actorId = "10000000-0000-4000-8000-000000000001";
+  const validInput = {
+    campaignId,
+    operationId,
+    submissionMethod: "secure_file_transfer" as const,
+    printerName: "Atlas Print House",
+    externalReference: "JOB-2048",
+  };
+  const validRow = {
+    campaign_id: campaignId,
+    previous_status: "ready_for_print",
+    current_status: "sent_to_printer",
+    submitted_at: "2026-08-07T21:30:00.123+00:00",
+    submission_method: "secure_file_transfer",
+    printer_name: "Atlas Print House",
+    external_reference: "JOB-2048",
+    replayed: false,
+  };
+  const validationFailure = {
+    ok: false,
+    message: "Printer submission information is invalid.",
+    refreshRecommended: false,
+  };
+  const genericFailure = {
+    ok: false,
+    message: "Campaign could not be submitted to the printer safely.",
+    refreshRecommended: false,
+  };
+
+  function arrange(data: unknown = [validRow], error: unknown = null) {
+    const rpc = vi.fn().mockResolvedValue({ data, error });
+    const from = vi.fn();
+    mocks.context.mockResolvedValue({
+      supabase: { rpc, from },
+      organizationId,
+      user: { id: actorId },
+      membership: { id: membershipId, role: "salesperson" },
+    });
+    return { rpc, from };
+  }
+
+  const invoke = (input: unknown) =>
+    submitCampaignToPrinter(
+      input as Parameters<typeof submitCampaignToPrinter>[0],
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    arrange();
+  });
+
+  it("derives the trusted organization and invokes only the dedicated RPC once", async () => {
+    const { rpc, from } = arrange();
+
+    expect(await submitCampaignToPrinter(validInput)).toEqual({
+      ok: true,
+      message: "Campaign submitted to printer successfully.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(mocks.context).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("submit_campaign_to_printer", {
+      p_org_id: organizationId,
+      p_campaign_id: campaignId,
+      p_operation_id: operationId,
+      p_submission_method: "secure_file_transfer",
+      p_printer_name: "Atlas Print House",
+      p_external_reference: "JOB-2048",
+    });
+    expect(Object.keys(rpc.mock.calls[0][1]).sort()).toEqual([
+      "p_campaign_id",
+      "p_external_reference",
+      "p_operation_id",
+      "p_org_id",
+      "p_printer_name",
+      "p_submission_method",
+    ]);
+    expect(from).not.toHaveBeenCalled();
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("does not perform an application role precheck", async () => {
+    const { rpc } = arrange();
+    mocks.context.mockResolvedValue({
+      supabase: { rpc },
+      organizationId,
+      user: { id: actorId },
+      membership: { id: membershipId, role: "salesperson" },
+    });
+
+    await submitCampaignToPrinter(validInput);
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["string primitive", "submission"],
+    ["number primitive", 7],
+    ["boolean primitive", false],
+    ["array", [validInput]],
+    ["missing campaign", { ...validInput, campaignId: undefined }],
+    ["missing operation", { ...validInput, operationId: undefined }],
+    ["missing method", { ...validInput, submissionMethod: undefined }],
+    ["missing printer name", { ...validInput, printerName: undefined }],
+    ["missing external reference", (() => {
+      const value: Record<string, unknown> = { ...validInput };
+      delete value.externalReference;
+      return value;
+    })()],
+  ])("rejects %s exact-shape input before trusted context", async (_label, input) => {
+    expect(await invoke(input)).toEqual(validationFailure);
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["organizationId", organizationId],
+    ["userId", actorId],
+    ["actorId", actorId],
+    ["membershipId", membershipId],
+    ["role", "owner"],
+    ["status", "ready_for_print"],
+    ["sourceStatus", "ready_for_print"],
+    ["targetStatus", "sent_to_printer"],
+    ["productionReleaseId", "70000000-0000-4000-8000-000000000001"],
+    ["productionPackageId", "80000000-0000-4000-8000-000000000001"],
+    ["submissionEvidenceId", "90000000-0000-4000-8000-000000000001"],
+    ["requestFingerprint", "a".repeat(64)],
+    ["submittedAt", validRow.submitted_at],
+    ["auditDetails", { attacker: true }],
+    ["packageHashes", ["b".repeat(64)]],
+    ["printingCost", "1250.00"],
+    ["storagePath", "private/package.pdf"],
+  ])("rejects browser-supplied field %s", async (key, value) => {
+    expect(await invoke({ ...validInput, [key]: value })).toEqual(
+      validationFailure,
+    );
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it("rejects outer accessors, inherited fields, symbols, and non-enumerable fields without reading accessors", async () => {
+    const campaignRead = vi.fn(() => campaignId);
+    const accessor = { ...validInput } as Record<string, unknown>;
+    Object.defineProperty(accessor, "campaignId", {
+      enumerable: true,
+      get: campaignRead,
+    });
+    const inherited = Object.assign(
+      Object.create({ role: "owner" }) as Record<string, unknown>,
+      validInput,
+    );
+    const symbol = { ...validInput, [Symbol("actor")]: actorId };
+    const nonEnumerableRequired = { ...validInput };
+    Object.defineProperty(nonEnumerableRequired, "externalReference", {
+      enumerable: false,
+      value: "JOB-2048",
+    });
+    const nonEnumerableExtra = { ...validInput };
+    Object.defineProperty(nonEnumerableExtra, "organizationId", {
+      enumerable: false,
+      value: organizationId,
+    });
+
+    for (const value of [
+      accessor,
+      inherited,
+      symbol,
+      nonEnumerableRequired,
+      nonEnumerableExtra,
+    ]) {
+      vi.clearAllMocks();
+      expect(await invoke(value)).toEqual(validationFailure);
+      expect(mocks.context).not.toHaveBeenCalled();
+    }
+    expect(campaignRead).not.toHaveBeenCalled();
+  });
+
+  it("accepts a null-prototype exact input", async () => {
+    const input = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      validInput,
+    );
+
+    expect(await invoke(input)).toEqual({
+      ok: true,
+      message: "Campaign submitted to printer successfully.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+  });
+
+  it.each([
+    ["malformed campaign", { ...validInput, campaignId: "not-a-uuid" }],
+    ["uppercase campaign", { ...validInput, campaignId: "ABCDEFAB-0000-4000-8000-000000000001" }],
+    ["malformed operation", { ...validInput, operationId: "not-a-uuid" }],
+    ["uppercase operation", { ...validInput, operationId: "ABCDEFAB-0000-4000-8000-000000000002" }],
+  ])("rejects %s UUID before RPC invocation", async (_label, input) => {
+    expect(await invoke(input)).toEqual(validationFailure);
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it.each(["email", "printer_portal", "secure_file_transfer", "other"] as const)(
+    "accepts the exact %s submission method",
+    async (submissionMethod) => {
+      const { rpc } = arrange([
+        { ...validRow, submission_method: submissionMethod },
+      ]);
+
+      const result = await submitCampaignToPrinter({
+        ...validInput,
+        submissionMethod,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(rpc).toHaveBeenCalledWith(
+        "submit_campaign_to_printer",
+        expect.objectContaining({ p_submission_method: submissionMethod }),
+      );
+    },
+  );
+
+  it.each([
+    ["unknown", "courier"],
+    ["title case", "Email"],
+    ["uppercase", "EMAIL"],
+    ["leading whitespace", " email"],
+    ["trailing whitespace", "email "],
+    ["empty", ""],
+    ["non-string", 1],
+  ])("rejects %s submission method", async (_label, submissionMethod) => {
+    expect(await invoke({ ...validInput, submissionMethod })).toEqual(
+      validationFailure,
+    );
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["blank", "   \t"],
+    ["wrong type", 123],
+    ["overlong", "P".repeat(161)],
+    ["NUL", "Printer\u0000Name"],
+    ["control", "Printer\u007fName"],
+  ])("rejects %s printer name at the action boundary", async (_label, printerName) => {
+    expect(await invoke({ ...validInput, printerName })).toEqual(
+      validationFailure,
+    );
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(JSON.stringify(await invoke({ ...validInput, printerName }))).not.toContain(
+      String(printerName),
+    );
+  });
+
+  it("forwards valid printer text unchanged for E4 canonicalization", async () => {
+    const printerName = "  Atlas ＜Print＞  ";
+    const { rpc } = arrange([
+      { ...validRow, printer_name: "Atlas <Print>" },
+    ]);
+
+    await submitCampaignToPrinter({ ...validInput, printerName });
+
+    expect(rpc.mock.calls[0][1].p_printer_name).toBe(printerName);
+  });
+
+  it.each([
+    ["null", null],
+    ["string", "PORTAL-77"],
+    ["empty string", ""],
+  ])("forwards %s external reference deterministically", async (_label, externalReference) => {
+    const resultReference = externalReference === "" ? null : externalReference;
+    const { rpc } = arrange([
+      { ...validRow, external_reference: resultReference },
+    ]);
+
+    expect(await submitCampaignToPrinter({ ...validInput, externalReference })).toMatchObject({
+      ok: true,
+    });
+    expect(rpc.mock.calls[0][1].p_external_reference).toBe(externalReference);
+  });
+
+  it.each([undefined, 1, false, {}, []])(
+    "rejects invalid external reference %j",
+    async (externalReference) => {
+      expect(await invoke({ ...validInput, externalReference })).toEqual(
+        validationFailure,
+      );
+      expect(mocks.context).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns exact first and replay success shapes without internal metadata", async () => {
+    const first = await submitCampaignToPrinter(validInput);
+    arrange([{ ...validRow, replayed: true }]);
+    const replay = await submitCampaignToPrinter(validInput);
+
+    expect(first).toEqual({
+      ok: true,
+      message: "Campaign submitted to printer successfully.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(replay).toEqual({
+      ok: true,
+      message: "Campaign was already submitted to the printer successfully.",
+      replayed: true,
+      refreshRecommended: true,
+    });
+    expect(Object.keys(first).sort()).toEqual([
+      "message",
+      "ok",
+      "refreshRecommended",
+      "replayed",
+    ]);
+    const serialized = JSON.stringify({ first, replay });
+    for (const secret of [
+      campaignId,
+      operationId,
+      organizationId,
+      membershipId,
+      actorId,
+      "Atlas Print House",
+      "JOB-2048",
+      validRow.submitted_at,
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("accepts authoritative historical replay without reading current campaign state", async () => {
+    const { rpc, from } = arrange([{ ...validRow, replayed: true }]);
+
+    expect(await submitCampaignToPrinter(validInput)).toMatchObject({
+      ok: true,
+      replayed: true,
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["null", null],
+    ["primitive", "success"],
+    ["non-array object", validRow],
+    ["zero rows", []],
+    ["multiple rows", [validRow, validRow]],
+    ["wrong campaign", [{ ...validRow, campaign_id: "51000000-0000-4000-8000-000000000001" }]],
+    ["noncanonical campaign", [{ ...validRow, campaign_id: "ABCDEFAB-0000-4000-8000-000000000001" }]],
+    ["wrong previous status", [{ ...validRow, previous_status: "proofing" }]],
+    ["wrong current status", [{ ...validRow, current_status: "ready_for_print" }]],
+    ["malformed timestamp", [{ ...validRow, submitted_at: "August 7, 2026" }]],
+    ["timestamp without offset", [{ ...validRow, submitted_at: "2026-08-07T21:30:00" }]],
+    ["invalid method", [{ ...validRow, submission_method: "Email" }]],
+    ["blank printer", [{ ...validRow, printer_name: " " }]],
+    ["overlong printer", [{ ...validRow, printer_name: "P".repeat(161) }]],
+    ["control printer", [{ ...validRow, printer_name: "Printer\u0000" }]],
+    ["HTML printer", [{ ...validRow, printer_name: "<Printer>" }]],
+    ["invalid external type", [{ ...validRow, external_reference: 7 }]],
+    ["empty authoritative external reference", [{ ...validRow, external_reference: "" }]],
+    ["overlong external reference", [{ ...validRow, external_reference: "R".repeat(201) }]],
+    ["invalid replay", [{ ...validRow, replayed: "false" }]],
+    ["extra field", [{ ...validRow, submission_id: "90000000-0000-4000-8000-000000000001" }]],
+  ])("fails closed for malformed RPC success: %s", async (_label, data) => {
+    arrange(data);
+
+    expect(await submitCampaignToPrinter(validInput)).toEqual(genericFailure);
+  });
+
+  it("fails closed for every missing RPC result field", async () => {
+    for (const field of Object.keys(validRow)) {
+      vi.clearAllMocks();
+      const row: Record<string, unknown> = { ...validRow };
+      delete row[field];
+      arrange([row]);
+
+      expect(await submitCampaignToPrinter(validInput)).toEqual(genericFailure);
+    }
+  });
+
+  it("rejects accessor, inherited, symbol, and non-enumerable RPC rows without reading accessors", async () => {
+    const printerRead = vi.fn(() => "Atlas Print House");
+    const accessor = { ...validRow } as Record<string, unknown>;
+    Object.defineProperty(accessor, "printer_name", {
+      enumerable: true,
+      get: printerRead,
+    });
+    const inherited = Object.assign(
+      Object.create({ submission_id: operationId }) as Record<string, unknown>,
+      validRow,
+    );
+    const symbol = { ...validRow, [Symbol("fingerprint")]: "a".repeat(64) };
+    const nonEnumerable = { ...validRow };
+    Object.defineProperty(nonEnumerable, "submitted_at", {
+      enumerable: false,
+      value: validRow.submitted_at,
+    });
+
+    for (const row of [accessor, inherited, symbol, nonEnumerable]) {
+      vi.clearAllMocks();
+      arrange([row]);
+      expect(await submitCampaignToPrinter(validInput)).toEqual(genericFailure);
+    }
+    expect(printerRead).not.toHaveBeenCalled();
+  });
+
+  it("accepts an exact null-prototype authoritative row", async () => {
+    arrange([
+      Object.assign(Object.create(null) as Record<string, unknown>, validRow),
+    ]);
+
+    expect(await submitCampaignToPrinter(validInput)).toMatchObject({
+      ok: true,
+      replayed: false,
+    });
+  });
+
+  it.each([
+    ["28000", "AUTH_REQUIRED", "Sign in again to submit this campaign to a printer."],
+    ["22023", "CAMPAIGN_PRINTER_SUBMISSION_TRUSTED_CONTEXT_INVALID", "You are not authorized to submit this campaign to a printer."],
+    ["42501", "CAMPAIGN_PRINTER_SUBMISSION_TRUSTED_CONTEXT_INVALID", "You are not authorized to submit this campaign to a printer."],
+    ["42501", "CAMPAIGN_PRINTER_SUBMISSION_NOT_AUTHORIZED", "You are not authorized to submit this campaign to a printer."],
+    ["22023", "CAMPAIGN_PRINTER_SUBMISSION_INVALID", "Printer submission information is invalid."],
+    ["22023", "CAMPAIGN_NOT_FOUND", "The campaign is no longer available."],
+    ["55000", "CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED", "A valid production package is required before printer submission."],
+    ["55000", "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE", "A valid production package is required before printer submission."],
+    ["55000", "CAMPAIGN_PRINTER_SUBMISSION_SOURCE_STATUS_INVALID", "The campaign is not ready for printer submission."],
+    ["55000", "CAMPAIGN_PRINTER_SUBMISSION_OPERATION_CONFLICT", "This printer-submission request conflicts with an earlier operation."],
+    ["55000", "CAMPAIGN_ALREADY_SUBMITTED_TO_PRINTER", "This campaign has already been submitted to a printer."],
+    ["40001", "CAMPAIGN_PRINTER_SUBMISSION_CONCURRENT_STATE_CHANGE", "The campaign changed while printer submission was in progress. Refresh the page and try again."],
+    ["55000", "CAMPAIGN_PRINTER_SUBMISSION_INVARIANT_FAILURE", "Campaign could not be submitted to the printer safely."],
+    ["55000", "CAMPAIGN_PRINTER_SUBMISSION_REQUIRED", "Campaign could not be submitted to the printer safely."],
+    ["55000", "CAMPAIGN_PRINTER_SUBMISSION_RPC_REQUIRED", "Campaign could not be submitted to the printer safely."],
+  ])("maps safe RPC token %s/%s", async (code, token, message) => {
+    arrange(null, { code, message: token });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await submitCampaignToPrinter(validInput);
+
+    expect(result).toEqual({ ok: false, message, refreshRecommended: false });
+    expect(JSON.stringify(result)).not.toContain(token);
+    consoleError.mockRestore();
+  });
+
+  it("rejects known-token near matches and SQLSTATE mismatches", async () => {
+    const errors = [
+      { code: "55000", message: "AUTH_REQUIRED" },
+      { code: "28000", message: " AUTH_REQUIRED" },
+      { code: "28000", message: "AUTH_REQUIRED " },
+      { code: "28000", message: "auth_required" },
+      new Error("AUTH_REQUIRED"),
+      { message: "AUTH_REQUIRED" },
+      null,
+    ];
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    for (const error of errors) {
+      vi.clearAllMocks();
+      arrange(null, error);
+      expect(await submitCampaignToPrinter(validInput)).toEqual(genericFailure);
+    }
+    consoleError.mockRestore();
+  });
+
+  it("redacts raw RPC and thrown errors including nested provider metadata", async () => {
+    const secrets = [
+      "SQLSTATE 23505",
+      "submit_campaign_to_printer",
+      "campaign_printer_submissions_operation_id_key",
+      "campaign_printer_submissions",
+      "70000000-0000-4000-8000-000000000001",
+      "80000000-0000-4000-8000-000000000001",
+      "90000000-0000-4000-8000-000000000001",
+      operationId,
+      membershipId,
+      "request-fingerprint-secret",
+      "Atlas Print House",
+      "JOB-2048",
+      "stack trace line 77",
+      "nested provider secret",
+    ];
+    const rawError = {
+      code: "P0001",
+      message: secrets.join(" | "),
+      details: { provider: "nested provider secret" },
+    };
+    arrange(null, rawError);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const rpcFailure = await submitCampaignToPrinter(validInput);
+    const thrown = new Error(secrets.join(" | ")) as Error & Record<string, unknown>;
+    thrown.stack = "stack trace line 77";
+    thrown.provider = { nested: "nested provider secret" };
+    mocks.context.mockRejectedValue(thrown);
+    const thrownFailure = await submitCampaignToPrinter(validInput);
+
+    expect(rpcFailure).toEqual(genericFailure);
+    expect(thrownFailure).toEqual(genericFailure);
+    const serialized = JSON.stringify({ rpcFailure, thrownFailure });
+    for (const secret of secrets) expect(serialized).not.toContain(secret);
+    consoleError.mockRestore();
+  });
+
+  it("never generates an operation ID or revalidates", async () => {
+    const randomUuid = vi.spyOn(crypto, "randomUUID");
+
+    await submitCampaignToPrinter(validInput);
+
+    expect(randomUuid).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    randomUuid.mockRestore();
   });
 });

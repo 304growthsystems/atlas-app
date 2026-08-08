@@ -1945,6 +1945,323 @@ export async function createCampaignProductionPackage(
   }
 }
 
+export type SubmitCampaignToPrinterInput = {
+  campaignId: string;
+  operationId: string;
+  submissionMethod:
+    | "email"
+    | "printer_portal"
+    | "secure_file_transfer"
+    | "other";
+  printerName: string;
+  externalReference: string | null;
+};
+
+export type SubmitCampaignToPrinterActionResult =
+  | {
+      ok: true;
+      message: string;
+      replayed: boolean;
+      refreshRecommended: true;
+    }
+  | {
+      ok: false;
+      message: string;
+      refreshRecommended: false;
+    };
+
+const printerSubmissionInputFields = [
+  "campaignId",
+  "operationId",
+  "submissionMethod",
+  "printerName",
+  "externalReference",
+] as const;
+
+const printerSubmissionMethods = [
+  "email",
+  "printer_portal",
+  "secure_file_transfer",
+  "other",
+] as const;
+
+const printerSubmissionControlCharacters = /[\u0000-\u001f\u007f-\u009f]/u;
+
+function isPrinterSubmissionMethod(
+  value: unknown,
+): value is SubmitCampaignToPrinterInput["submissionMethod"] {
+  return typeof value === "string"
+    && (printerSubmissionMethods as readonly string[]).includes(value);
+}
+
+function isSafePrinterNameInput(value: unknown): value is string {
+  return typeof value === "string"
+    && value.trim().length > 0
+    && value.length <= 160
+    && !printerSubmissionControlCharacters.test(value);
+}
+
+function validateSubmitCampaignToPrinterInput(
+  value: unknown,
+): SubmitCampaignToPrinterInput | null {
+  if (!exactEnumerableDataObject(value, printerSubmissionInputFields)) {
+    return null;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const campaignId = descriptors.campaignId.value;
+  const operationId = descriptors.operationId.value;
+  const submissionMethod = descriptors.submissionMethod.value;
+  const printerName = descriptors.printerName.value;
+  const externalReference = descriptors.externalReference.value;
+
+  if (
+    !isCanonicalUuid(campaignId)
+    || !isCanonicalUuid(operationId)
+    || !isPrinterSubmissionMethod(submissionMethod)
+    || !isSafePrinterNameInput(printerName)
+    || (typeof externalReference !== "string" && externalReference !== null)
+  ) {
+    return null;
+  }
+
+  return {
+    campaignId,
+    operationId,
+    submissionMethod,
+    printerName,
+    externalReference,
+  };
+}
+
+const printerSubmissionResultFields = [
+  "campaign_id",
+  "previous_status",
+  "current_status",
+  "submitted_at",
+  "submission_method",
+  "printer_name",
+  "external_reference",
+  "replayed",
+] as const;
+
+function isAuthoritativePrinterName(value: unknown): value is string {
+  return typeof value === "string"
+    && value.length > 0
+    && value.length <= 160
+    && value === value.trim()
+    && !printerSubmissionControlCharacters.test(value)
+    && !/[<>]/u.test(value);
+}
+
+function isAuthoritativeExternalReference(
+  value: unknown,
+): value is string | null {
+  return value === null
+    || (
+      typeof value === "string"
+      && value.length > 0
+      && value.length <= 200
+      && value === value.trim()
+      && !printerSubmissionControlCharacters.test(value)
+      && !/[<>]/u.test(value)
+    );
+}
+
+function exactCampaignPrinterSubmissionRow(
+  data: unknown,
+  expectedCampaignId: string,
+): { replayed: boolean } | null {
+  if (!Array.isArray(data) || data.length !== 1) return null;
+
+  const row = data[0];
+  if (!exactEnumerableDataObject(row, printerSubmissionResultFields)) {
+    return null;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(row);
+  const campaignId = descriptors.campaign_id.value;
+  const previousStatus = descriptors.previous_status.value;
+  const currentStatus = descriptors.current_status.value;
+  const submittedAt = descriptors.submitted_at.value;
+  const submissionMethod = descriptors.submission_method.value;
+  const printerName = descriptors.printer_name.value;
+  const externalReference = descriptors.external_reference.value;
+  const replayed = descriptors.replayed.value;
+
+  if (
+    !isCanonicalUuid(campaignId)
+    || campaignId !== expectedCampaignId
+    || previousStatus !== "ready_for_print"
+    || currentStatus !== "sent_to_printer"
+    || !isCanonicalIsoTimestamp(submittedAt)
+    || !isPrinterSubmissionMethod(submissionMethod)
+    || !isAuthoritativePrinterName(printerName)
+    || !isAuthoritativeExternalReference(externalReference)
+    || typeof replayed !== "boolean"
+  ) {
+    return null;
+  }
+
+  return { replayed };
+}
+
+const printerSubmissionErrorCodes = {
+  AUTH_REQUIRED: ["28000"],
+  CAMPAIGN_PRINTER_SUBMISSION_TRUSTED_CONTEXT_INVALID: ["22023", "42501"],
+  CAMPAIGN_PRINTER_SUBMISSION_NOT_AUTHORIZED: ["42501"],
+  CAMPAIGN_PRINTER_SUBMISSION_INVALID: ["22023"],
+  CAMPAIGN_NOT_FOUND: ["22023"],
+  CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED: ["55000"],
+  CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE: ["55000"],
+  CAMPAIGN_PRINTER_SUBMISSION_SOURCE_STATUS_INVALID: ["55000"],
+  CAMPAIGN_PRINTER_SUBMISSION_OPERATION_CONFLICT: ["55000"],
+  CAMPAIGN_ALREADY_SUBMITTED_TO_PRINTER: ["55000"],
+  CAMPAIGN_PRINTER_SUBMISSION_CONCURRENT_STATE_CHANGE: ["40001"],
+  CAMPAIGN_PRINTER_SUBMISSION_INVARIANT_FAILURE: ["55000"],
+  CAMPAIGN_PRINTER_SUBMISSION_REQUIRED: ["55000"],
+  CAMPAIGN_PRINTER_SUBMISSION_RPC_REQUIRED: ["55000"],
+} as const;
+
+type PrinterSubmissionErrorToken = keyof typeof printerSubmissionErrorCodes;
+
+function printerSubmissionFailure(
+  message = "Campaign could not be submitted to the printer safely.",
+): SubmitCampaignToPrinterActionResult {
+  return { ok: false, message, refreshRecommended: false };
+}
+
+function printerSubmissionErrorToken(
+  error: unknown,
+): PrinterSubmissionErrorToken | null {
+  if (typeof error !== "object" || error === null) return null;
+
+  const descriptors = Object.getOwnPropertyDescriptors(error);
+  const code = descriptors.code;
+  const message = descriptors.message;
+  if (
+    !code
+    || !message
+    || !Object.hasOwn(code, "value")
+    || !Object.hasOwn(message, "value")
+    || code.enumerable !== true
+    || message.enumerable !== true
+    || typeof code.value !== "string"
+    || typeof message.value !== "string"
+    || !Object.hasOwn(printerSubmissionErrorCodes, message.value)
+  ) {
+    return null;
+  }
+
+  const token = message.value as PrinterSubmissionErrorToken;
+  const acceptedCodes = printerSubmissionErrorCodes[token] as readonly string[];
+  return acceptedCodes.includes(code.value) ? token : null;
+}
+
+function mapPrinterSubmissionError(
+  error: unknown,
+): SubmitCampaignToPrinterActionResult {
+  const token = printerSubmissionErrorToken(error);
+
+  if (token === "AUTH_REQUIRED") {
+    return printerSubmissionFailure(
+      "Sign in again to submit this campaign to a printer.",
+    );
+  }
+  if (
+    token === "CAMPAIGN_PRINTER_SUBMISSION_TRUSTED_CONTEXT_INVALID"
+    || token === "CAMPAIGN_PRINTER_SUBMISSION_NOT_AUTHORIZED"
+  ) {
+    return printerSubmissionFailure(
+      "You are not authorized to submit this campaign to a printer.",
+    );
+  }
+  if (token === "CAMPAIGN_PRINTER_SUBMISSION_INVALID") {
+    return printerSubmissionFailure(
+      "Printer submission information is invalid.",
+    );
+  }
+  if (token === "CAMPAIGN_NOT_FOUND") {
+    return printerSubmissionFailure("The campaign is no longer available.");
+  }
+  if (
+    token === "CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED"
+    || token === "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE"
+  ) {
+    return printerSubmissionFailure(
+      "A valid production package is required before printer submission.",
+    );
+  }
+  if (token === "CAMPAIGN_PRINTER_SUBMISSION_SOURCE_STATUS_INVALID") {
+    return printerSubmissionFailure(
+      "The campaign is not ready for printer submission.",
+    );
+  }
+  if (token === "CAMPAIGN_PRINTER_SUBMISSION_OPERATION_CONFLICT") {
+    return printerSubmissionFailure(
+      "This printer-submission request conflicts with an earlier operation.",
+    );
+  }
+  if (token === "CAMPAIGN_ALREADY_SUBMITTED_TO_PRINTER") {
+    return printerSubmissionFailure(
+      "This campaign has already been submitted to a printer.",
+    );
+  }
+  if (token === "CAMPAIGN_PRINTER_SUBMISSION_CONCURRENT_STATE_CHANGE") {
+    return printerSubmissionFailure(
+      "The campaign changed while printer submission was in progress. Refresh the page and try again.",
+    );
+  }
+
+  return printerSubmissionFailure();
+}
+
+export async function submitCampaignToPrinter(
+  input: SubmitCampaignToPrinterInput,
+): Promise<SubmitCampaignToPrinterActionResult> {
+  const parsed = validateSubmitCampaignToPrinterInput(input);
+  if (!parsed) {
+    return printerSubmissionFailure(
+      "Printer submission information is invalid.",
+    );
+  }
+
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc(
+      "submit_campaign_to_printer",
+      {
+        p_org_id: organizationId,
+        p_campaign_id: parsed.campaignId,
+        p_operation_id: parsed.operationId,
+        p_submission_method: parsed.submissionMethod,
+        p_printer_name: parsed.printerName,
+        p_external_reference: parsed.externalReference,
+      },
+    );
+
+    if (error) {
+      console.error("Campaign printer submission failed");
+      return mapPrinterSubmissionError(error);
+    }
+
+    const row = exactCampaignPrinterSubmissionRow(data, parsed.campaignId);
+    if (!row) return printerSubmissionFailure();
+
+    return {
+      ok: true,
+      message: row.replayed
+        ? "Campaign was already submitted to the printer successfully."
+        : "Campaign submitted to printer successfully.",
+      replayed: row.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    console.error("Campaign printer submission failed unexpectedly");
+    return printerSubmissionFailure();
+  }
+}
+
 export type EnsurePlacementPaymentRequirementInput = {
   placementId: string;
 };
