@@ -1,0 +1,490 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import type { OperationalAttention } from "@/lib/operational-attention";
+import type { OperationalSummary } from "@/lib/operational-summary";
+
+const mocks = vi.hoisted(() => ({
+  getCurrentContext: vi.fn(),
+  loadOperationalAttention: vi.fn(),
+  loadOperationalSummary: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({
+  getCurrentContext: mocks.getCurrentContext,
+}));
+vi.mock("@/lib/operational-attention", () => ({
+  loadOperationalAttention: mocks.loadOperationalAttention,
+}));
+vi.mock("@/lib/operational-summary", () => ({
+  loadOperationalSummary: mocks.loadOperationalSummary,
+}));
+
+import Dashboard from "./page";
+
+const organizationId = "00000000-0000-4000-8000-000000000001";
+const campaignA = "00000000-0000-4000-8000-000000000111";
+const campaignB = "00000000-0000-4000-8000-000000000112";
+
+function attention(
+  overrides: Partial<OperationalAttention> = {},
+): OperationalAttention {
+  return {
+    attentionKey: `oa1_${"a".repeat(64)}`,
+    conditionCode: "campaign_release_required",
+    kind: "production",
+    severity: "action_required",
+    queueScope: "organization",
+    subject: {
+      type: "campaign",
+      id: campaignA,
+      campaignId: campaignA,
+    },
+    display: {
+      title: "Campaign release required",
+      detail: "Review final production blockers before release.",
+    },
+    deadline: {
+      dueOn: null,
+      dueAt: null,
+      daysUntilDue: null,
+    },
+    actionCode: "campaign_release",
+    canAct: true,
+    ...overrides,
+  };
+}
+
+function summary(
+  overrides: Partial<OperationalSummary> = {},
+): OperationalSummary {
+  return {
+    summaryCode: "active_campaigns",
+    kind: "general",
+    displayLabel: "Active campaigns",
+    count: "4",
+    countNumber: 4,
+    ...overrides,
+  };
+}
+
+function createSupabaseCampaignLookup(rows: Array<{ id: string; name: string }>) {
+  const inQuery = vi.fn(async (_column: string, ids: string[]) => ({
+    data: rows.filter((row) => ids.includes(row.id)),
+    error: null,
+  }));
+  const eqQuery = vi.fn(() => ({ in: inQuery }));
+  const selectQuery = vi.fn(() => ({ eq: eqQuery }));
+  const fromQuery = vi.fn(() => ({ select: selectQuery }));
+
+  return {
+    client: { from: fromQuery },
+    fromQuery,
+    selectQuery,
+    eqQuery,
+    inQuery,
+  };
+}
+
+async function renderPage() {
+  return renderToStaticMarkup(await Dashboard());
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+
+  const lookup = createSupabaseCampaignLookup([
+    { id: campaignA, name: "Atlas Spring Mailer" },
+    { id: campaignB, name: "Atlas Summer Mailer" },
+  ]);
+
+  mocks.getCurrentContext.mockResolvedValue({
+    organizationId,
+    membership: {
+      id: "00000000-0000-4000-8000-000000000010",
+      role: "owner",
+      status: "active",
+    },
+    supabase: lookup.client,
+  });
+
+  mocks.loadOperationalAttention.mockResolvedValue([
+    attention({
+      attentionKey: `oa1_${"1".repeat(64)}`,
+      severity: "critical",
+      display: {
+        title: "Critical inventory conflict",
+        detail: "Inventory integrity requires immediate review.",
+      },
+      deadline: {
+        dueOn: "2026-08-08",
+        dueAt: null,
+        daysUntilDue: -1,
+      },
+      actionCode: "campaign_fill_inventory",
+    }),
+    attention({
+      attentionKey: `oa1_${"2".repeat(64)}`,
+      display: {
+        title: "Placement confirmation required",
+        detail: "This reservation is ready for controlled confirmation.",
+      },
+      deadline: {
+        dueOn: "2026-08-08",
+        dueAt: null,
+        daysUntilDue: 0,
+      },
+      actionCode: "placement_confirm",
+      subject: {
+        type: "placement",
+        id: "00000000-0000-4000-8000-000000000211",
+        campaignId: campaignA,
+      },
+    }),
+    attention({
+      attentionKey: `oa1_${"3".repeat(64)}`,
+      display: {
+        title: "Artwork review required",
+        detail: "An artwork submission is waiting for review.",
+      },
+      kind: "artwork",
+      actionCode: "artwork_review",
+      subject: {
+        type: "placement",
+        id: "00000000-0000-4000-8000-000000000212",
+        campaignId: campaignB,
+      },
+    }),
+  ]);
+
+  mocks.loadOperationalSummary.mockResolvedValue([
+    summary(),
+    summary({
+      summaryCode: "financially_satisfied_placements",
+      kind: "financial",
+      displayLabel: "Financially satisfied placements",
+      count: "2",
+      countNumber: 2,
+    }),
+  ]);
+});
+
+describe("dashboard command center page", () => {
+  it("calls attention and summary loaders exactly once", async () => {
+    await renderPage();
+
+    expect(mocks.loadOperationalAttention).toHaveBeenCalledTimes(1);
+    expect(mocks.loadOperationalAttention).toHaveBeenCalledWith(100);
+    expect(mocks.loadOperationalSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders critical/overdue and action-required sections without a coming-soon section", async () => {
+    const html = await renderPage();
+
+    expect(html).toContain("Operations Command Center");
+    expect(html).toContain("Needs Attention");
+    expect(html).toContain("Critical / Overdue");
+    expect(html).toContain("Action Required");
+    expect(html).not.toContain("Coming Soon");
+  });
+
+  it("renders due-today in action required and avoids overdue duplication", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        attentionKey: `oa1_${"4".repeat(64)}`,
+        display: {
+          title: "Overdue inventory",
+          detail: "Past-due inventory action is required.",
+        },
+        severity: "action_required",
+        deadline: { dueOn: "2026-08-08", dueAt: null, daysUntilDue: -2 },
+      }),
+      attention({
+        attentionKey: `oa1_${"5".repeat(64)}`,
+        display: {
+          title: "Due today inventory",
+          detail: "Inventory action is due today.",
+        },
+        severity: "action_required",
+        deadline: { dueOn: "2026-08-08", dueAt: null, daysUntilDue: 0 },
+      }),
+    ]);
+
+    const html = await renderPage();
+
+    expect(html).toContain("Due today");
+
+    const criticalSection = html.split("Critical / Overdue")[1] ?? "";
+    const actionSection = html.split("Action Required")[1] ?? "";
+    expect(criticalSection).toContain("Overdue inventory");
+    expect(actionSection).toContain("Due today inventory");
+    expect(actionSection).not.toContain("Overdue inventory");
+  });
+
+  it("uses a bounded unique campaign-name lookup and avoids N+1 queries", async () => {
+    const lookup = createSupabaseCampaignLookup([
+      { id: campaignA, name: "Atlas Spring Mailer" },
+      { id: campaignB, name: "Atlas Summer Mailer" },
+    ]);
+
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000010",
+        role: "owner",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({ subject: { type: "campaign", id: campaignA, campaignId: campaignA } }),
+      attention({
+        attentionKey: `oa1_${"6".repeat(64)}`,
+        subject: { type: "campaign", id: campaignA, campaignId: campaignA },
+      }),
+      attention({
+        attentionKey: `oa1_${"7".repeat(64)}`,
+        subject: { type: "campaign", id: campaignB, campaignId: campaignB },
+      }),
+    ]);
+
+    await renderPage();
+
+    expect(lookup.fromQuery).toHaveBeenCalledTimes(1);
+    expect(lookup.fromQuery).toHaveBeenCalledWith("campaigns");
+    expect(lookup.inQuery).toHaveBeenCalledTimes(1);
+    expect(lookup.inQuery.mock.calls[0][0]).toBe("id");
+    expect(lookup.inQuery.mock.calls[0][1]).toEqual([campaignA, campaignB]);
+  });
+
+  it("skips campaign-name lookup when attention has no campaign id", async () => {
+    const lookup = createSupabaseCampaignLookup([]);
+
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000010",
+        role: "owner",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        subject: {
+          type: "organization_configuration",
+          id: "00000000-0000-4000-8000-000000000211",
+          campaignId: null,
+        },
+        actionCode: "system_investigate",
+        canAct: false,
+      }),
+    ]);
+
+    await renderPage();
+    expect(lookup.fromQuery).not.toHaveBeenCalled();
+  });
+
+  it("renders can_act false items without direct action affordances", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        kind: "financial",
+        actionCode: "financial_resolve",
+        canAct: false,
+        display: {
+          title: "Payment coordination required",
+          detail: "Payment action is required before this reservation can progress.",
+        },
+      }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).not.toContain("Open Payments");
+    expect(html).not.toContain("View Campaign");
+  });
+
+  it("shows a safe truncation banner at the attention limit", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce(
+      Array.from({ length: 100 }, (_, index) => attention({
+        attentionKey: `oa1_${String(index).padStart(64, "9")}`,
+      })),
+    );
+
+    const html = await renderPage();
+    expect(html).toContain("Showing the first 100 attention items");
+  });
+
+  it("uses a safe empty-state message", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([]);
+
+    const html = await renderPage();
+    expect(html).toContain("No current items require your attention based on Atlas&#x27;s authoritative workflow state.");
+  });
+
+  it("keeps salesperson scope personal and hides campaigns-affected section", async () => {
+    const lookup = createSupabaseCampaignLookup([{ id: campaignA, name: "Atlas Spring Mailer" }]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000012",
+        role: "salesperson",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        queueScope: "personal",
+        kind: "sales",
+        actionCode: "campaign_fill_inventory",
+      }),
+    ]);
+    mocks.loadOperationalSummary.mockResolvedValueOnce([]);
+
+    const html = await renderPage();
+    expect(html).not.toContain("Campaigns Affected");
+  });
+
+  it("renders finance-focused attention and summary without unrelated queues", async () => {
+    const lookup = createSupabaseCampaignLookup([{ id: campaignA, name: "Atlas Spring Mailer" }]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000013",
+        role: "finance",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        kind: "financial",
+        display: {
+          title: "Receipt clearance required",
+          detail: "A receipt must be cleared before allocation.",
+        },
+        actionCode: "financial_receipt_clear",
+        subject: {
+          type: "placement",
+          id: "00000000-0000-4000-8000-000000000221",
+          campaignId: campaignA,
+        },
+      }),
+    ]);
+    mocks.loadOperationalSummary.mockResolvedValueOnce([
+      summary(),
+      summary({
+        summaryCode: "financially_satisfied_placements",
+        kind: "financial",
+        displayLabel: "Financially satisfied placements",
+        count: "1",
+        countNumber: 1,
+      }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toContain("Receipt clearance required");
+    expect(html).toContain("Financially satisfied placements");
+    expect(html).not.toContain("Open Artwork");
+  });
+
+  it("renders sales manager with sales/artwork coordination and no exact finance summary", async () => {
+    const lookup = createSupabaseCampaignLookup([{ id: campaignA, name: "Atlas Spring Mailer" }]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000014",
+        role: "sales_manager",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        kind: "sales",
+        display: {
+          title: "Placement confirmation required",
+          detail: "This reservation is ready for controlled confirmation.",
+        },
+        actionCode: "placement_confirm",
+      }),
+      attention({
+        attentionKey: `oa1_${"8".repeat(64)}`,
+        kind: "production",
+        canAct: false,
+        display: {
+          title: "Production blocked",
+          detail: "Financial requirements are blocking production.",
+        },
+        actionCode: "campaign_production_review",
+      }),
+    ]);
+    mocks.loadOperationalSummary.mockResolvedValueOnce([
+      summary({ summaryCode: "active_campaigns", kind: "general", displayLabel: "Active campaigns" }),
+      summary({ summaryCode: "inventory_finalized", kind: "sales", displayLabel: "Inventory finalized" }),
+      summary({ summaryCode: "artwork_print_ready", kind: "artwork", displayLabel: "Artwork print-ready placements" }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toContain("Placement confirmation required");
+    expect(html).toContain("Financial requirements are blocking production.");
+    expect(html).not.toContain("Financially satisfied placements");
+  });
+
+  it("renders designer with artwork/production focus and no exact finance summary", async () => {
+    const lookup = createSupabaseCampaignLookup([{ id: campaignA, name: "Atlas Spring Mailer" }]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000015",
+        role: "designer",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        kind: "artwork",
+        display: {
+          title: "Artwork review required",
+          detail: "An artwork submission is waiting for review.",
+        },
+        actionCode: "artwork_review",
+      }),
+      attention({
+        attentionKey: `oa1_${"7".repeat(64)}`,
+        kind: "production",
+        display: {
+          title: "Production package required",
+          detail: "Create the immutable production package.",
+        },
+        actionCode: "production_package_create",
+      }),
+    ]);
+    mocks.loadOperationalSummary.mockResolvedValueOnce([
+      summary({ summaryCode: "artwork_print_ready", kind: "artwork", displayLabel: "Artwork print-ready placements" }),
+      summary({ summaryCode: "production_packages_prepared", kind: "production", displayLabel: "Production packages prepared" }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toContain("Artwork review required");
+    expect(html).toContain("Production package required");
+    expect(html).not.toContain("Financially satisfied placements");
+  });
+
+  it("does not leak raw internal ids in visible text", async () => {
+    const html = await renderPage();
+    const textOnly = html.replace(/<[^>]+>/g, " ");
+
+    expect(textOnly).not.toContain("00000000-0000-4000-8000-000000000111");
+    expect(textOnly).not.toContain("00000000-0000-4000-8000-000000000211");
+  });
+});

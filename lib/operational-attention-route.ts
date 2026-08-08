@@ -1,0 +1,72 @@
+import type {
+  OperationalAttention,
+  OperationalAttentionActionCode,
+} from "@/lib/operational-attention";
+
+export const CAMPAIGN_ACTION_CODES = [
+  "campaign_fill_inventory",
+  "placement_confirm",
+  "campaign_production_review",
+  "campaign_release",
+  "production_package_create",
+  "printer_submit",
+  "campaign_record_mailing",
+] as const satisfies readonly OperationalAttentionActionCode[];
+
+export const ARTWORK_ACTION_CODES = [
+  "artwork_request",
+  "artwork_version_record",
+  "artwork_review",
+  "artwork_release_for_print",
+] as const satisfies readonly OperationalAttentionActionCode[];
+
+export const FINANCIAL_ACTION_CODES = [
+  "financial_requirement_create",
+  "financial_receipt_clear",
+  "financial_receipt_allocate",
+  "financial_resolve",
+] as const satisfies readonly OperationalAttentionActionCode[];
+
+export type OperationalAttentionRoute = {
+  href: string;
+  label: "Review" | "View Campaign" | "Open Artwork" | "Open Payments";
+};
+
+const CAMPAIGN_CODE_SET = new Set<string>(CAMPAIGN_ACTION_CODES);
+const ARTWORK_CODE_SET = new Set<string>(ARTWORK_ACTION_CODES);
+const FINANCIAL_CODE_SET = new Set<string>(FINANCIAL_ACTION_CODES);
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function getOperationalAttentionRoute(
+  attention: Pick<OperationalAttention, "actionCode" | "canAct" | "subject">,
+): OperationalAttentionRoute | null {
+  if (!attention.canAct) return null;
+
+  if (CAMPAIGN_CODE_SET.has(attention.actionCode)) {
+    const campaignId = attention.subject.campaignId;
+    if (!campaignId || !CANONICAL_UUID.test(campaignId)) return null;
+
+    return {
+      href: `/campaigns/${campaignId}`,
+      label: attention.actionCode === "campaign_production_review"
+        ? "Review"
+        : "View Campaign",
+    };
+  }
+
+  if (ARTWORK_CODE_SET.has(attention.actionCode)) {
+    return {
+      href: "/artwork",
+      label: "Open Artwork",
+    };
+  }
+
+  if (FINANCIAL_CODE_SET.has(attention.actionCode)) {
+    return {
+      href: "/payments",
+      label: "Open Payments",
+    };
+  }
+
+  return null;
+}
