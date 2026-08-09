@@ -372,6 +372,18 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 6. Read Task history through the normalized history projection. Never render raw event JSON, UUID fallback labels, source-attention keys, operation IDs, evidence identifiers, Storage paths, hashes, SQLSTATE, or raw database payloads.
 7. Derive follow-up separately: active Tasks qualify only when overdue, Urgent, or assigned to an inactive Membership/Profile. One Task appears once even when several conditions apply.
 
+## 24. Create and operate a Client Service engagement
+
+**Actors:** Owner or Administrator for delivery ownership and lifecycle; Sales Manager additionally for Draft creation.
+
+1. Select an Active Client and Active Service Definition, generate a caller-held operation UUID, and create a Draft. The command accepts no owner, status, price, configuration, or date and creates no obligation or Task.
+2. An Owner or Administrator separately assigns an active same-Organization Owner/Administrator Membership backed by an active Profile. A Draft may be unassigned; Active/Paused may change only to another non-null eligible owner.
+3. Activate only from Draft after re-locking and revalidating the Active Client, Active definition, eligible owner, and Organization timezone. Capture one statement instant and set `started_on` to its Organization-local date.
+4. Pause only Active to Paused. Resume only Paused to Active after revalidating Client, definition, and owner. Both preserve the original start date and owner and create no second service-period row.
+5. End Draft, Active, or Paused to terminal Ended. Derive `ended_on` from the same authoritative timezone rule. End remains available when Client, definition, or owner state has drifted so invalid history can be closed without reopening it.
+6. First success appends exactly one immutable `created`, `owner_changed`, `activated`, `paused`, `resumed`, or `ended` event and one operation-evidence record. Exact retry returns the snapshot; changed reuse conflicts; failure leaves the UUID reusable.
+7. Before Client archive, take the same Client serialization lock and reject while any Draft, Active, or Paused Client Service exists. Never end services automatically. Catalog retirement also never cascades; it blocks later activation/resume but not end.
+
 ## Edge-case operating behavior
 
 Campaign cancellation is a separate destructive workflow rather than a status shortcut. It requires confirmation and a preserved reason, rejects a repeated request after the campaign becomes terminal, and atomically audits every canceled placement, lost opportunity, and slot actually released. Owner and Administrator may cancel a production Campaign; Sales Manager remains limited to Draft, Selling, and Artwork Collection. Cancellation after package creation preserves the release, package, package assets, and package audit, while blocking new downloads and submission. Cancellation after submission also preserves the immutable submission and printer audit. Exact package/submission replay remains historical, and no reopen workflow exists. An already-authorized in-flight asset download may finish if cancellation commits afterward.

@@ -52,7 +52,7 @@ A portal user may have multiple Advertiser Portal Memberships. Each grant is sep
 
 ### Client
 
-A Client is the broad Organization-owned business/customer identity. A business may be a Client only, a Client with the Advertiser subtype, or later a Client with one or more managed services. Client identity itself creates no service enrollment, engagement, billing, portal, or managed-service semantics.
+A Client is the broad Organization-owned business/customer identity. A business may be a Client only, a Client with the Advertiser subtype, or a Client with one or more managed-service engagements. Client identity itself creates no service enrollment, billing, portal, or managed-service semantics.
 
 Client identity uses an immutable UUID, Organization, canonical display name, deterministic normalized name, independent `Active` or `Archived` status, and timestamps. Canonical names are NFKC-normalized, trimmed, 1–160 characters, and contain neither control characters nor HTML delimiters. Normalized names are the lowercase canonical name and are unique within one Organization.
 
@@ -64,13 +64,27 @@ Security boundary: `clients` has RLS enabled, no policies, and no direct browser
 
 ### Service Definition
 
-A Service Definition states that the Organization offers a type of service. It is catalog identity only. It does not state that any Client receives the service; that future relationship belongs to a separate Client Service domain and does not exist in G1D.
+A Service Definition states that the Organization offers a type of service. It is catalog identity only. It does not state that any Client receives the service; that relationship belongs to the separate Client Service domain.
 
 Required attributes are an immutable UUID, Organization, immutable stable machine `code`, display `name`, optional plain-text `description`, lifecycle `status`, and timestamps. Code is Organization-unique and must match `^[a-z][a-z0-9_]{0,63}$`; invalid input is rejected rather than silently rewritten. Names are canonical NFKC, trimmed, 1-120 characters, and exclude control characters and HTML delimiters. Descriptions, when present, use the same canonical plain-text rules and are 1-1000 characters.
 
 The lifecycle is `Draft -> Active`, `Draft -> Retired`, or `Active -> Retired`. Retired is terminal. Name and description may be edited while Draft or Active subject to role authority; retired definitions are read-only. Definitions are never deleted and their codes never change.
 
 Service Definitions contain no Client reference, enrollment, obligation, occurrence, delivery evidence, price, currency, billing interval, recurrence, cadence, SLA, external identifier, feature flag, or generic configuration/settings/metadata JSON. They are not Task relations and lifecycle commands create no Tasks. Immutable Service Definition events and operation evidence record meaningful catalog changes and idempotent command results behind controlled RPCs.
+
+### Client Service
+
+A Client Service states only that one Organization Client receives one Organization Service Definition. It is a lifecycle relationship, not catalog identity, a commercial agreement, an obligation, a recurring occurrence, delivery evidence, operational attention, or a Task relation.
+
+Required attributes are an immutable UUID, Organization, Client, Service Definition, lifecycle status, optional primary delivery-owner Membership, Organization-local `started_on` and `ended_on` business dates, and evidence timestamps. All three relationships use composite Organization lineage. At most one non-ended (`Draft`, `Active`, or `Paused`) relationship may exist for one Organization/Client/Service Definition; unlimited ended history is retained.
+
+Every Client Service begins `Draft` without an owner or effective dates. Allowed transitions are `Draft -> Active`, `Draft -> Ended`, `Active -> Paused`, `Active -> Ended`, `Paused -> Active`, and `Paused -> Ended`. Ended is terminal. First activation sets `started_on` once; pause and resume preserve it; end sets `ended_on`. Effective dates are derived from one captured statement instant in the authoritative Organization timezone. Browser-supplied dates, backdating, future scheduling, UTC fallback, and server-local fallback are prohibited.
+
+The primary service owner represents delivery accountability and is distinct from the Client account owner and any future obligation or Task assignee. Assignment requires an active same-Organization Owner or Administrator Membership backed by an active Profile. A Draft may be unassigned; Active and Paused services must retain an owner. Later Membership/Profile inactivity remains visible as historical inactive ownership and never triggers automatic reassignment.
+
+Creating a Draft requires an Active Client and Active Service Definition. Activation and resume revalidate the Client, definition, and owner. Retiring a definition never cascades: existing Active/Paused relationships survive, but a Draft cannot activate and a Paused relationship cannot resume after retirement; every non-ended relationship may still end. A Client cannot archive while any Draft, Active, or Paused Client Service exists, and archive never ends services automatically.
+
+Client Service commands use Organization-scoped operation UUIDs, versioned SHA-256 fingerprints, exact result snapshots, immutable event lineage, and one event on first success. Exact replay returns the stored result, changed reuse conflicts, and failure leaves the UUID reusable. The domain intentionally contains no price, currency, billing, cadence, recurrence, SLA, configuration JSON, obligation, occurrence, delivery attempt, external identifier, note blob, Task link, or Command Center attention state in G2.
 
 ### Advertiser
 

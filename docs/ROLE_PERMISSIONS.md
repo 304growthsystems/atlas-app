@@ -92,7 +92,21 @@ Portal-only access to Advertisers granted through separate active Advertiser Por
 | Activate Draft definition | Yes | Yes | No | No | No | No | No | Dedicated idempotent command |
 | Retire Draft/Active definition | Yes | Yes | No | No | No | No | No | Retired is terminal; no delete or restore |
 
-Service catalog access never implies a Client receives a service. G1D has no Client Services, pricing, billing, obligations, delivery cadence, or catalog UI.
+Service catalog access never implies a Client receives a service. That relationship is represented separately by Client Service. The catalog still contains no pricing, billing, obligations, delivery cadence, or catalog UI.
+
+## Client Service permissions
+
+| Action | Owner | Administrator | Sales Manager | Salesperson | Designer | Finance | Advertiser | Notes |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| View Draft engagements | Yes | Yes | Yes | No | No | No | No | Draft preparation is hidden from downstream roles |
+| View Active/Paused/Ended | Yes | Yes | Yes | Assigned Client only | No | Yes | No | Salesperson assignment is the Client primary account owner only |
+| Create Draft engagement | Yes | Yes | Yes | No | No | No | No | Requires Active Client and Active definition; accepts no owner/date |
+| Assign/change delivery owner | Yes | Yes | No | No | No | No | No | Eligible target roles are Owner/Administrator only |
+| Unassign delivery owner | Draft only | Draft only | No | No | No | No | No | Active/Paused must retain an owner |
+| Activate/Pause/Resume/End | Yes | Yes | No | No | No | No | No | Resume revalidates Active Client/definition and eligible owner |
+| View delivery-owner options | Yes | Yes | No | No | No | No | No | Display name and role only; no email or user/Profile identifier |
+
+Client Service delivery ownership is separate from Client account ownership and future operational-work assignment. Retired definitions do not cascade. A non-ended engagement blocks Client archive. G2 has no Client Service UI, price, billing, cadence, obligation, occurrence, delivery evidence, Task relation, or operational-attention projection.
 
 ## Campaign and inventory permissions
 

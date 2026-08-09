@@ -264,13 +264,27 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 
 ## Service catalog foundation
 
-- A Service Definition means only that the Organization offers that type of service. It never enrolls a Client; G1D has no Client Service relationship.
+- A Service Definition means only that the Organization offers that type of service. It never enrolls a Client; enrollment exists only as a separate Client Service relationship.
 - Service codes are immutable, Organization-unique machine identifiers matching `^[a-z][a-z0-9_]{0,63}$`. Invalid codes are rejected without case-folding, trimming, slugging, or punctuation replacement.
 - Display names are NFKC-normalized, trimmed, safe plain text from 1 through 120 characters. Optional descriptions use the same safety policy from 1 through 1000 characters. Neither field permits controls or `<`/`>`.
 - Every definition begins Draft. Allowed transitions are Draft to Active, Draft to Retired, and Active to Retired. Retired is terminal; definitions are neither deleted nor restored.
 - Owner and Administrator may edit Draft/Active details, activate Draft, and retire Draft/Active definitions. Sales Manager may create and edit Draft definitions only. Finance, Designer, and Salesperson have read-only role projections; Advertiser/external Memberships are denied.
 - Catalog commands use caller-generated Organization-scoped operation UUIDs, versioned SHA-256 request fingerprints, exact immutable result snapshots, and one immutable meaningful event on first success. Exact retry returns the recorded result; changed reuse conflicts; failures do not consume the UUID.
 - Service Definitions contain no Client reference, obligation, occurrence, delivery evidence, pricing, billing, recurrence, cadence, SLA, external integration, feature flag, or generic configuration JSON. They never create Tasks and are not part of the Task relation taxonomy.
+
+## Client Service engagement foundation
+
+- A Client Service means only that one Client receives one Service Definition. The Client account owner remains relationship responsibility; the Client Service primary owner is delivery accountability; future obligation or Task assignment is individual operational work.
+- Every relationship begins Draft with null owner, `started_on`, and `ended_on`. Exact statuses are Draft, Active, Paused, and Ended. Allowed edges are Draft to Active/Ended, Active to Paused/Ended, and Paused to Active/Ended. Ended is terminal and rows are never deleted.
+- First activation sets `started_on` exactly once. Pause/resume preserve it. End sets `ended_on`; a Draft-ended row retains a null start, and an activated-ended row requires end on or after start. Commands accept no browser date. Activation/end capture one statement instant and derive the calendar date from the validated authoritative Organization timezone; invalid timezone fails closed.
+- At most one non-ended Client Service may exist for one Organization, Client, and Service Definition. A partial unique index is the final concurrency backstop; ended history is unlimited.
+- Create, owner assignment, activation, and resume require an Active Client. Pause may close operational activity after unexpected Client-state drift. End remains available for cleanup even when Client, definition, or historical owner state is no longer valid.
+- Create and activation require an Active Service Definition. Resume also requires the definition to remain Active. Retirement never cascades, never blocks catalog retirement, and never removes or automatically changes an existing relationship; an affected relationship may still end.
+- Delivery ownership may be assigned only by Owner or Administrator and only to an active same-Organization Owner/Administrator Membership backed by an active Profile. Draft may be unassigned. Active/Paused owner changes require a non-null eligible replacement. Ended is immutable. Historical owner inactivity is projected but does not erase or reassign lineage.
+- A Client cannot archive while any Draft, Active, or Paused Client Service exists. Archive and all Client Service commands serialize on the Client row. No archive command automatically ends a relationship.
+- Owner/Administrator see and operate all Client Services. Sales Manager sees all and may create Draft only. Finance sees Active/Paused/Ended. Designer sees none in the generic G2 read. Salesperson sees Active/Paused/Ended only for Clients they own as primary account owner. Advertiser/external access is denied.
+- First-success create, owner, activate, pause, resume, and end commands append exactly one immutable normalized event and one immutable operation record. Exact operation replay returns its recorded snapshot, changed reuse conflicts, and failures do not consume the UUID.
+- G2 adds no Client Service UI, Task relation, operational attention, obligations, occurrences, delivery evidence, pricing, billing, cadence, recurrence, external integration, or automatic Task creation.
 
 ## Open questions requiring founder approval
 

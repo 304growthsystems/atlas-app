@@ -157,3 +157,15 @@ A Task has exactly one optional assignee, one optional domain relation, `Open`, 
 Every Task command uses a client-generated operation ID for exact retry, creates one immutable normalized domain event and one immutable operation-evidence row on first success, and rejects changed reuse. The Command Center presents Workflow Attention and Task Follow-Up as separate sections and counts. Task Follow-Up covers overdue, urgent, or inactive-assignee durable Tasks and cannot create another Task. Phase F introduces no generic `system_handled`, `waiting_external`, or `human_required` taxonomy.
 
 **Reasoning:** Keeping derived workflow conditions separate from durable human commitments avoids stale automation artifacts and Task-to-Task loops, while deliberate conversion, immutable evidence, and role-safe projections preserve operator accountability without exposing hidden tenant, financial, production, or evidence data.
+
+## FD-021 - Phase G Client Service engagement foundation
+
+**Decision:** A Client Service is the Organization-scoped relationship that one Client receives one Service Definition. It is distinct from the catalog definition, Client account ownership, and future obligation/Task assignment. Its closed lifecycle is Draft, Active, Paused, and terminal Ended, with only Draft to Active/Ended, Active to Paused/Ended, and Paused to Active/Ended transitions. At most one non-ended engagement exists for one Client and definition; ended history is unlimited.
+
+First activation and end derive their business-effective dates from one captured statement instant in the validated authoritative Organization timezone. Browser dates, backdating, scheduling, and silent timezone fallback are prohibited. Delivery ownership is nullable only in Draft and may be assigned by Owner/Administrator only to active Owner/Administrator Memberships backed by active Profiles. Historical inactivity remains visible and never causes automatic reassignment.
+
+An Active Client and Active definition are required to create and activate. Resume additionally requires both to remain Active and the owner to remain eligible. Definition retirement never cascades or blocks retirement: Active/Paused relationships survive, Draft activation and Paused resume are blocked, and end remains available. Any Draft/Active/Paused relationship blocks Client archive under the common Client-row serialization lock; archive never ends services automatically.
+
+Every successful command produces one immutable event and domain-specific idempotency evidence. G2 deliberately adds no obligations, occurrences, delivery attempts, pricing, billing, cadence, recurrence, external integration, Task relation, Client Service UI, or Command Center attention.
+
+**Reasoning:** A narrow, auditable engagement relationship establishes authoritative lifecycle and accountability without prematurely conflating catalog identity, commercial terms, scheduled work, delivery proof, or operational attention. Requiring an Active definition for resume is the accepted founder decision: a paused engagement whose definition is retired may only end.
