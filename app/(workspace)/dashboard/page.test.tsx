@@ -5,11 +5,13 @@ vi.mock("server-only", () => ({}));
 
 import type { OperationalAttention } from "@/lib/operational-attention";
 import type { OperationalSummary } from "@/lib/operational-summary";
+import type { TaskOperationalFollowUp } from "@/lib/task-operational-follow-up";
 
 const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadOperationalAttention: vi.fn(),
   loadOperationalSummary: vi.fn(),
+  loadTaskOperationalFollowUp: vi.fn(),
   loadTaskAssignableMembersForCreation: vi.fn(),
 }));
 
@@ -22,11 +24,23 @@ vi.mock("@/lib/operational-attention", () => ({
 vi.mock("@/lib/operational-summary", () => ({
   loadOperationalSummary: mocks.loadOperationalSummary,
 }));
+vi.mock("@/lib/task-operational-follow-up", () => ({
+  loadTaskOperationalFollowUp: mocks.loadTaskOperationalFollowUp,
+}));
 vi.mock("@/lib/task-read-model", () => ({
   loadTaskAssignableMembersForCreation: mocks.loadTaskAssignableMembersForCreation,
 }));
 vi.mock("@/components/tasks/create-task-from-attention", () => ({
   CreateTaskFromAttention: () => <span>Create Task</span>,
+}));
+vi.mock("@/components/dashboard/task-follow-up-section", () => ({
+  TaskFollowUpSection: ({ rows, isTruncated }: { rows: TaskOperationalFollowUp[]; isTruncated: boolean }) => (
+    <section>
+      <h2>Task Follow-Up</h2>
+      <p>{rows.map((row) => row.title).join(" ")}</p>
+      {isTruncated ? <p>100+</p> : null}
+    </section>
+  ),
 }));
 
 import Dashboard from "./page";
@@ -73,6 +87,25 @@ function summary(
     displayLabel: "Active campaigns",
     count: "4",
     countNumber: 4,
+    ...overrides,
+  };
+}
+
+function followUp(overrides: Partial<TaskOperationalFollowUp> = {}): TaskOperationalFollowUp {
+  return {
+    taskId: "30000000-0000-4000-8000-000000000001",
+    title: "Escalate campaign proof",
+    status: "open",
+    priority: "urgent",
+    dueAt: "2090-01-01T00:00:00.000Z",
+    isOverdue: false,
+    assigneeInactive: false,
+    assigneeDisplayName: "Atlas Owner",
+    relatedEntityType: "campaign",
+    relatedDisplayLabel: "Spring Campaign",
+    origin: "manual",
+    createdAt: "2026-08-08T00:00:00.000Z",
+    capabilities: { canReassign: true, canComplete: true },
     ...overrides,
   };
 }
@@ -176,6 +209,14 @@ beforeEach(() => {
       countNumber: 2,
     }),
   ]);
+  mocks.loadTaskOperationalFollowUp.mockResolvedValue([
+    followUp({
+      taskId: "30000000-0000-4000-8000-000000000101",
+      title: "Escalate campaign proof",
+      isOverdue: true,
+      priority: "urgent",
+    }),
+  ]);
   mocks.loadTaskAssignableMembersForCreation.mockResolvedValue([
     {
       membershipId: "00000000-0000-4000-8000-000000000777",
@@ -192,6 +233,8 @@ describe("dashboard command center page", () => {
     expect(mocks.loadOperationalAttention).toHaveBeenCalledTimes(1);
     expect(mocks.loadOperationalAttention).toHaveBeenCalledWith(100);
     expect(mocks.loadOperationalSummary).toHaveBeenCalledTimes(1);
+    expect(mocks.loadTaskOperationalFollowUp).toHaveBeenCalledTimes(1);
+    expect(mocks.loadTaskOperationalFollowUp).toHaveBeenCalledWith(100);
     expect(mocks.loadTaskAssignableMembersForCreation).toHaveBeenCalledTimes(1);
   });
 
@@ -199,7 +242,7 @@ describe("dashboard command center page", () => {
     const html = await renderPage();
 
     expect(html).toContain("Operations Command Center");
-    expect(html).toContain("Needs Attention");
+    expect(html).toContain("Workflow Attention");
     expect(html).toContain("Critical / Overdue");
     expect(html).toContain("Action Required");
     expect(html).not.toContain("Coming Soon");
@@ -273,6 +316,43 @@ describe("dashboard command center page", () => {
     expect(lookup.inQuery).toHaveBeenCalledTimes(1);
     expect(lookup.inQuery.mock.calls[0][0]).toBe("id");
     expect(lookup.inQuery.mock.calls[0][1]).toEqual([campaignA, campaignB]);
+  });
+
+  it("renders a separate task follow-up section without merging counts", async () => {
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([
+      followUp({
+        taskId: "30000000-0000-4000-8000-000000000201",
+        title: "Overdue task",
+        isOverdue: true,
+      }),
+      followUp({
+        taskId: "30000000-0000-4000-8000-000000000202",
+        title: "Inactive task",
+        assigneeInactive: true,
+        assigneeDisplayName: "Former Member (inactive)",
+        priority: "normal",
+      }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toContain("Workflow Attention");
+    expect(html).toContain("Task Follow-Up");
+    expect(html).toContain("Overdue task");
+    expect(html).toContain("Inactive task");
+    expect(html).not.toContain("Needs Attention =");
+  });
+
+  it("shows the neutral task follow-up truncation state", async () => {
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce(
+      Array.from({ length: 100 }, (_, index) => followUp({
+        taskId: `30000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        title: `Task ${index + 1}`,
+      })),
+    );
+
+    const html = await renderPage();
+    expect(html).toContain("100+");
+    expect(html).toContain("Task Follow-Up");
   });
 
   it("skips campaign-name lookup when attention has no campaign id", async () => {

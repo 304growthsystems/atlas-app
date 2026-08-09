@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { TaskFollowUpSection } from "@/components/dashboard/task-follow-up-section";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { CreateTaskFromAttention } from "@/components/tasks/create-task-from-attention";
@@ -17,9 +18,11 @@ import {
 } from "@/lib/operational-summary";
 import { ApplicationQueryError, requireQueryData } from "@/lib/query";
 import { canManageFirstSlice } from "@/lib/security";
+import { loadTaskOperationalFollowUp } from "@/lib/task-operational-follow-up";
 import { loadTaskAssignableMembersForCreation } from "@/lib/task-read-model";
 
 const ATTENTION_LIMIT = 100;
+const TASK_FOLLOW_UP_LIMIT = 100;
 const AFFECTED_CAMPAIGN_LIMIT = 10;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -176,11 +179,12 @@ function partitionAttention(rows: OperationalAttention[]) {
 export default async function Dashboard() {
 	const { supabase, organizationId, membership } = await getCurrentContext();
 
-	const [attention, summary] = await Promise.all([
+	const [attention, summary, taskFollowUp, assignableMembers] = await Promise.all([
 		loadOperationalAttention(ATTENTION_LIMIT),
 		loadOperationalSummary(),
+		loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
+		loadTaskAssignableMembersForCreation(),
 	]);
-	const assignableMembers = await loadTaskAssignableMembersForCreation();
 
 	const namesByCampaignId = await loadCampaignNamesByAttention(
 		supabase,
@@ -199,7 +203,9 @@ export default async function Dashboard() {
 	const campaignsAffected = groupAffectedCampaigns(attention, namesByCampaignId);
 	const isSalesperson = membership.role === "salesperson";
 	const isTruncated = attention.length === ATTENTION_LIMIT;
+	const isTaskFollowUpTruncated = taskFollowUp.length === TASK_FOLLOW_UP_LIMIT;
 	const attentionCountLabel = isTruncated ? "100+" : String(attention.length);
+	const taskFollowUpCountLabel = isTaskFollowUpTruncated ? "100+" : String(taskFollowUp.length);
 
 	return (
 		<>
@@ -210,11 +216,21 @@ export default async function Dashboard() {
 					<p className="mt-2 text-sm text-slate-600">
 						What needs attention across your current work.
 					</p>
+					<div className="mt-4 grid gap-3 sm:grid-cols-2">
+						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Workflow Attention</p>
+							<p className="mt-2 text-2xl font-black tracking-tight">{attentionCountLabel}</p>
+						</article>
+						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Task Follow-Up</p>
+							<p className="mt-2 text-2xl font-black tracking-tight">{taskFollowUpCountLabel}</p>
+						</article>
+					</div>
 				</section>
 
 				<section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 					<div className="flex items-center justify-between gap-3">
-						<h2 className="text-xl font-bold">Needs Attention</h2>
+						<h2 className="text-xl font-bold">Workflow Attention</h2>
 						<span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-700">
 							{attentionCountLabel}
 						</span>
@@ -248,6 +264,12 @@ export default async function Dashboard() {
 						/>
 					) : null}
 				</section>
+
+				<TaskFollowUpSection
+					rows={taskFollowUp}
+					assignableMembers={assignableMembers}
+					isTruncated={isTaskFollowUpTruncated}
+				/>
 
 				{!isSalesperson && campaignsAffected.visible.length > 0 ? (
 					<section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
