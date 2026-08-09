@@ -236,11 +236,11 @@ select throws_ok($$select * from public.advertiser_locations$$,'42501',null,'dir
 select throws_ok($$select * from public.opportunities$$,'42501',null,'direct Opportunity SELECT is revoked');
 select throws_ok($$select * from public.placements$$,'42501',null,'direct Placement SELECT is revoked'); reset role;
 
--- G1B deliberately keeps Client-only contact/location creation impossible.
-select col_not_null('public','advertiser_contacts','advertiser_id','contact still requires Advertiser subtype');
-select col_not_null('public','advertiser_locations','advertiser_id','location still requires Advertiser subtype');
-select ok((select pg_catalog.pg_get_constraintdef(oid) like '%client_id = advertiser_id%' from pg_catalog.pg_constraint where conrelid='public.advertiser_contacts'::regclass and conname='advertiser_contacts_client_advertiser_match_check'),'contact Client/Advertiser equality remains');
-select ok((select pg_catalog.pg_get_constraintdef(oid) like '%client_id = advertiser_id%' from pg_catalog.pg_constraint where conrelid='public.advertiser_locations'::regclass and conname='advertiser_locations_client_advertiser_match_check'),'location Client/Advertiser equality remains');
+-- G1C preserves the G1B cutover while permitting Client-only resources.
+select col_is_null('public','advertiser_contacts','advertiser_id','contact Advertiser subtype is optional after G1C');
+select col_is_null('public','advertiser_locations','advertiser_id','location Advertiser subtype is optional after G1C');
+select ok((select pg_catalog.pg_get_constraintdef(oid) like '%advertiser_id IS NULL%advertiser_id = client_id%' from pg_catalog.pg_constraint where conrelid='public.advertiser_contacts'::regclass and conname='advertiser_contacts_client_advertiser_match_check'),'contact optional Advertiser link retains same-ID authority');
+select ok((select pg_catalog.pg_get_constraintdef(oid) like '%advertiser_id IS NULL%advertiser_id = client_id%' from pg_catalog.pg_constraint where conrelid='public.advertiser_locations'::regclass and conname='advertiser_locations_client_advertiser_match_check'),'location optional Advertiser link retains same-ID authority');
 select policies_are('storage','objects',array['artwork_asset_intakes_exact_insert'],'Storage policy inventory is unchanged');
 
 select * from finish();

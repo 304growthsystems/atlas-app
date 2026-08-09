@@ -1372,6 +1372,105 @@ try {
   });
   console.log("PASS: G1B Client concurrency completed 5 scenarios with exact state, event, operation, replay, and identity-drift invariants");
 
+  const createContactFixture = async (label, clientId, name, purposes = "array[]::text[]") => {
+    const operationId = randomUUID();
+    const result = await must(label, concurrentSql(clientRpc("create_client_contact", [
+      `${quote(organizationId)}::uuid`, `${quote(clientId)}::uuid`,
+      `${quote(operationId)}::uuid`, quote(name), "null", "null", purposes,
+    ])));
+    return { contactId: result.stdout.split("|")[0], operationId };
+  };
+  const createLocationFixture = async (label, clientId, address) => {
+    const operationId = randomUUID();
+    const result = await must(label, concurrentSql(clientRpc("create_client_location", [
+      `${quote(organizationId)}::uuid`, `${quote(clientId)}::uuid`,
+      `${quote(operationId)}::uuid`, quote(address), "null", quote("Atlas"),
+      quote("NY"), quote("10001"), "array[]::text[]",
+    ])));
+    return { locationId: result.stdout.split("|")[0], operationId };
+  };
+
+  const primaryContactClient = await createClientFixture("G1C primary Contact Client", "G1C Primary Contact");
+  const primaryContactA = await createContactFixture("G1C primary Contact A", primaryContactClient.clientId, "G1C Contact A");
+  const primaryContactB = await createContactFixture("G1C primary Contact B", primaryContactClient.clientId, "G1C Contact B");
+  await race("G1C simultaneous primary Contact assignments", [
+    clientRpc("set_client_primary_contact", [`${quote(organizationId)}::uuid`, `${quote(primaryContactClient.clientId)}::uuid`, `${quote(primaryContactA.contactId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+    clientRpc("set_client_primary_contact", [`${quote(organizationId)}::uuid`, `${quote(primaryContactClient.clientId)}::uuid`, `${quote(primaryContactB.contactId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid and client_id=${quote(primaryContactClient.clientId)}::uuid and status='active' and is_primary)<>1 then raise exception 'G1C primary Contact invariant failed: row'; end if;
+    if (select count(*) from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid and client_id=${quote(primaryContactClient.clientId)}::uuid and purpose='primary')<>1 then raise exception 'G1C primary Contact invariant failed: purpose'; end if;
+    if (select count(*) from public.client_contact_events where organization_id=${quote(organizationId)}::uuid and client_id=${quote(primaryContactClient.clientId)}::uuid and event_type='primary_changed')<>2 then raise exception 'G1C primary Contact invariant failed: events'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G1C primary Contact race: both explicit transitions must serialize successfully");
+  });
+
+  const primaryLocationClient = await createClientFixture("G1C primary Location Client", "G1C Primary Location");
+  const primaryLocationA = await createLocationFixture("G1C primary Location A", primaryLocationClient.clientId, "1 G1C Race Way");
+  const primaryLocationB = await createLocationFixture("G1C primary Location B", primaryLocationClient.clientId, "2 G1C Race Way");
+  await race("G1C simultaneous primary Location assignments", [
+    clientRpc("set_client_primary_location", [`${quote(organizationId)}::uuid`, `${quote(primaryLocationClient.clientId)}::uuid`, `${quote(primaryLocationA.locationId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+    clientRpc("set_client_primary_location", [`${quote(organizationId)}::uuid`, `${quote(primaryLocationClient.clientId)}::uuid`, `${quote(primaryLocationB.locationId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid and client_id=${quote(primaryLocationClient.clientId)}::uuid and status='active' and is_primary)<>1 then raise exception 'G1C primary Location invariant failed: row'; end if;
+    if (select count(*) from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid and client_id=${quote(primaryLocationClient.clientId)}::uuid and purpose='primary')<>1 then raise exception 'G1C primary Location invariant failed: purpose'; end if;
+    if (select count(*) from public.client_location_events where organization_id=${quote(organizationId)}::uuid and client_id=${quote(primaryLocationClient.clientId)}::uuid and event_type='primary_changed')<>2 then raise exception 'G1C primary Location invariant failed: events'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G1C primary Location race: both explicit transitions must serialize successfully");
+  });
+
+  const replayContactClient = await createClientFixture("G1C replay Contact Client", "G1C Replay Contact");
+  const replayContactOperation = randomUUID();
+  const replayContactCall = clientRpc("create_client_contact", [
+    `${quote(organizationId)}::uuid`, `${quote(replayContactClient.clientId)}::uuid`,
+    `${quote(replayContactOperation)}::uuid`, quote("G1C Exact Replay"), "null", "null",
+    "array['service']::text[]",
+  ]);
+  await race("G1C exact Contact operation replay", [replayContactCall, replayContactCall], () => `do $verify$ begin
+    if (select count(*) from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(replayContactOperation)}::uuid)<>1 then raise exception 'G1C Contact replay invariant failed: operation'; end if;
+    if (select count(*) from public.client_contact_events event join public.client_contact_operations operation on operation.contact_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(replayContactOperation)}::uuid and event.event_type='created')<>1 then raise exception 'G1C Contact replay invariant failed: event'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G1C Contact replay: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`G1C Contact replay flags invalid: ${replayFlags.join(",")}`);
+  });
+
+  const changedLocationClient = await createClientFixture("G1C changed Location Client", "G1C Changed Location");
+  const changedLocationOperation = randomUUID();
+  await race("G1C changed Location request reusing one operation", [
+    clientRpc("create_client_location", [`${quote(organizationId)}::uuid`, `${quote(changedLocationClient.clientId)}::uuid`, `${quote(changedLocationOperation)}::uuid`, quote("10 G1C Way"), "null", quote("Atlas"), quote("NY"), quote("10001"), "array[]::text[]"]),
+    clientRpc("create_client_location", [`${quote(organizationId)}::uuid`, `${quote(changedLocationClient.clientId)}::uuid`, `${quote(changedLocationOperation)}::uuid`, quote("11 G1C Way"), "null", quote("Atlas"), quote("NY"), quote("10001"), "array[]::text[]"]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.client_location_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(changedLocationOperation)}::uuid)<>1 then raise exception 'G1C changed Location invariant failed: operation'; end if;
+    if (select count(*) from public.client_location_events event join public.client_location_operations operation on operation.location_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(changedLocationOperation)}::uuid and event.event_type='created')<>1 then raise exception 'G1C changed Location invariant failed: event'; end if;
+  end $verify$;`, ["CLIENT_LOCATION_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G1C changed Location request: expected one success and one conflict");
+  });
+
+  const contactArchiveClient = await createClientFixture("G1C Contact/archive Client", "G1C Contact Archive");
+  const contactArchiveContact = await createContactFixture("G1C Contact/archive Contact", contactArchiveClient.clientId, "G1C Archive Contact");
+  await race("G1C Contact mutation versus Client archive", [
+    clientRpc("update_client_contact", [`${quote(organizationId)}::uuid`, `${quote(contactArchiveClient.clientId)}::uuid`, `${quote(contactArchiveContact.contactId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("G1C Archive Contact Updated"), "null", "null"]),
+    clientRpc("archive_client", [`${quote(organizationId)}::uuid`, `${quote(contactArchiveClient.clientId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid and id=${quote(contactArchiveClient.clientId)}::uuid and status='archived') then raise exception 'G1C Contact/archive invariant failed: Client'; end if;
+    if (select count(*) from public.client_contact_events where organization_id=${quote(organizationId)}::uuid and client_id=${quote(contactArchiveClient.clientId)}::uuid and event_type='updated') not in (0,1) then raise exception 'G1C Contact/archive invariant failed: event'; end if;
+  end $verify$;`, ["CLIENT_CONTACT_CLIENT_NOT_ACTIVE"], (results) => {
+    if (!results[1].ok || results.filter((result) => result.ok).length < 1) throw new Error("G1C Contact/archive: archive must succeed and mutation must serialize or reject");
+  });
+
+  const locationArchiveClient = await createClientFixture("G1C Location/archive Client", "G1C Location Archive");
+  const locationArchiveLocation = await createLocationFixture("G1C Location/archive Location", locationArchiveClient.clientId, "20 G1C Way");
+  await race("G1C Location mutation versus Client archive", [
+    clientRpc("update_client_location", [`${quote(organizationId)}::uuid`, `${quote(locationArchiveClient.clientId)}::uuid`, `${quote(locationArchiveLocation.locationId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("21 G1C Way"), "null", quote("Atlas"), quote("NY"), quote("10001")]),
+    clientRpc("archive_client", [`${quote(organizationId)}::uuid`, `${quote(locationArchiveClient.clientId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid and id=${quote(locationArchiveClient.clientId)}::uuid and status='archived') then raise exception 'G1C Location/archive invariant failed: Client'; end if;
+    if (select count(*) from public.client_location_events where organization_id=${quote(organizationId)}::uuid and client_id=${quote(locationArchiveClient.clientId)}::uuid and event_type='updated') not in (0,1) then raise exception 'G1C Location/archive invariant failed: event'; end if;
+  end $verify$;`, ["CLIENT_LOCATION_CLIENT_NOT_ACTIVE"], (results) => {
+    if (!results[1].ok || results.filter((result) => result.ok).length < 1) throw new Error("G1C Location/archive: archive must succeed and mutation must serialize or reject");
+  });
+  console.log("PASS: G1C Client resource concurrency completed 6 scenarios with primary, replay, conflict, and Client archive invariants");
+
   const taskRpc = (name, args) => `select * from public.${name}(${args.join(",")});`;
   const newTask = async (label, title = label) => {
     const operationId = randomUUID();
@@ -1553,6 +1652,10 @@ try {
     const cleanup = await psql(`begin;
       alter table public.client_operations disable trigger client_operations_reject_mutation;
       alter table public.client_events disable trigger client_events_reject_mutation;
+      alter table public.client_contact_operations disable trigger client_contact_operations_reject_mutation;
+      alter table public.client_contact_events disable trigger client_contact_events_reject_mutation;
+      alter table public.client_location_operations disable trigger client_location_operations_reject_mutation;
+      alter table public.client_location_events disable trigger client_location_events_reject_mutation;
       alter table public.task_operations disable trigger task_operations_reject_mutation;
       alter table public.task_events disable trigger task_events_reject_mutation;
       alter table public.campaign_printer_submissions disable trigger campaign_printer_submissions_reject_mutation;
@@ -1573,6 +1676,10 @@ try {
       delete from public.task_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.task_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.tasks where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_contact_events where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_location_operations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_location_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.client_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.client_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid;
@@ -1610,6 +1717,10 @@ try {
       alter table public.campaign_printer_submissions enable trigger campaign_printer_submissions_reject_mutation;
       alter table public.task_events enable trigger task_events_reject_mutation;
       alter table public.task_operations enable trigger task_operations_reject_mutation;
+      alter table public.client_contact_events enable trigger client_contact_events_reject_mutation;
+      alter table public.client_contact_operations enable trigger client_contact_operations_reject_mutation;
+      alter table public.client_location_events enable trigger client_location_events_reject_mutation;
+      alter table public.client_location_operations enable trigger client_location_operations_reject_mutation;
       alter table public.client_events enable trigger client_events_reject_mutation;
       alter table public.client_operations enable trigger client_operations_reject_mutation;
       delete from public.audit_events where organization_id=${quote(organizationId)}::uuid;
@@ -1617,6 +1728,8 @@ try {
       delete from public.opportunities where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_slots where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaigns where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid;
       delete from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid;
       delete from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid;
       delete from public.advertisers where organization_id=${quote(organizationId)}::uuid;
@@ -1633,10 +1746,10 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
-  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Client, Client event/operation evidence, Advertiser, Task, Task event/operation evidence, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, production-package, printer-submission, audit, and Storage fixture families; 0 temporary objects remain");
+  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Client, Client/Contact/Location event and operation evidence, Client purposes, Advertiser, Task, campaign, Opportunity, Placement, artwork, financial, production, audit, and Storage fixture families; 0 temporary objects remain");
   if (cleanupErrors.length > 0) {
     const cleanupError = new Error(cleanupErrors.join("; "));
     if (runError) cleanupError.cause = runError;
