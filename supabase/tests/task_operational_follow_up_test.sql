@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap;
-select plan(77);
+select plan(78);
 
 -- Exact public contract and execution boundary (1-18).
 select has_function('public','get_task_operational_follow_up',array['uuid','integer'],
@@ -148,6 +148,7 @@ insert into public.tasks(id,organization_id,title,status,priority,assignee_membe
  ('f6a70000-0000-0000-0000-000000000018','f6a10000-0000-0000-0000-000000000001','Missing production urgent','open','urgent','f6a20000-0000-0000-0000-000000000004','f6a20000-0000-0000-0000-000000000001',null,null,null,'production_package','f6a63000-0000-0000-0000-000000000099','manual',null,'2020-01-18','2020-01-18'),
  ('f6a70000-0000-0000-0000-000000000019','f6a10000-0000-0000-0000-000000000001','Unavailable inactive','open','normal','f6a20000-0000-0000-0000-000000000014','f6a20000-0000-0000-0000-000000000001',null,null,null,null,null,'manual',null,'2020-01-19','2020-01-19'),
  ('f6a70000-0000-0000-0000-000000000020','f6a10000-0000-0000-0000-000000000001','Active assignee normal','open','normal','f6a20000-0000-0000-0000-000000000006','f6a20000-0000-0000-0000-000000000001',null,null,null,'campaign','f6a40000-0000-0000-0000-000000000001','manual',null,'2020-01-20','2020-01-20'),
+ ('f6a70000-0000-0000-0000-000000000022','f6a10000-0000-0000-0000-000000000001','Inactive profile assignee','open','normal','f6a20000-0000-0000-0000-000000000009','f6a20000-0000-0000-0000-000000000001',null,null,null,null,null,'manual',null,'2020-01-20 12:00:00+00','2020-01-20 12:00:00+00'),
  ('f6a70000-0000-0000-0000-000000000021','f6a10000-0000-0000-0000-000000000002','Foreign urgent','open','urgent',null,'f6a20000-0000-0000-0000-000000000012',null,null,null,null,null,'manual',null,'2020-01-21','2020-01-21');
 
 set local role authenticated;
@@ -184,13 +185,13 @@ select results_eq($$select task_id from public.get_task_operational_follow_up('f
  $$select task_id from public.get_tasks('f6a10000-0000-0000-0000-000000000001','active',200)
    where is_overdue or priority='urgent' or assignee_display_name like '% (inactive)' order by task_id$$,
  'Owner follow-up visibility exactly matches eligible get_tasks visibility');
-select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')),14::bigint,'Owner sees every eligible Organization Task');
+select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')),15::bigint,'Owner sees every eligible Organization Task');
 select pg_catalog.set_config('request.jwt.claim.sub','f6a00000-0000-0000-0000-000000000002',true);
 select results_eq($$select task_id from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') order by task_id$$,
  $$select task_id from public.get_tasks('f6a10000-0000-0000-0000-000000000001','active',200)
    where is_overdue or priority='urgent' or assignee_display_name like '% (inactive)' order by task_id$$,
  'Administrator follow-up visibility exactly matches eligible get_tasks visibility');
-select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')),14::bigint,'Administrator sees every eligible Organization Task');
+select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')),15::bigint,'Administrator sees every eligible Organization Task');
 select pg_catalog.set_config('request.jwt.claim.sub','f6a00000-0000-0000-0000-000000000003',true);
 select results_eq($$select task_id from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') order by task_id$$,
  $$select task_id from public.get_tasks('f6a10000-0000-0000-0000-000000000001','active',200)
@@ -244,6 +245,8 @@ select results_eq($$select assignee_inactive,assignee_display_name from public.g
  $$select false,'Sales Six'::text$$,'active assignee is safely displayed and not inactive');
 select is((select assignee_display_name from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') where title='Inactive normal undated'),'Former Member (inactive)','inactive historical name is safely labeled');
 select is((select assignee_display_name from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') where title='Unavailable inactive'),'Unavailable member (inactive)','unavailable historical identity receives safe fallback');
+select results_eq($$select assignee_inactive,assignee_display_name from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') where title='Inactive profile assignee'$$,
+ $$select true,'Inactive Profile (inactive)'::text$$,'inactive Profile is an exact inactive-assignee exception');
 select ok(not exists(select 1 from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') where assignee_display_name ~ '@|[0-9a-f]{8}-[0-9a-f]{4}'),'assignee displays expose no email or UUID');
 select is((select assignee_display_name from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') where title='Open overdue'),null::text,'unassigned overdue Task remains intentionally unassigned');
 
@@ -271,14 +274,15 @@ select ok(not exists(select 1 from public.get_task_operational_follow_up('f6a100
 -- Deterministic order, uniqueness, limit-after-order, tenancy, lifecycle (69-76).
 select results_eq($$select title from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')$$,
  array['Open overdue','In progress overdue','Overdue urgent','Overdue inactive','All three',
- 'Urgent inactive','Inactive normal undated','Unavailable inactive','Urgent undated',
+ 'Urgent inactive','Inactive normal undated','Unavailable inactive',
+ 'Inactive profile assignee','Urgent undated',
  'Finance receipt urgent','Production urgent','Manager personal urgent','Peer campaign urgent',
  'Missing production urgent']::text[],
  'ordering is overdue oldest-due, inactive, urgent, due NULL-last, oldest-created, Task UUID');
 select is((select pg_catalog.count(distinct task_id) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')),(select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')),'follow-up returns one row per Task');
 select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001')),(select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001',100)),'default limit is exactly 100');
 select is((select title from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001',1)),'Open overdue','limit one is applied after ordering');
-select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001',200)),14::bigint,'maximum limit 200 is accepted without hidden total');
+select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001',200)),15::bigint,'maximum limit 200 is accepted without hidden total');
 select is((select pg_catalog.count(*) from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') where task_id='f6a70000-0000-0000-0000-000000000021'),0::bigint,'foreign tenant Task is excluded');
 select ok(not exists(select 1 from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001') where status not in ('open','in_progress')),'only active lifecycle statuses are returned');
 select is((select title from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001',1)),(select title from public.get_task_operational_follow_up('f6a10000-0000-0000-0000-000000000001',200) limit 1),'ordering occurs before every accepted limit');

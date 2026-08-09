@@ -1,8 +1,8 @@
 # Project Atlas
 
-Atlas is a Next.js 16 and Supabase vertical slice for organization-scoped advertiser and campaign inventory workflows.
+Atlas is a Next.js 16 and Supabase application for organization-scoped advertiser, campaign, finance, production, operational-attention, and Human Task workflows.
 
-The management slice adds advertiser aggregate editing and archive/restore, Draft/Selling campaign editing with safe slot resizing, forward-only lifecycle controls, reservation cancellation with preserved history, and tenant-scoped campaign reporting. Mutations are limited to Owner, Administrator, and Sales Manager and execute through transactional RPCs.
+The current application includes advertiser and campaign management, controlled financial satisfaction, production release/package/printer handoff, the role-safe Operations Command Center, and durable Human Tasks. Sensitive mutations execute through narrow transactional RPCs with trusted actor resolution and operation-evidence replay where required.
 
 ## Setup
 
@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-The slice implements email/password authentication, protected Server Component routes, Server Actions, explicit persistent active-organization selection, role-aware UI, RLS, and secured transactional RPCs for onboarding, advertiser creation, campaign/slot creation, and direct reservation. Supabase migrations exist but have not been applied. Review the existing initial migration before applying it. Never expose a service-role key.
+The application implements email/password authentication, protected Server Component routes, Server Actions, explicit persistent active-organization selection, role-aware UI, RLS, and secured transactional RPCs. Apply migrations through the documented local Supabase workflow and never expose a service-role key.
 
 ## Database tests
 
@@ -53,4 +53,4 @@ git diff --check
 
 ## First-slice limitations
 
-Only Owner, Administrator, and Sales Manager mutations are implemented. Salesperson reservation/assignment and commission flows are deferred. Advertiser is retained as a role, but the advertiser portal remains deferred. Finance, artwork, cancellation, and production workflows also remain deferred. Task and membership-management commands are not implemented, and business history has no direct client delete path.
+The Advertiser portal, commission transfer, managed printer/vendor services, automated attention-to-Task conversion, Task reopen, and generic `system_handled`/`waiting_external` workflow taxonomy remain deferred. Business history and Task evidence have no direct client delete path.

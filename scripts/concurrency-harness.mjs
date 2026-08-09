@@ -1440,15 +1440,16 @@ try {
 
   await must("F3B inactive assignee fixture", `begin;
     insert into auth.users(id,email,encrypted_password,raw_user_meta_data,created_at,updated_at) values(${quote(taskTargetUserId)}::uuid,${quote(`atlas-task-target-${taskTargetUserId}@local.test`)},'x','{}',now(),now());
+    insert into public.profiles(id,display_name,normalized_email,active_organization_id,status) values(${quote(taskTargetUserId)}::uuid,'Task Target',${quote(`atlas-task-target-${taskTargetUserId}@local.test`)},${quote(organizationId)}::uuid,'active');
     insert into public.organization_memberships(id,organization_id,user_id,role,status) values(${quote(taskTargetMembershipId)}::uuid,${quote(organizationId)}::uuid,${quote(taskTargetUserId)}::uuid,'designer','active');
     commit;`);
   const inactiveAssignTask = await newTask("F3B inactive-assignee setup");
   await orderedRace(
-    "F3B target Membership becomes inactive before assignment validation",
+    "F3B target Profile becomes inactive before assignment validation",
     21,
     `reset role; begin;
-      select 1 from public.organization_memberships where id=${quote(taskTargetMembershipId)}::uuid for update;
-      update public.organization_memberships set status='archived' where id=${quote(taskTargetMembershipId)}::uuid;
+      select 1 from public.profiles where id=${quote(taskTargetUserId)}::uuid for update;
+      update public.profiles set status='archived' where id=${quote(taskTargetUserId)}::uuid;
       ${leaderSignal(21)}
       commit;`,
     taskRpc("assign_task", [`${quote(organizationId)}::uuid`, `${quote(inactiveAssignTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`, `${quote(taskTargetMembershipId)}::uuid`]),
@@ -1458,7 +1459,7 @@ try {
     end $verify$;`,
     ["TASK_ASSIGNEE_INVALID"],
     (results) => {
-      if (!results[0].ok || results[1].ok) throw new Error("F3B inactive assignee: deactivation must win and assignment must fail");
+      if (!results[0].ok || results[1].ok) throw new Error("F3B inactive Profile assignee: deactivation must win and assignment must fail");
     },
   );
   console.log("PASS: F3B Task concurrency completed 11 scenarios with exact event/evidence invariants");

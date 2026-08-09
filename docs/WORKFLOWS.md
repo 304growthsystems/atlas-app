@@ -350,6 +350,28 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 **Outcome:** Inventory is sellable again and the canceled reservation remains historical.
 
+## 22. Review the Operations Command Center
+
+**Actors:** authenticated active internal roles; Advertiser is denied.
+
+1. Resolve the current active Organization, Profile, Membership, and role from trusted session context.
+2. Load derived Workflow Attention once, the role-safe Operational Summary once, and durable Task Follow-Up once. Use bounded Campaign-name and member projections; do not issue per-row queries.
+3. Present Workflow Attention and Task Follow-Up as distinct sections and counts. Campaigns Affected is based only on Workflow Attention; Operational Summary is based only on its dedicated summary read model.
+4. Permit deliberate attention-to-Task creation only from F1 rows. Task Follow-Up may complete or reassign a Task but never creates another Task.
+5. Describe an empty attention projection only as no current authoritative items for this actor. Do not claim Atlas automated, handled, or resolved absent work.
+
+## 23. Create and operate a Human Task
+
+**Actors:** active internal members within their domain and assignment authority.
+
+1. For manual creation, select an optional relation through the bounded domain-specific selector and an optional assignee through the bounded active-member projection. For attention conversion, submit only the opaque attention key and re-resolve the current visible condition inside the command.
+2. Generate an operation UUID only after local validation and deliberate submission. Hold it outside the DOM and reuse it after ambiguous, thrown, or malformed results; lock same-tick duplicates.
+3. The command resolves trusted actor context, validates relation and assignee authority, takes the accepted operation/Task/domain locks, and rejects terminal or stale state.
+4. First success mutates one Task and atomically appends one immutable normalized event plus one immutable operation-evidence row. Exact retry returns the stored result; changed reuse conflicts; failure leaves the operation ID reusable.
+5. Supported commands are create, create from attention, start, return to Open, complete, cancel, assign/unassign, change due date, change priority, edit title/description, and change/clear relation. Phase F has no reopen command.
+6. Read Task history through the normalized history projection. Never render raw event JSON, UUID fallback labels, source-attention keys, operation IDs, evidence identifiers, Storage paths, hashes, SQLSTATE, or raw database payloads.
+7. Derive follow-up separately: active Tasks qualify only when overdue, Urgent, or assigned to an inactive Membership/Profile. One Task appears once even when several conditions apply.
+
 ## Edge-case operating behavior
 
 Campaign cancellation is a separate destructive workflow rather than a status shortcut. It requires confirmation and a preserved reason, rejects a repeated request after the campaign becomes terminal, and atomically audits every canceled placement, lost opportunity, and slot actually released. Owner and Administrator may cancel a production Campaign; Sales Manager remains limited to Draft, Selling, and Artwork Collection. Cancellation after package creation preserves the release, package, package assets, and package audit, while blocking new downloads and submission. Cancellation after submission also preserves the immutable submission and printer audit. Exact package/submission replay remains historical, and no reopen workflow exists. An already-authorized in-flight asset download may finish if cancellation commits afterward.

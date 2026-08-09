@@ -330,6 +330,16 @@ select throws_ok($$select * from public.create_task('f3b10000-0000-0000-0000-000
 select set_config('request.jwt.claim.sub','f3b00000-0000-0000-0000-000000000001',true);
 select throws_ok($$select * from public.create_task('f3b10000-0000-0000-0000-000000000001','f3b42000-0000-0000-0000-000000000013','Inactive assignee',null,'normal','f3b20000-0000-0000-0000-000000000009')$$,
   '22023','TASK_ASSIGNEE_INVALID','inactive target Membership is rejected');
+update public.profiles set status='archived'
+where id='f3b00000-0000-0000-0000-000000000007';
+select throws_ok($$select * from public.create_task('f3b10000-0000-0000-0000-000000000001','f3b42000-0000-0000-0000-000000000016','Inactive profile assignee',null,'normal','f3b20000-0000-0000-0000-000000000007')$$,
+  '22023','TASK_ASSIGNEE_INVALID','active target Membership with inactive Profile is rejected');
+select is((select pg_catalog.count(*) from public.task_operations
+  where organization_id='f3b10000-0000-0000-0000-000000000001'
+    and operation_id='f3b42000-0000-0000-0000-000000000016'),0::bigint,
+  'inactive-Profile assignment failure does not consume the operation ID');
+update public.profiles set status='active'
+where id='f3b00000-0000-0000-0000-000000000007';
 select throws_ok($$select * from public.create_task('f3b10000-0000-0000-0000-000000000001','f3b42000-0000-0000-0000-000000000014','Foreign assignee',null,'normal','f3b20000-0000-0000-0000-000000000010')$$,
   '22023','TASK_ASSIGNEE_INVALID','foreign target Membership is rejected indistinguishably');
 select throws_ok($$select * from public.create_task('f3b10000-0000-0000-0000-000000000001','f3b42000-0000-0000-0000-000000000015','Foreign relation',null,'normal',null,null,'campaign','f3b30000-0000-0000-0000-000000000002')$$,

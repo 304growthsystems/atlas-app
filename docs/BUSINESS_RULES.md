@@ -199,10 +199,16 @@ An advertiser MAY buy multiple slots in one campaign. Each slot requires a separ
 
 ## Task and timeline rules
 
-- A Task must have at least one supported related entity and an active organization member as assignee when assigned.
-- Completed requires completion timestamp and actor. Reopening retains prior completion history through activity/audit events.
-- Canceled requires a reason.
-- Urgent and overdue tasks are display/notification concerns; they do not override permissions.
+- A Task may be relationless. When related, its type and identifier must be a complete same-Organization pair in one of the eight supported Task relation domains.
+- A Task has one optional assignee. A new assignment requires an active same-Organization internal Membership backed by an active Profile and must satisfy the actor's exact role matrix. Advertisers are never assignable.
+- `Completed` requires `completed_at` and forbids `canceled_at`; `Canceled` requires `canceled_at` and forbids `completed_at`; active states forbid both. Completed and Canceled Tasks cannot be changed or reopened in Phase F.
+- `due_at` is optional. Overdue is derived only for Open or In Progress Tasks by comparing it with one statement-stable read instant; no overdue field is persisted.
+- Manual, attention-derived, and automation-handoff origins are explicit. Only attention-derived Tasks carry an opaque source-attention key, and only one active Task per Organization/attention condition is allowed.
+- Attention-to-Task conversion is deliberate and revalidates the caller's current F1 attention row. No automatic conversion occurs. A completed or canceled Task permits later recurrence.
+- Every command is an authenticated SECURITY DEFINER boundary that resolves the active selected Organization and actor internally. Browser-supplied actor, role, and Organization authority are not trusted.
+- Every valid deliberate command uses an operation UUID. First success produces exactly one immutable Task event and one immutable operation-evidence row; exact replay returns the recorded snapshot, changed reuse conflicts, and failed attempts do not consume the ID.
+- Task history exposes only normalized summaries for all ten event types. Raw previous/new JSON and internal Membership, relation, operation, event, payment, production-evidence, and Storage identifiers are never returned.
+- Urgent, overdue, and inactive-assignee follow-up are display/coordination concerns; they do not override Task or related-domain permissions. Unassigned and High-priority Tasks alone are not follow-up exceptions.
 - Advertiser timeline events are append-only and ordered by occurred timestamp, then stable identifier for ties.
 - Calls, emails, and notes may be manually logged. Reservations, invoices, payments, artwork/proof events, approvals, campaign completion, and renewals generate system timeline events.
 

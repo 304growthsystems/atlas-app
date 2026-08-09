@@ -194,10 +194,14 @@ Production package and printer-submission evidence tables have RLS enabled, zero
 
 | Action | Owner | Administrator | Sales Manager | Salesperson | Designer | Finance | Advertiser | Notes |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| View Tasks | ✓ | ✓ | ✓ | Assigned | Assigned | Assigned | L | Advertiser only explicitly shared portal tasks |
-| Create/assign Tasks | ✓ | ✓ | ✓ | L | L | L | Non-managers assign self or within permitted workflow |
-| Update Task status | ✓ | ✓ | ✓ | Assigned | Assigned | Assigned | L | Advertiser may complete requested portal task if allowed |
-| Cancel another user's Task | ✓ | ✓ | ✓ | — | — | — | — | Workflow-generated tasks may require domain action instead |
+| View organization Tasks | Yes | Yes | Domain/personal | Assigned/created plus current relation authority | Domain/personal | Domain/personal | No | A Task never grants relation access; current related-domain authority is rechecked |
+| Create relationless Task | Yes | Yes | Self-assigned | Self-assigned, or unassigned only with explicit description | Self-assigned | Self-assigned | No | Owner/Admin may leave it unassigned or use any permitted assignee |
+| Create related Task | All eight domains | All eight domains | Campaign, Advertiser, Opportunity, Placement, Artwork Package | Assigned Campaign, Advertiser, Opportunity, Placement, Artwork Package | Campaign, Placement, Artwork Package, Production Package, Printer Submission | Campaign, Advertiser, Opportunity, Placement, Payment Receipt | No | Relation authority is identical for create, update, selectors, reads, and follow-up |
+| Assign Task | Any active internal member | Any active internal member | Owner, Administrator, Sales Manager, Salesperson, Designer | Self only | Owner, Administrator, Designer | Owner, Administrator, Finance | No | Target Membership and Profile must both be active; unassign is permitted within Task authority |
+| Start/return/complete/cancel/edit active Task | Yes | Yes | Visible domain/personal | Visible assigned/created Task with current relation authority | Visible domain/personal | Visible domain/personal | No | Completed and Canceled are terminal; no Phase F reopen |
+| Create Task from attention | Visible F1 row | Visible F1 row | Visible F1 row | Visible assigned F1 row | Visible F1 row | Visible F1 row | No | Deliberate only; one active Task per condition; F1 is revalidated |
+| View normalized Task history | Same as Task | Same as Task | Same as Task | Same as Task | Same as Task | Same as Task | No | No raw event JSON or internal identifiers |
+| View Task Follow-Up | Same as active Tasks | Same as active Tasks | Same as active Tasks | Same as active Tasks | Same as active Tasks | Same as active Tasks | No | Overdue, Urgent, or inactive assignee only; cannot create a Task |
 | Add Activity Event/note | ✓ | ✓ | ✓ | Assigned | L | L | L | Event visibility depends on content classification |
 | Edit/delete Activity Event | — | — | — | — | — | — | — | Correction is appended; retention admin process not normal use |
 | View scoped Audit Events | ✓ | ✓ | Sales | — | — | Finance | — | Sensitive values redacted |

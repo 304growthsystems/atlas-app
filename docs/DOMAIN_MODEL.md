@@ -280,11 +280,19 @@ The dedicated submission workflow inserts this evidence, performs the protected 
 
 ### Task
 
-An organization-scoped work item related to one or more of: Advertiser, Opportunity, Campaign, Placement, Artwork Package, or Invoice.
+An organization-scoped durable Human Task, distinct from derived operational attention. It has one creator, exactly one optional assignee, and at most one optional relation to a Campaign, Advertiser, Opportunity, Placement, Artwork Package, Payment Receipt, Production Package, or Printer Submission.
 
-Required attributes: identifier, organization, title, description, status, priority, assignee membership, due timestamp, completed timestamp, related-entity references, and timestamps.
+Required attributes: identifier, organization, canonical title, optional canonical description, status, priority, optional assignee Membership, creator Membership, optional due timestamp, terminal timestamps, optional relation pair, origin, optional attention-lineage key, and created/updated timestamps.
 
-Statuses: `Open`, `In Progress`, `Completed`, `Canceled`. Priorities: `Low`, `Normal`, `High`, `Urgent`.
+Statuses are `Open`, `In Progress`, `Completed`, and `Canceled`; priorities are `Normal`, `High`, and `Urgent`; origins are `Manual`, `From Attention`, and `Automation Handoff`. Completed and Canceled are terminal in Phase F and have exactly one matching terminal timestamp. Overdue is derived from an active Task's `due_at` at one statement-stable read instant and is not stored.
+
+An attention-derived Task stores only an opaque stable lineage key. It is not a foreign key to ephemeral attention. One Organization may have at most one active Task for a given attention condition, while terminal history allows a later recurrence. Task events and command-operation evidence are immutable. History readers normalize all ten event types and never return raw event JSON or internal Membership, relation, operation, or event identifiers.
+
+### Operational attention and Task follow-up
+
+Operational attention is an authenticated, role-projected read model recomputed from workflow facts. It is not durable state and is not a Task. The Operations Command Center displays it separately from durable Task Follow-Up.
+
+Task Follow-Up returns one visible active Task when it is overdue, exactly Urgent, or assigned to an inactive Membership/Profile. Being unassigned or merely High priority does not qualify. Follow-up uses the same Task visibility and safe relation projection as the Task workspace, and it has no attention key or Task-creation semantics.
 
 ### Activity Event
 
