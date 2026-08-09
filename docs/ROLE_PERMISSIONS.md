@@ -79,6 +79,21 @@ Portal-only access to Advertisers granted through separate active Advertiser Por
 | Add calls/emails/sales notes | ✓ | ✓ | ✓ | Assigned | — | — | — | Internal notes hidden from Advertiser |
 | View another advertiser | ✓ | ✓ | ✓ | Only if assigned | Only if work requires | Only if billing requires | — | Cross-advertiser leakage prohibited |
 
+## Service catalog permissions
+
+| Action | Owner | Administrator | Sales Manager | Salesperson | Designer | Finance | Advertiser | Notes |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| View Draft definitions | Yes | Yes | Yes | No | No | No | No | Product planning is internal to catalog managers |
+| View Active definitions | Yes | Yes | Yes | View | View | View | No | Active catalog identity only; no Client enrollment data |
+| View Retired definitions | Yes | Yes | Yes | No | No | View | No | Finance receives historical identity without Draft planning |
+| Create Draft definition | Yes | Yes | Yes | No | No | No | No | Code is immutable and Organization-unique |
+| Edit Draft details | Yes | Yes | Yes | No | No | No | No | Name and optional description only |
+| Edit Active details | Yes | Yes | No | No | No | No | No | Code and status are not editable through this command |
+| Activate Draft definition | Yes | Yes | No | No | No | No | No | Dedicated idempotent command |
+| Retire Draft/Active definition | Yes | Yes | No | No | No | No | No | Retired is terminal; no delete or restore |
+
+Service catalog access never implies a Client receives a service. G1D has no Client Services, pricing, billing, obligations, delivery cadence, or catalog UI.
+
 ## Campaign and inventory permissions
 
 | Action | Owner | Administrator | Sales Manager | Salesperson | Designer | Finance | Advertiser | Notes |

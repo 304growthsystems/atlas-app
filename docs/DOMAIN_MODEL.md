@@ -52,7 +52,7 @@ A portal user may have multiple Advertiser Portal Memberships. Each grant is sep
 
 ### Client
 
-A Client is the broad Organization-owned business/customer identity. A business may be a Client only, a Client with the Advertiser subtype, or later a Client with one or more managed services. G1A creates no service catalog, engagement, billing, portal, or managed-service semantics.
+A Client is the broad Organization-owned business/customer identity. A business may be a Client only, a Client with the Advertiser subtype, or later a Client with one or more managed services. Client identity itself creates no service enrollment, engagement, billing, portal, or managed-service semantics.
 
 Client identity uses an immutable UUID, Organization, canonical display name, deterministic normalized name, independent `Active` or `Archived` status, and timestamps. Canonical names are NFKC-normalized, trimmed, 1–160 characters, and contain neither control characters nor HTML delimiters. Normalized names are the lowercase canonical name and are unique within one Organization.
 
@@ -60,7 +60,17 @@ Every existing and newly created Advertiser has the same UUID and Organization a
 
 G1A adds required same-ID Client ownership to existing Advertiser Contacts and Advertiser Locations while keeping their required `advertiser_id` relationships unchanged. Consequently, service-only Client contacts and locations are deliberately impossible until a later access-model cutover.
 
-Security boundary: `clients` has RLS enabled, no policies, and no direct browser or service-role table privileges. G1B must replace the existing broad internal direct reads on Advertisers, Advertiser Contacts, Advertiser Locations, Opportunities, and Placements with deliberate role-projected read boundaries before service-only customer data is introduced. G1B must also define controlled Client reads/mutations and the ownership model before relaxing contact or location Advertiser requirements.
+Security boundary: `clients` has RLS enabled, no policies, and no direct browser or service-role table privileges. Controlled RPCs provide role-projected Client reads and mutations. Client Contacts and Locations support standalone managed-service Clients without creating an Advertiser subtype.
+
+### Service Definition
+
+A Service Definition states that the Organization offers a type of service. It is catalog identity only. It does not state that any Client receives the service; that future relationship belongs to a separate Client Service domain and does not exist in G1D.
+
+Required attributes are an immutable UUID, Organization, immutable stable machine `code`, display `name`, optional plain-text `description`, lifecycle `status`, and timestamps. Code is Organization-unique and must match `^[a-z][a-z0-9_]{0,63}$`; invalid input is rejected rather than silently rewritten. Names are canonical NFKC, trimmed, 1-120 characters, and exclude control characters and HTML delimiters. Descriptions, when present, use the same canonical plain-text rules and are 1-1000 characters.
+
+The lifecycle is `Draft -> Active`, `Draft -> Retired`, or `Active -> Retired`. Retired is terminal. Name and description may be edited while Draft or Active subject to role authority; retired definitions are read-only. Definitions are never deleted and their codes never change.
+
+Service Definitions contain no Client reference, enrollment, obligation, occurrence, delivery evidence, price, currency, billing interval, recurrence, cadence, SLA, external identifier, feature flag, or generic configuration/settings/metadata JSON. They are not Task relations and lifecycle commands create no Tasks. Immutable Service Definition events and operation evidence record meaningful catalog changes and idempotent command results behind controlled RPCs.
 
 ### Advertiser
 

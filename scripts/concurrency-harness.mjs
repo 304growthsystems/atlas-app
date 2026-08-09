@@ -1471,6 +1471,87 @@ try {
   });
   console.log("PASS: G1C Client resource concurrency completed 6 scenarios with primary, replay, conflict, and Client archive invariants");
 
+  const createServiceDefinitionFixture = async (label, code, name = label) => {
+    const operationId = randomUUID();
+    const result = await must(label, concurrentSql(clientRpc("create_service_definition", [
+      `${quote(organizationId)}::uuid`, `${quote(operationId)}::uuid`,
+      quote(code), quote(name), "null",
+    ])));
+    return { serviceDefinitionId: result.stdout.split("|")[0], operationId };
+  };
+
+  const duplicateServiceCode = `g1d_duplicate_${randomBytes(6).toString("hex")}`;
+  await race("G1D simultaneous duplicate Service Definition code", [
+    clientRpc("create_service_definition", [`${quote(organizationId)}::uuid`, `${quote(randomUUID())}::uuid`, quote(duplicateServiceCode), quote("G1D Duplicate A"), "null"]),
+    clientRpc("create_service_definition", [`${quote(organizationId)}::uuid`, `${quote(randomUUID())}::uuid`, quote(duplicateServiceCode), quote("G1D Duplicate B"), "null"]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_definitions where organization_id=${quote(organizationId)}::uuid and code=${quote(duplicateServiceCode)})<>1 then raise exception 'G1D duplicate code invariant failed: definition'; end if;
+    if (select count(*) from public.service_definition_events event join public.service_definitions definition on definition.id=event.service_definition_id where definition.organization_id=${quote(organizationId)}::uuid and definition.code=${quote(duplicateServiceCode)} and event.event_type='created')<>1 then raise exception 'G1D duplicate code invariant failed: event'; end if;
+    if (select count(*) from public.service_definition_operations operation join public.service_definitions definition on definition.id=operation.service_definition_id where definition.organization_id=${quote(organizationId)}::uuid and definition.code=${quote(duplicateServiceCode)})<>1 then raise exception 'G1D duplicate code invariant failed: operation'; end if;
+  end $verify$;`, ["SERVICE_DEFINITION_CODE_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G1D duplicate code: expected one success and one stable conflict");
+  });
+
+  const replayServiceOperation = randomUUID();
+  const replayServiceCode = `g1d_replay_${randomBytes(6).toString("hex")}`;
+  const replayServiceCall = clientRpc("create_service_definition", [
+    `${quote(organizationId)}::uuid`, `${quote(replayServiceOperation)}::uuid`,
+    quote(replayServiceCode), quote("G1D Exact Replay"), quote("Replay details"),
+  ]);
+  await race("G1D exact Service Definition operation replay", [
+    replayServiceCall, replayServiceCall,
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_definition_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(replayServiceOperation)}::uuid)<>1 then raise exception 'G1D replay invariant failed: operation'; end if;
+    if (select count(*) from public.service_definition_events event join public.service_definition_operations operation on operation.service_definition_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(replayServiceOperation)}::uuid and event.event_type='created')<>1 then raise exception 'G1D replay invariant failed: event'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G1D exact replay: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`G1D exact replay flags invalid: ${replayFlags.join(",")}`);
+  });
+
+  const changedServiceOperation = randomUUID();
+  const changedServiceCode = `g1d_changed_${randomBytes(6).toString("hex")}`;
+  await race("G1D changed Service Definition request reusing one operation", [
+    clientRpc("create_service_definition", [`${quote(organizationId)}::uuid`, `${quote(changedServiceOperation)}::uuid`, quote(changedServiceCode), quote("G1D Changed A"), "null"]),
+    clientRpc("create_service_definition", [`${quote(organizationId)}::uuid`, `${quote(changedServiceOperation)}::uuid`, quote(changedServiceCode), quote("G1D Changed B"), "null"]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_definition_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(changedServiceOperation)}::uuid)<>1 then raise exception 'G1D changed request invariant failed: operation'; end if;
+    if (select count(*) from public.service_definition_events event join public.service_definition_operations operation on operation.service_definition_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(changedServiceOperation)}::uuid and event.event_type='created')<>1 then raise exception 'G1D changed request invariant failed: event'; end if;
+  end $verify$;`, ["SERVICE_DEFINITION_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G1D changed request: expected one success and one operation conflict");
+  });
+
+  const updateRetireService = await createServiceDefinitionFixture(
+    "G1D update/retire fixture",
+    `g1d_update_retire_${randomBytes(6).toString("hex")}`,
+  );
+  await race("G1D Service Definition update versus retire", [
+    clientRpc("update_service_definition", [`${quote(organizationId)}::uuid`, `${quote(updateRetireService.serviceDefinitionId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("G1D Updated Concurrently"), quote("Concurrent details")]),
+    clientRpc("retire_service_definition", [`${quote(organizationId)}::uuid`, `${quote(updateRetireService.serviceDefinitionId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.service_definitions where organization_id=${quote(organizationId)}::uuid and id=${quote(updateRetireService.serviceDefinitionId)}::uuid and status='retired') then raise exception 'G1D update/retire invariant failed: terminal state'; end if;
+    if (select count(*) from public.service_definition_events where organization_id=${quote(organizationId)}::uuid and service_definition_id=${quote(updateRetireService.serviceDefinitionId)}::uuid and event_type='retired')<>1 then raise exception 'G1D update/retire invariant failed: retire event'; end if;
+    if (select count(*) from public.service_definition_events where organization_id=${quote(organizationId)}::uuid and service_definition_id=${quote(updateRetireService.serviceDefinitionId)}::uuid and event_type='details_updated') not in (0,1) then raise exception 'G1D update/retire invariant failed: update event'; end if;
+  end $verify$;`, ["SERVICE_DEFINITION_INVALID_STATE"], (results) => {
+    if (!results[1].ok || results.filter((result) => result.ok).length < 1) throw new Error("G1D update/retire: retire must succeed and update must serialize or cleanly reject");
+  });
+
+  const activateRetireService = await createServiceDefinitionFixture(
+    "G1D activate/retire fixture",
+    `g1d_activate_retire_${randomBytes(6).toString("hex")}`,
+  );
+  await race("G1D Service Definition activate versus retire", [
+    clientRpc("activate_service_definition", [`${quote(organizationId)}::uuid`, `${quote(activateRetireService.serviceDefinitionId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+    clientRpc("retire_service_definition", [`${quote(organizationId)}::uuid`, `${quote(activateRetireService.serviceDefinitionId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.service_definitions where organization_id=${quote(organizationId)}::uuid and id=${quote(activateRetireService.serviceDefinitionId)}::uuid and status='retired') then raise exception 'G1D activate/retire invariant failed: terminal state'; end if;
+    if (select count(*) from public.service_definition_events where organization_id=${quote(organizationId)}::uuid and service_definition_id=${quote(activateRetireService.serviceDefinitionId)}::uuid and event_type='retired')<>1 then raise exception 'G1D activate/retire invariant failed: retire event'; end if;
+    if (select count(*) from public.service_definition_events where organization_id=${quote(organizationId)}::uuid and service_definition_id=${quote(activateRetireService.serviceDefinitionId)}::uuid and event_type='activated') not in (0,1) then raise exception 'G1D activate/retire invariant failed: activation event'; end if;
+  end $verify$;`, ["SERVICE_DEFINITION_INVALID_STATE"], (results) => {
+    if (!results[1].ok || results.filter((result) => result.ok).length < 1) throw new Error("G1D activate/retire: retire must succeed and activation must serialize or cleanly reject");
+  });
+  console.log("PASS: G1D Service Definition concurrency completed 5 scenarios with code uniqueness, replay, conflict, update/retire, and activate/retire invariants");
+
   const taskRpc = (name, args) => `select * from public.${name}(${args.join(",")});`;
   const newTask = async (label, title = label) => {
     const operationId = randomUUID();
@@ -1650,6 +1731,9 @@ try {
   }
   if (organizationId) {
     const cleanup = await psql(`begin;
+      alter table public.service_definition_operations disable trigger service_definition_operations_reject_mutation;
+      alter table public.service_definition_events disable trigger service_definition_events_reject_mutation;
+      alter table public.service_definitions disable trigger service_definitions_validate_mutation;
       alter table public.client_operations disable trigger client_operations_reject_mutation;
       alter table public.client_events disable trigger client_events_reject_mutation;
       alter table public.client_contact_operations disable trigger client_contact_operations_reject_mutation;
@@ -1676,6 +1760,9 @@ try {
       delete from public.task_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.task_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.tasks where organization_id=${quote(organizationId)}::uuid;
+      delete from public.service_definition_operations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.service_definition_events where organization_id=${quote(organizationId)}::uuid;
+      delete from public.service_definitions where organization_id=${quote(organizationId)}::uuid;
       delete from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.client_contact_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.client_location_operations where organization_id=${quote(organizationId)}::uuid;
@@ -1717,6 +1804,9 @@ try {
       alter table public.campaign_printer_submissions enable trigger campaign_printer_submissions_reject_mutation;
       alter table public.task_events enable trigger task_events_reject_mutation;
       alter table public.task_operations enable trigger task_operations_reject_mutation;
+      alter table public.service_definitions enable trigger service_definitions_validate_mutation;
+      alter table public.service_definition_events enable trigger service_definition_events_reject_mutation;
+      alter table public.service_definition_operations enable trigger service_definition_operations_reject_mutation;
       alter table public.client_contact_events enable trigger client_contact_events_reject_mutation;
       alter table public.client_contact_operations enable trigger client_contact_operations_reject_mutation;
       alter table public.client_location_events enable trigger client_location_events_reject_mutation;
@@ -1746,10 +1836,10 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definitions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
-  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Client, Client/Contact/Location event and operation evidence, Client purposes, Advertiser, Task, campaign, Opportunity, Placement, artwork, financial, production, audit, and Storage fixture families; 0 temporary objects remain");
+  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Service Definition, Client, Client/Contact/Location event and operation evidence, Client purposes, Advertiser, Task, campaign, Opportunity, Placement, artwork, financial, production, audit, and Storage fixture families; 0 temporary objects remain");
   if (cleanupErrors.length > 0) {
     const cleanupError = new Error(cleanupErrors.join("; "));
     if (runError) cleanupError.cause = runError;

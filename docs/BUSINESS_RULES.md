@@ -262,6 +262,16 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 - Cancellation before submission preserves the package, assets, and package-created audit but blocks submission and new downloads. Cancellation after submission additionally preserves submission evidence and printer audit. No cancellation branch reopens, replaces, or deletes production evidence.
 - Current advertiser display names may change after package creation; the manifest retains the historical advertiser-name snapshot. Protected artwork lineage cannot be changed in the normal released lifecycle, and Storage replacement is detected rather than silently accepted.
 
+## Service catalog foundation
+
+- A Service Definition means only that the Organization offers that type of service. It never enrolls a Client; G1D has no Client Service relationship.
+- Service codes are immutable, Organization-unique machine identifiers matching `^[a-z][a-z0-9_]{0,63}$`. Invalid codes are rejected without case-folding, trimming, slugging, or punctuation replacement.
+- Display names are NFKC-normalized, trimmed, safe plain text from 1 through 120 characters. Optional descriptions use the same safety policy from 1 through 1000 characters. Neither field permits controls or `<`/`>`.
+- Every definition begins Draft. Allowed transitions are Draft to Active, Draft to Retired, and Active to Retired. Retired is terminal; definitions are neither deleted nor restored.
+- Owner and Administrator may edit Draft/Active details, activate Draft, and retire Draft/Active definitions. Sales Manager may create and edit Draft definitions only. Finance, Designer, and Salesperson have read-only role projections; Advertiser/external Memberships are denied.
+- Catalog commands use caller-generated Organization-scoped operation UUIDs, versioned SHA-256 request fingerprints, exact immutable result snapshots, and one immutable meaningful event on first success. Exact retry returns the recorded result; changed reuse conflicts; failures do not consume the UUID.
+- Service Definitions contain no Client reference, obligation, occurrence, delivery evidence, pricing, billing, recurrence, cadence, SLA, external integration, feature flag, or generic configuration JSON. They never create Tasks and are not part of the Task relation taxonomy.
+
 ## Open questions requiring founder approval
 
 1. Is direct `Available → Reserved` permitted, or is a Hold mandatory?
