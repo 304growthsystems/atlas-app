@@ -48,11 +48,23 @@ Grants one Organization Membership with the `Advertiser` role access to exactly 
 
 A portal user may have multiple Advertiser Portal Memberships. Each grant is separate, same-organization, revocable, and audited. Every portal request operates in an explicit advertiser context selected from active grants; access to one advertiser never implies access to another.
 
-## Advertiser aggregate
+## Client identity and Advertiser aggregate
+
+### Client
+
+A Client is the broad Organization-owned business/customer identity. A business may be a Client only, a Client with the Advertiser subtype, or later a Client with one or more managed services. G1A creates no service catalog, engagement, billing, portal, or managed-service semantics.
+
+Client identity uses an immutable UUID, Organization, canonical display name, deterministic normalized name, independent `Active` or `Archived` status, and timestamps. Canonical names are NFKC-normalized, trimmed, 1–160 characters, and contain neither control characters nor HTML delimiters. Normalized names are the lowercase canonical name and are unique within one Organization.
+
+Every existing and newly created Advertiser has the same UUID and Organization as exactly one Client. Client is the conceptual canonical shared identity; the retained Advertiser name fields are compatibility mirrors for Phase A–F readers. Existing Advertiser creation and update commands keep the two copies synchronized atomically. Advertiser lifecycle remains independent: G1A initializes all backfilled Clients as Active, and archiving or reactivating advertising participation does not change Client status.
+
+G1A adds required same-ID Client ownership to existing Advertiser Contacts and Advertiser Locations while keeping their required `advertiser_id` relationships unchanged. Consequently, service-only Client contacts and locations are deliberately impossible until a later access-model cutover.
+
+Security boundary: `clients` has RLS enabled, no policies, and no direct browser or service-role table privileges. G1B must replace the existing broad internal direct reads on Advertisers, Advertiser Contacts, Advertiser Locations, Opportunities, and Placements with deliberate role-projected read boundaries before service-only customer data is introduced. G1B must also define controlled Client reads/mutations and the ownership model before relaxing contact or location Advertiser requirements.
 
 ### Advertiser
 
-A business or company that buys advertising. It is not an individual contact and is not recreated for each campaign.
+A Client subtype for a business or company that participates in advertising. It is not an individual contact and is not recreated for each campaign. Its identifier remains the advertising identity referenced throughout Campaign, Placement, finance, artwork, production, Opportunity, and Task behavior.
 
 Required attributes: identifier, organization, legal/display name, normalized name, status, optional category, primary contact reference, primary location reference, created timestamp, and updated timestamp.
 
