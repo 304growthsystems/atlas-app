@@ -12,8 +12,11 @@ import {
   updateTaskDetails,
   updateTaskDueAt,
   updateTaskPriority,
+  updateTaskRelation,
 } from "@/app/task-actions";
+import { loadTaskRelationOptionsAction } from "@/app/task-read-actions";
 import type { Task, TaskAssignableMember, TaskPriority } from "@/lib/task-read-model";
+import type { TaskRelationOption, TaskRelationType } from "@/lib/task-relation-options";
 
 import {
   formatUtcDateTime,
@@ -25,6 +28,7 @@ import {
 export interface TaskActionsProps {
   task: Task;
   assignableMembers: TaskAssignableMember[];
+  relationTypes?: TaskRelationType[];
 }
 
 type Attempt = {
@@ -38,12 +42,17 @@ function isPriority(value: string): value is TaskPriority {
   return PRIORITIES.includes(value as TaskPriority);
 }
 
-export function TaskActions({ task, assignableMembers }: TaskActionsProps) {
+function relationTypeLabel(value: TaskRelationType): string {
+  return value.split("_").map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
+}
+
+export function TaskActions({ task, assignableMembers, relationTypes = [] }: TaskActionsProps) {
   const router = useRouter();
   const baseId = useId();
 
   const locksRef = useRef<Record<string, boolean>>({});
   const attemptsRef = useRef<Record<string, Attempt | null>>({});
+  const relationRequestRef = useRef(0);
 
   const [assigneeMembershipId, setAssigneeMembershipId] = useState("");
   const [dueAtLocal, setDueAtLocal] = useState(isoUtcToLocalDateTimeValue(task.dueAt));
@@ -52,9 +61,51 @@ export function TaskActions({ task, assignableMembers }: TaskActionsProps) {
   const [description, setDescription] = useState(task.description ?? "");
   const [message, setMessage] = useState("");
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [relationType, setRelationType] = useState<TaskRelationType | "">("");
+  const [relationId, setRelationId] = useState("");
+  const [relationOptions, setRelationOptions] = useState<TaskRelationOption[]>([]);
+  const [relationLoading, setRelationLoading] = useState(false);
 
   const canEditActive = task.status === "open" || task.status === "in_progress";
   const assignableSet = new Set(assignableMembers.map((member) => member.membershipId));
+  const relationOptionSet = new Set(relationOptions.map((option) => option.relationId));
+
+  async function chooseRelationType(value: string) {
+    const request = ++relationRequestRef.current;
+    setRelationId("");
+    setRelationOptions([]);
+    setMessage("");
+    if (value === "") {
+      setRelationType("");
+      setRelationLoading(false);
+      return;
+    }
+    if (!relationTypes.includes(value as TaskRelationType)) {
+      setRelationType("");
+      setRelationLoading(false);
+      setMessage("The relation type is invalid.");
+      return;
+    }
+    const selectedType = value as TaskRelationType;
+    setRelationType(selectedType);
+    setRelationLoading(true);
+    try {
+      const result = await loadTaskRelationOptionsAction({ relationType: selectedType });
+      if (request !== relationRequestRef.current) return;
+      if (!result.ok) {
+        setMessage(result.message);
+        return;
+      }
+      setRelationOptions(result.options);
+      if (result.options.length === 0) setMessage("No selectable records are available.");
+    } catch {
+      if (request === relationRequestRef.current) {
+        setMessage("Relation options could not be loaded.");
+      }
+    } finally {
+      if (request === relationRequestRef.current) setRelationLoading(false);
+    }
+  }
 
   async function runMutation(
     key: string,
@@ -398,6 +449,89 @@ export function TaskActions({ task, assignableMembers }: TaskActionsProps) {
               className="w-fit rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-60"
             >
               Save details
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {task.capabilities.canChangeRelation ? (
+        <div className="space-y-2">
+          <p className="text-sm font-semibold text-slate-700">Related record</p>
+          <p className="text-sm text-slate-600">
+            Current: {task.relatedEntityType && task.relatedDisplayLabel
+              ? `${relationTypeLabel(task.relatedEntityType)}: ${task.relatedDisplayLabel}`
+              : "No related record"}
+          </p>
+          <div className="grid gap-2 md:grid-cols-2">
+            <select
+              aria-label="New relation type"
+              value={relationType}
+              onChange={(event) => { void chooseRelationType(event.target.value); }}
+              disabled={anyPending}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Choose relation type</option>
+              {relationTypes.map((value) => (
+                <option key={value} value={value}>{relationTypeLabel(value)}</option>
+              ))}
+            </select>
+            <select
+              aria-label="New related record"
+              value={relationId}
+              onChange={(event) => setRelationId(event.target.value)}
+              disabled={anyPending || relationType === "" || relationLoading}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">{relationLoading ? "Loading options..." : "Choose a record"}</option>
+              {relationOptions.map((option) => (
+                <option key={option.relationId} value={option.relationId}>
+                  {option.displayLabel}{option.secondaryLabel ? ` — ${option.secondaryLabel}` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={anyPending || relationId === "" || !relationOptionSet.has(relationId)}
+              onClick={() => {
+                if (relationType === "" || !relationOptionSet.has(relationId)) {
+                  setMessage("The selected related record is not available.");
+                  return;
+                }
+                void runMutation(
+                  "relation",
+                  JSON.stringify({ taskId: task.taskId, relationType, relationId }),
+                  (operationId) => updateTaskRelation({
+                    taskId: task.taskId,
+                    operationId,
+                    relatedEntityType: relationType,
+                    relatedEntityId: relationId,
+                  }),
+                );
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-60"
+            >
+              Update related record
+            </button>
+            <button
+              type="button"
+              disabled={anyPending || task.relatedEntityType === null}
+              onClick={() => {
+                void runMutation(
+                  "relation",
+                  JSON.stringify({ taskId: task.taskId, relationType: null, relationId: null }),
+                  (operationId) => updateTaskRelation({
+                    taskId: task.taskId,
+                    operationId,
+                    relatedEntityType: null,
+                    relatedEntityId: null,
+                  }),
+                );
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-60"
+            >
+              Clear related record
             </button>
           </div>
         </div>

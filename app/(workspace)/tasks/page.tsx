@@ -11,6 +11,7 @@ import {
   type TaskScope,
 } from "@/lib/task-read-model";
 import { getCurrentContext } from "@/lib/auth";
+import { taskRelationTypesForRole } from "@/lib/task-relation-options";
 
 export const metadata: Metadata = { title: "Tasks" };
 
@@ -57,6 +58,7 @@ export default async function TasksPage({
   ]);
 
   const queueHeading = queueLabel(membership.role);
+  const relationTypes = taskRelationTypesForRole(membership.role);
 
   return (
     <>
@@ -88,10 +90,18 @@ export default async function TasksPage({
         </section>
 
         {scope === "active" ? (
-          <CreateTaskForm assignableMembers={assignableMembers} />
+          <CreateTaskForm
+            assignableMembers={assignableMembers}
+            relationTypes={relationTypes}
+          />
         ) : null}
 
-        <TaskList scope={scope} tasks={tasks} assignableMembers={assignableMembers} />
+        <TaskList
+          scope={scope}
+          tasks={tasks}
+          assignableMembers={assignableMembers}
+          relationTypes={relationTypes}
+        />
       </PageContainer>
     </>
   );

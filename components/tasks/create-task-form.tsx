@@ -4,7 +4,12 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { createTask } from "@/app/task-actions";
+import { loadTaskRelationOptionsAction } from "@/app/task-read-actions";
 import type { TaskAssignableMember, TaskPriority } from "@/lib/task-read-model";
+import type {
+  TaskRelationOption,
+  TaskRelationType,
+} from "@/lib/task-relation-options";
 
 import {
   localDateTimeValueToIsoUtc,
@@ -13,6 +18,7 @@ import {
 
 export interface CreateTaskFormProps {
   assignableMembers: TaskAssignableMember[];
+  relationTypes?: TaskRelationType[];
 }
 
 type Lifecycle = "idle" | "submitting" | "failed" | "terminal";
@@ -33,23 +39,73 @@ function isPriority(value: string): value is TaskPriority {
   return PRIORITIES.includes(value as TaskPriority);
 }
 
-export function CreateTaskForm({ assignableMembers }: CreateTaskFormProps) {
+function relationTypeLabel(value: TaskRelationType): string {
+  return value.split("_").map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
+}
+
+export function CreateTaskForm({ assignableMembers, relationTypes = [] }: CreateTaskFormProps) {
   const router = useRouter();
   const baseId = useId();
   const submitLock = useRef(false);
   const terminalLock = useRef(false);
   const attemptRef = useRef<Attempt | null>(null);
+  const relationRequestRef = useRef(0);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [assigneeMembershipId, setAssigneeMembershipId] = useState("");
   const [dueAtLocal, setDueAtLocal] = useState("");
+  const [relationType, setRelationType] = useState<TaskRelationType | "">("");
+  const [relationId, setRelationId] = useState("");
+  const [relationOptions, setRelationOptions] = useState<TaskRelationOption[]>([]);
+  const [relationMessage, setRelationMessage] = useState("");
+  const [relationLoading, setRelationLoading] = useState(false);
   const [state, setState] = useState<State>({ lifecycle: "idle", message: "" });
 
   const disabled = state.lifecycle === "submitting" || state.lifecycle === "terminal";
   const canAssign = assignableMembers.length > 0;
   const assignableSet = new Set(assignableMembers.map((member) => member.membershipId));
+  const relationOptionSet = new Set(relationOptions.map((option) => option.relationId));
+
+  async function chooseRelationType(value: string) {
+    const request = ++relationRequestRef.current;
+    setRelationId("");
+    setRelationOptions([]);
+    setRelationMessage("");
+    if (value === "") {
+      setRelationType("");
+      setRelationLoading(false);
+      return;
+    }
+    if (!relationTypes.includes(value as TaskRelationType)) {
+      setRelationType("");
+      setRelationLoading(false);
+      setRelationMessage("The relation type is invalid.");
+      return;
+    }
+    const selectedType = value as TaskRelationType;
+    setRelationType(selectedType);
+    setRelationLoading(true);
+    try {
+      const result = await loadTaskRelationOptionsAction({ relationType: selectedType });
+      if (request !== relationRequestRef.current) return;
+      if (!result.ok) {
+        setRelationMessage(result.message);
+        return;
+      }
+      setRelationOptions(result.options);
+      if (result.options.length === 0) {
+        setRelationMessage("No selectable records are available.");
+      }
+    } catch {
+      if (request === relationRequestRef.current) {
+        setRelationMessage("Relation options could not be loaded.");
+      }
+    } finally {
+      if (request === relationRequestRef.current) setRelationLoading(false);
+    }
+  }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,6 +125,8 @@ export function CreateTaskForm({ assignableMembers }: CreateTaskFormProps) {
       || !isPriority(priority)
       || (assigneeMembershipId !== "" && !assignableSet.has(assigneeMembershipId))
       || (dueAtLocal.trim().length > 0 && parsedDueAt === null)
+      || ((relationType === "") !== (relationId === ""))
+      || (relationId !== "" && !relationOptionSet.has(relationId))
     ) {
       setState({
         lifecycle: "failed",
@@ -85,8 +143,8 @@ export function CreateTaskForm({ assignableMembers }: CreateTaskFormProps) {
       priority,
       assigneeMembershipId: assigneeMembershipId === "" ? null : assigneeMembershipId,
       dueAt: parsedDueAt,
-      relatedEntityType: null,
-      relatedEntityId: null,
+      relatedEntityType: relationType === "" ? null : relationType,
+      relatedEntityId: relationId === "" ? null : relationId,
     } as const;
 
     const fingerprint = JSON.stringify(canonicalPayload);
@@ -117,6 +175,10 @@ export function CreateTaskForm({ assignableMembers }: CreateTaskFormProps) {
         setPriority("normal");
         setAssigneeMembershipId("");
         setDueAtLocal("");
+        setRelationType("");
+        setRelationId("");
+        setRelationOptions([]);
+        setRelationMessage("");
       }
 
       if (result.ok && result.refreshRecommended) {
@@ -214,6 +276,46 @@ export function CreateTaskForm({ assignableMembers }: CreateTaskFormProps) {
             ))}
           </select>
         </label>
+
+        <fieldset className="space-y-3 md:col-span-2" disabled={disabled}>
+          <legend className="text-sm font-semibold text-slate-700">Related record (optional)</legend>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="text-sm text-slate-700">
+              Relation type
+              <select
+                aria-label="Relation type"
+                value={relationType}
+                onChange={(event) => { void chooseRelationType(event.target.value); }}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+              >
+                <option value="">No relation</option>
+                {relationTypes.map((value) => (
+                  <option key={value} value={value}>{relationTypeLabel(value)}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm text-slate-700">
+              Related record
+              <select
+                aria-label="Related record"
+                value={relationId}
+                onChange={(event) => setRelationId(event.target.value)}
+                disabled={disabled || relationType === "" || relationLoading}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+              >
+                <option value="">{relationLoading ? "Loading options..." : "Choose a record"}</option>
+                {relationOptions.map((option) => (
+                  <option key={option.relationId} value={option.relationId}>
+                    {option.displayLabel}{option.secondaryLabel ? ` — ${option.secondaryLabel}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p role="status" aria-live="polite" className="text-sm text-slate-600">
+            {relationLoading ? "Loading relation options..." : relationMessage}
+          </p>
+        </fieldset>
       </div>
 
       <div className="mt-4 flex items-center gap-3">

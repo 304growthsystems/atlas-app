@@ -7,10 +7,14 @@ const mocks = vi.hoisted(() => ({
   createTask: vi.fn(),
   refresh: vi.fn(),
   randomUUID: vi.fn(),
+  loadRelationOptions: vi.fn(),
 }));
 
 vi.mock("@/app/task-actions", () => ({
   createTask: mocks.createTask,
+}));
+vi.mock("@/app/task-read-actions", () => ({
+  loadTaskRelationOptionsAction: mocks.loadRelationOptions,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
@@ -19,6 +23,7 @@ vi.mock("next/navigation", () => ({
 import { CreateTaskForm } from "@/components/tasks/create-task-form";
 
 const operationId = "70000000-0000-4000-8000-000000000001";
+const relationId = "30000000-0000-4000-8000-000000000001";
 
 const members = [
   {
@@ -37,7 +42,7 @@ function deferred<T>() {
 }
 
 function renderForm() {
-  return render(<CreateTaskForm assignableMembers={members} />);
+  return render(<CreateTaskForm assignableMembers={members} relationTypes={["campaign"]} />);
 }
 
 function submit() {
@@ -48,6 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.randomUUID.mockReturnValue(operationId);
   vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(mocks.randomUUID);
+  mocks.loadRelationOptions.mockResolvedValue({ ok: true, options: [] });
 });
 
 afterEach(() => {
@@ -112,6 +118,44 @@ describe("create task form", () => {
     expect(JSON.stringify(payload)).not.toContain("organization");
     expect(JSON.stringify(payload)).not.toContain("role");
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads one relation domain only after deliberate type selection and submits its option UUID", async () => {
+    mocks.loadRelationOptions.mockResolvedValue({
+      ok: true,
+      options: [{
+        relationType: "campaign",
+        relationId,
+        displayLabel: "Autumn Atlas",
+        secondaryLabel: "North",
+      }],
+    });
+    mocks.createTask.mockResolvedValue({
+      ok: true,
+      message: "Task created.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+
+    const { container } = renderForm();
+    expect(mocks.loadRelationOptions).not.toHaveBeenCalled();
+    expect(container.innerHTML).not.toContain(relationId);
+
+    fireEvent.change(screen.getByLabelText("Relation type"), { target: { value: "campaign" } });
+    await screen.findByRole("option", { name: "Autumn Atlas — North" });
+    expect(mocks.loadRelationOptions).toHaveBeenCalledTimes(1);
+    expect(mocks.loadRelationOptions).toHaveBeenCalledWith({ relationType: "campaign" });
+
+    fireEvent.change(screen.getByLabelText("Related record"), { target: { value: relationId } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Prepare proof" } });
+    submit();
+    await screen.findByText("Task created.");
+    expect(mocks.createTask.mock.calls[0][0]).toMatchObject({
+      relatedEntityType: "campaign",
+      relatedEntityId: relationId,
+    });
+    expect(container.textContent).not.toContain(relationId);
+    expect(container.querySelector('input[name*="relation" i]')).toBeNull();
   });
 
   it("reuses operation id across safe failure, malformed result, and thrown failure", async () => {

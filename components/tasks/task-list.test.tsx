@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/components/tasks/task-actions", () => ({
   TaskActions: () => <div>Task Controls</div>,
 }));
+vi.mock("@/components/tasks/task-history", () => ({
+  TaskHistory: () => <button type="button">View History</button>,
+}));
 
 import { TaskList } from "@/components/tasks/task-list";
 
@@ -51,6 +54,7 @@ describe("task list", () => {
     expect(html).toContain("campaign: Spring Mailer");
     expect(html).toContain("overdue");
     expect(html).toContain("Task Controls");
+    expect(html).toContain("View History");
 
     expect(html).not.toContain(baseTask.taskId);
     expect(html).not.toContain("membership");

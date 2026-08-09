@@ -1,12 +1,15 @@
 import type { Task, TaskAssignableMember, TaskScope } from "@/lib/task-read-model";
 
 import { TaskActions } from "@/components/tasks/task-actions";
+import { TaskHistory } from "@/components/tasks/task-history";
 import { formatUtcDateTime } from "@/lib/task-client-utils";
+import type { TaskRelationType } from "@/lib/task-relation-options";
 
 export interface TaskListProps {
   scope: Exclude<TaskScope, "all">;
   tasks: Task[];
   assignableMembers: TaskAssignableMember[];
+  relationTypes?: TaskRelationType[];
 }
 
 function statusLabel(status: Task["status"]): string {
@@ -30,7 +33,12 @@ function emptyState(scope: Exclude<TaskScope, "all">): string {
   return "No active tasks are currently visible to you.";
 }
 
-export function TaskList({ scope, tasks, assignableMembers }: TaskListProps) {
+export function TaskList({
+  scope,
+  tasks,
+  assignableMembers,
+  relationTypes = [],
+}: TaskListProps) {
   if (tasks.length === 0) {
     return (
       <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -93,8 +101,13 @@ export function TaskList({ scope, tasks, assignableMembers }: TaskListProps) {
           {(task.status === "completed" || task.status === "canceled") ? (
             <p className="mt-4 text-sm font-semibold text-slate-700">{terminalLabel(task)}</p>
           ) : (
-            <TaskActions task={task} assignableMembers={assignableMembers} />
+            <TaskActions
+              task={task}
+              assignableMembers={assignableMembers}
+              relationTypes={relationTypes}
+            />
           )}
+          <TaskHistory taskId={task.taskId} />
         </li>
       ))}
     </ul>

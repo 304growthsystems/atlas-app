@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   updateTaskDueAt: vi.fn(),
   updateTaskPriority: vi.fn(),
   updateTaskDetails: vi.fn(),
+  updateTaskRelation: vi.fn(),
+  loadRelationOptions: vi.fn(),
   refresh: vi.fn(),
   randomUUID: vi.fn(),
 }));
@@ -25,6 +27,10 @@ vi.mock("@/app/task-actions", () => ({
   updateTaskDueAt: mocks.updateTaskDueAt,
   updateTaskPriority: mocks.updateTaskPriority,
   updateTaskDetails: mocks.updateTaskDetails,
+  updateTaskRelation: mocks.updateTaskRelation,
+}));
+vi.mock("@/app/task-read-actions", () => ({
+  loadTaskRelationOptionsAction: mocks.loadRelationOptions,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
@@ -76,9 +82,10 @@ const success = {
   replayed: false,
   refreshRecommended: true,
 } as const;
+const relationId = "40000000-0000-4000-8000-000000000001";
 
 function renderActions() {
-  return render(<TaskActions task={task} assignableMembers={members} />);
+  return render(<TaskActions task={task} assignableMembers={members} relationTypes={["campaign"]} />);
 }
 
 function deferred<T>() {
@@ -105,6 +112,8 @@ beforeEach(() => {
   mocks.updateTaskDueAt.mockResolvedValue(success);
   mocks.updateTaskPriority.mockResolvedValue(success);
   mocks.updateTaskDetails.mockResolvedValue(success);
+  mocks.updateTaskRelation.mockResolvedValue(success);
+  mocks.loadRelationOptions.mockResolvedValue({ ok: true, options: [] });
 });
 
 afterEach(() => {
@@ -228,6 +237,35 @@ describe("task actions", () => {
       updateDescription: true,
       description: null,
     });
+  });
+
+  it("edits and clears relations only through lazily loaded safe options", async () => {
+    mocks.loadRelationOptions.mockResolvedValue({
+      ok: true,
+      options: [{ relationType: "campaign", relationId, displayLabel: "Winter Atlas", secondaryLabel: null }],
+    });
+    const { container } = renderActions();
+    expect(screen.getByText("Current: Campaign: Spring Mailer")).toBeTruthy();
+    expect(mocks.loadRelationOptions).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("New relation type"), { target: { value: "campaign" } });
+    await screen.findByRole("option", { name: "Winter Atlas" });
+    fireEvent.change(screen.getByLabelText("New related record"), { target: { value: relationId } });
+    fireEvent.click(screen.getByRole("button", { name: "Update related record" }));
+    await screen.findByText("Task updated.");
+    expect(mocks.updateTaskRelation.mock.calls[0][0]).toMatchObject({
+      relatedEntityType: "campaign",
+      relatedEntityId: relationId,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear related record" }));
+    await screen.findByText("Task updated.");
+    expect(mocks.updateTaskRelation.mock.calls[1][0]).toMatchObject({
+      relatedEntityType: null,
+      relatedEntityId: null,
+    });
+    expect(container.textContent).not.toContain(relationId);
+    expect(container.querySelector('input[type="text"][name*="relation" i]')).toBeNull();
   });
 
   it("hides controls when capability booleans are false", () => {
