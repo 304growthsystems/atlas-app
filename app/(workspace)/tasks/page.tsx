@@ -1,10 +1,98 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
-import { ModuleEmptyState } from "@/components/modules/module-empty-state";
+import { CreateTaskForm } from "@/components/tasks/create-task-form";
+import { TaskList } from "@/components/tasks/task-list";
+import {
+  loadTaskAssignableMembersForCreation,
+  loadTasks,
+  type TaskScope,
+} from "@/lib/task-read-model";
+import { getCurrentContext } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Tasks" };
 
-export default function TasksPage() {
-  return <><ApplicationHeader title="Tasks" /><PageContainer><ModuleEmptyState moduleName="Tasks" description="Organize follow-ups and deadline-sensitive work across sales, artwork, payment, and production." emptyMessage="Operational tasks will appear here once task management is implemented." /></PageContainer></>;
+const ALLOWED_SCOPES: Array<Exclude<TaskScope, "all">> = [
+  "active",
+  "completed",
+  "canceled",
+];
+
+function resolveScope(value: string | undefined): Exclude<TaskScope, "all"> {
+  if (value && ALLOWED_SCOPES.includes(value as Exclude<TaskScope, "all">)) {
+    return value as Exclude<TaskScope, "all">;
+  }
+  return "active";
+}
+
+function queueLabel(role: string): string {
+  if (role === "owner" || role === "administrator") {
+    return "Organization Work Queue";
+  }
+  if (role === "salesperson") {
+    return "My Work";
+  }
+  if (role === "finance") {
+    return "Finance and Assigned Work";
+  }
+  if (role === "designer") {
+    return "Artwork and Production Work";
+  }
+  return "Authorized Work Queue";
+}
+
+export default async function TasksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ scope?: string }>;
+}) {
+  const { scope: rawScope } = await searchParams;
+  const scope = resolveScope(rawScope);
+  const [{ membership }, tasks, assignableMembers] = await Promise.all([
+    getCurrentContext(),
+    loadTasks(scope),
+    loadTaskAssignableMembersForCreation(),
+  ]);
+
+  const queueHeading = queueLabel(membership.role);
+
+  return (
+    <>
+      <ApplicationHeader title="Tasks" />
+      <PageContainer>
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h1 className="text-2xl font-black tracking-tight">Tasks</h1>
+          <p className="mt-2 text-sm text-slate-600">{queueHeading}</p>
+          <nav className="mt-4 flex flex-wrap gap-2" aria-label="Task scope">
+            {ALLOWED_SCOPES.map((value) => {
+              const selected = scope === value;
+              return (
+                <Link
+                  key={value}
+                  href={value === "active" ? "/tasks" : `/tasks?scope=${value}`}
+                  aria-current={selected ? "page" : undefined}
+                  className={[
+                    "rounded-lg border px-3 py-1.5 text-sm font-semibold",
+                    selected
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-300 bg-white text-slate-900 hover:bg-slate-50",
+                  ].join(" ")}
+                >
+                  {value === "active" ? "Active Tasks" : value === "completed" ? "Completed" : "Canceled"}
+                </Link>
+              );
+            })}
+          </nav>
+        </section>
+
+        {scope === "active" ? (
+          <CreateTaskForm assignableMembers={assignableMembers} />
+        ) : null}
+
+        <TaskList scope={scope} tasks={tasks} assignableMembers={assignableMembers} />
+      </PageContainer>
+    </>
+  );
 }

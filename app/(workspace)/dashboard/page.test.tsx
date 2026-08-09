@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadOperationalAttention: vi.fn(),
   loadOperationalSummary: vi.fn(),
+  loadTaskAssignableMembersForCreation: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -20,6 +21,12 @@ vi.mock("@/lib/operational-attention", () => ({
 }));
 vi.mock("@/lib/operational-summary", () => ({
   loadOperationalSummary: mocks.loadOperationalSummary,
+}));
+vi.mock("@/lib/task-read-model", () => ({
+  loadTaskAssignableMembersForCreation: mocks.loadTaskAssignableMembersForCreation,
+}));
+vi.mock("@/components/tasks/create-task-from-attention", () => ({
+  CreateTaskFromAttention: () => <span>Create Task</span>,
 }));
 
 import Dashboard from "./page";
@@ -169,6 +176,13 @@ beforeEach(() => {
       countNumber: 2,
     }),
   ]);
+  mocks.loadTaskAssignableMembersForCreation.mockResolvedValue([
+    {
+      membershipId: "00000000-0000-4000-8000-000000000777",
+      displayName: "Atlas Owner",
+      role: "owner",
+    },
+  ]);
 });
 
 describe("dashboard command center page", () => {
@@ -178,6 +192,7 @@ describe("dashboard command center page", () => {
     expect(mocks.loadOperationalAttention).toHaveBeenCalledTimes(1);
     expect(mocks.loadOperationalAttention).toHaveBeenCalledWith(100);
     expect(mocks.loadOperationalSummary).toHaveBeenCalledTimes(1);
+    expect(mocks.loadTaskAssignableMembersForCreation).toHaveBeenCalledTimes(1);
   });
 
   it("renders critical/overdue and action-required sections without a coming-soon section", async () => {
@@ -486,5 +501,12 @@ describe("dashboard command center page", () => {
 
     expect(textOnly).not.toContain("00000000-0000-4000-8000-000000000111");
     expect(textOnly).not.toContain("00000000-0000-4000-8000-000000000211");
+  });
+
+  it("adds create-task secondary affordance without changing attention grouping", async () => {
+    const html = await renderPage();
+    expect(html).toContain("Critical / Overdue");
+    expect(html).toContain("Action Required");
+    expect(html).toContain("Create Task");
   });
 });

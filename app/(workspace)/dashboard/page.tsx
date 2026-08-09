@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { CreateTaskFromAttention } from "@/components/tasks/create-task-from-attention";
 import { getCurrentContext } from "@/lib/auth";
 import {
 	getOperationalAttentionRoute,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/operational-summary";
 import { ApplicationQueryError, requireQueryData } from "@/lib/query";
 import { canManageFirstSlice } from "@/lib/security";
+import { loadTaskAssignableMembersForCreation } from "@/lib/task-read-model";
 
 const ATTENTION_LIMIT = 100;
 const AFFECTED_CAMPAIGN_LIMIT = 10;
@@ -178,6 +180,7 @@ export default async function Dashboard() {
 		loadOperationalAttention(ATTENTION_LIMIT),
 		loadOperationalSummary(),
 	]);
+	const assignableMembers = await loadTaskAssignableMembersForCreation();
 
 	const namesByCampaignId = await loadCampaignNamesByAttention(
 		supabase,
@@ -230,11 +233,19 @@ export default async function Dashboard() {
 					) : null}
 
 					{criticalOrOverdue.length > 0 ? (
-						<AttentionSection title="Critical / Overdue" rows={criticalOrOverdue} />
+						<AttentionSection
+							title="Critical / Overdue"
+							rows={criticalOrOverdue}
+							assignableMembers={assignableMembers}
+						/>
 					) : null}
 
 					{actionRequired.length > 0 ? (
-						<AttentionSection title="Action Required" rows={actionRequired} />
+						<AttentionSection
+							title="Action Required"
+							rows={actionRequired}
+							assignableMembers={assignableMembers}
+						/>
 					) : null}
 				</section>
 
@@ -282,9 +293,15 @@ export default async function Dashboard() {
 function AttentionSection({
 	title,
 	rows,
+	assignableMembers,
 }: {
 	title: string;
 	rows: OperationalAttention[];
+	assignableMembers: Array<{
+		membershipId: string;
+		displayName: string;
+		role: "owner" | "administrator" | "sales_manager" | "salesperson" | "designer" | "finance";
+	}>;
 }) {
 	return (
 		<section className="mt-5">
@@ -308,14 +325,21 @@ function AttentionSection({
 									) : null}
 								</div>
 								{route ? (
-									<Link
-										href={route.href}
-										className="shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-slate-50"
-									>
-										{route.label}
-									</Link>
+									<div className="flex shrink-0 flex-col items-end gap-2">
+										<Link
+											href={route.href}
+											className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-slate-50"
+										>
+											{route.label}
+										</Link>
+									</div>
 								) : null}
 							</div>
+							<CreateTaskFromAttention
+								attentionKey={row.attentionKey}
+								initialTitle={row.display.title}
+								assignableMembers={assignableMembers}
+							/>
 						</li>
 					);
 				})}
