@@ -140,6 +140,9 @@ select results_eq($$select artwork_status from public.placements where campaign_
 
 select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000001','received')$$,'28000','AUTH_REQUIRED','artwork transition requires authentication');
 
+grant select on public.placements,public.opportunities to authenticated;
+create policy test_legacy_placements_read on public.placements for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_opportunities_read on public.opportunities for select to authenticated using(public.is_internal_org_member(organization_id));
 set local role authenticated;
 set local "request.jwt.claim.sub"='12000000-0000-0000-0000-000000000001';
 select throws_ok($$select public.transition_artwork_status('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000001','received')$$,'55000','ARTWORK_VERSION_REQUIRED','generic transition cannot receive artwork without recording a version');

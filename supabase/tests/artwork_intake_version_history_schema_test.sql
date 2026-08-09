@@ -667,6 +667,9 @@ select ok(
 );
 
 -- Authenticated users receive no direct mutation privileges.
+grant select on public.placements,public.opportunities to authenticated;
+create policy test_legacy_placements_read on public.placements for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_opportunities_read on public.opportunities for select to authenticated using(public.is_internal_org_member(organization_id));
 set local role authenticated;
 set local "request.jwt.claim.sub" = '13000000-0000-0000-0000-000000000001';
 

@@ -102,6 +102,16 @@ update public.campaign_slots set status='reserved' where id='61000000-0000-0000-
 
 -- Authentication and authorization behavior.
 select throws_ok($$select public.update_advertiser_with_details('21000000-0000-0000-0000-000000000001','41000000-0000-0000-0000-000000000001','{}')$$,'28000','AUTH_REQUIRED','advertiser update requires authentication');
+-- This pre-G1B regression suite inspects authoritative rows while exercising
+-- authenticated commands. Recreate its historical read fixture transaction-
+-- locally; G1B cutover is asserted independently in its dedicated suite.
+grant select on public.advertisers,public.advertiser_contacts,public.advertiser_locations,public.opportunities,public.placements to authenticated;
+create policy test_legacy_advertisers_read on public.advertisers for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_contacts_read on public.advertiser_contacts for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_locations_read on public.advertiser_locations for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_opportunities_read on public.opportunities for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_placements_read on public.placements for select to authenticated using(public.is_internal_org_member(organization_id));
+
 set local role authenticated;
 set local "request.jwt.claim.sub"='11000000-0000-0000-0000-000000000002';
 select throws_ok($$select public.change_advertiser_status('21000000-0000-0000-0000-000000000001','41000000-0000-0000-0000-000000000001','archived')$$,'42501','NOT_AUTHORIZED','salesperson cannot change advertiser status');

@@ -3,6 +3,10 @@ import "server-only";
 import { notFound } from "next/navigation";
 
 import { getCurrentContext } from "@/lib/auth";
+import {
+  loadCampaignAdvertiserOptions,
+  loadCampaignPlacementContext,
+} from "@/lib/legacy-advertising-read-models";
 import { requireQueryData } from "@/lib/query";
 
 export type CampaignDetailRecord = {
@@ -41,7 +45,7 @@ export type CampaignAdvertiserOption = {
 export type CampaignPlacementRecord = {
   id: string;
   campaign_slot_id: string;
-  sale_price_cents: number;
+  sale_price_cents: number | null;
   status: string;
   advertisers: { name: string } | Array<{ name: string }> | null;
   opportunities: { stage: string } | Array<{ stage: string }> | null;
@@ -59,7 +63,7 @@ export async function loadCampaignDetailPageData(
   campaignId: string,
 ): Promise<CampaignDetailPageData> {
   const { supabase, organizationId, membership } = await getCurrentContext();
-  const [campaignResponse, slotResponse, advertiserResponse, placementResponse] =
+  const [campaignResponse, slotResponse, advertisers, placements] =
     await Promise.all([
       supabase
         .from("campaigns")
@@ -73,20 +77,8 @@ export async function loadCampaignDetailPageData(
         .eq("organization_id", organizationId)
         .eq("campaign_id", campaignId)
         .order("identifier"),
-      supabase
-        .from("advertisers")
-        .select("id,name")
-        .eq("organization_id", organizationId)
-        .eq("status", "active")
-        .order("name"),
-      supabase
-        .from("placements")
-        .select(
-          "id,campaign_slot_id,sale_price_cents,status,opportunity_id,advertisers(name),opportunities(stage)",
-        )
-        .eq("organization_id", organizationId)
-        .eq("campaign_id", campaignId)
-        .in("status", ["held", "reserved", "confirmed"]),
+      loadCampaignAdvertiserOptions(),
+      loadCampaignPlacementContext(campaignId),
     ]);
 
   const campaign = requireQueryData("campaign detail", campaignResponse);
@@ -95,14 +87,8 @@ export async function loadCampaignDetailPageData(
   return {
     campaign: campaign as CampaignDetailRecord,
     slots: requireQueryData("campaign slots", slotResponse) as CampaignSlotRecord[],
-    advertisers: requireQueryData(
-      "campaign advertisers",
-      advertiserResponse,
-    ) as CampaignAdvertiserOption[],
-    placements: requireQueryData(
-      "campaign placements",
-      placementResponse,
-    ) as unknown as CampaignPlacementRecord[],
+    advertisers,
+    placements,
     membershipRole: membership.role,
   };
 }

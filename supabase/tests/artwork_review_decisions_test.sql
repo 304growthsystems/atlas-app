@@ -421,6 +421,9 @@ insert into public.artwork_versions(
 
 -- Direct authenticated mutation is unavailable; owner-level mutation is
 -- still stopped by the immutable trigger.
+grant select on public.placements,public.opportunities to authenticated;
+create policy test_legacy_placements_read on public.placements for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_opportunities_read on public.opportunities for select to authenticated using(public.is_internal_org_member(organization_id));
 set local role authenticated;
 select throws_ok(
   $$insert into public.artwork_review_decisions(

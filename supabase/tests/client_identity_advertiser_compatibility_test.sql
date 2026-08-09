@@ -14,8 +14,8 @@ select ok(
 );
 select columns_are(
   'public', 'clients',
-  array['id','organization_id','name','normalized_name','status','created_at','updated_at'],
-  'Client has only the G1A identity columns'
+  array['id','organization_id','name','normalized_name','status','created_at','updated_at','primary_account_owner_membership_id'],
+  'Client retains the G1A identity columns plus G1B account ownership'
 );
 select col_type_is('public','clients','id','uuid','Client id is uuid');
 select col_type_is('public','clients','organization_id','uuid','Client organization is uuid');
@@ -65,14 +65,7 @@ select ok(
   ),
   'PUBLIC has no Client table privileges'
 );
-select ok(
-  not exists (
-    select 1 from pg_catalog.pg_proc as procedure
-    join pg_catalog.pg_namespace as namespace on namespace.oid=procedure.pronamespace
-    where namespace.nspname='public' and procedure.proname in ('create_client','update_client','change_client_status')
-  ),
-  'G1A exposes no public Client mutation workflow'
-);
+select has_function('public','create_client',array['uuid','uuid','text','uuid'],'G1B adds controlled Client creation');
 
 -- Additive subtype and ownership schema.
 select fk_ok('public','advertisers',array['organization_id','id'],'public','clients',array['organization_id','id'],'Advertiser is a tenant-safe same-ID Client subtype');
@@ -148,6 +141,10 @@ create function pg_temp.advertiser_payload(p_name text, p_email text default 'ne
  select jsonb_build_object('name',p_name,'category',p_category,'contact_name','New Contact','email',p_email,'phone','555-0100','address_line_1','22 New St','address_line_2','Suite 2','city','Atlas','state','NY','postal_code','10002')
 $$;
 
+-- Preserve G1A's authenticated command-plus-row-inspection fixture inside this
+-- transaction. G1B independently proves the production grant/policy is gone.
+grant select on public.advertisers to authenticated;
+create policy test_legacy_advertisers_read on public.advertisers for select to authenticated using(public.is_internal_org_member(organization_id));
 set local role authenticated;
 set local "request.jwt.claim.sub" = 'a1100000-0000-4000-8000-000000000001';
 select lives_ok($$select public.create_advertiser_with_details('a1200000-0000-4000-8000-000000000001',pg_temp.advertiser_payload(U&'\3000New Client\3000'))$$,'existing Advertiser create workflow remains authorized and accepts canonicalizable identity');

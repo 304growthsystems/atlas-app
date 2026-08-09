@@ -79,18 +79,67 @@ type QueryClient = {
   rpc: unknown;
 };
 
+function artworkAdvertisingContext(value: unknown): {
+  placements: ArtworkWorkspaceRawPlacement[];
+  advertisers: ArtworkWorkspaceRawAdvertiser[];
+  opportunities: ArtworkWorkspaceRawOpportunity[];
+} {
+  const plain = (candidate: unknown): candidate is Record<string, unknown> => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return false;
+    const prototype = Object.getPrototypeOf(candidate);
+    return prototype === Object.prototype || prototype === null;
+  };
+  if (!plain(value)
+    || Object.keys(value).length !== 3
+    || !Array.isArray(value.placements)
+    || !Array.isArray(value.advertisers)
+    || !Array.isArray(value.opportunities)
+    || value.placements.length > 2000
+    || value.advertisers.length > 2000
+    || value.opportunities.length > 2000) {
+    throw new ApplicationQueryError("artwork workspace advertising context");
+  }
+  const placementKeys = ["id", "status", "canceled_at", "artwork_status", "campaign_id", "campaign_slot_id", "advertiser_id", "opportunity_id", "assigned_membership_id"];
+  const advertiserKeys = ["id", "name", "category"];
+  const opportunityKeys = ["id", "assigned_membership_id"];
+  const identifier = (candidate: unknown) => typeof candidate === "string"
+    && candidate.length > 0 && candidate.length <= 100;
+  const exactKeys = (row: unknown, keys: string[]) => plain(row)
+    && Object.keys(row).length === keys.length
+    && keys.every((key) => Object.hasOwn(row, key));
+  if (!value.placements.every((row) => exactKeys(row, placementKeys)
+      && identifier((row as Record<string, unknown>).id)
+      && identifier((row as Record<string, unknown>).campaign_id)
+      && identifier((row as Record<string, unknown>).campaign_slot_id)
+      && identifier((row as Record<string, unknown>).advertiser_id)
+      && identifier((row as Record<string, unknown>).opportunity_id))
+    || !value.advertisers.every((row) => exactKeys(row, advertiserKeys)
+      && identifier((row as Record<string, unknown>).id))
+    || !value.opportunities.every((row) => exactKeys(row, opportunityKeys)
+      && identifier((row as Record<string, unknown>).id))) {
+    throw new ApplicationQueryError("artwork workspace advertising context");
+  }
+  return value as {
+    placements: ArtworkWorkspaceRawPlacement[];
+    advertisers: ArtworkWorkspaceRawAdvertiser[];
+    opportunities: ArtworkWorkspaceRawOpportunity[];
+  };
+}
+
 export async function getArtworkWorkspace({ supabase, organizationId, membership }: { supabase: QueryClient; organizationId: string; membership: { id: string; role: string; status?: string } }) {
-  const placements = requireQueryData<ArtworkWorkspaceRawPlacement[]>("artwork workspace placements", await queryTable(supabase, "placements").select<ArtworkWorkspaceRawPlacement[]>("id,status,canceled_at,artwork_status,campaign_id,campaign_slot_id,advertiser_id,opportunity_id,assigned_membership_id").eq("organization_id", organizationId).order("updated_at", { ascending: false }));
+  const advertising = artworkAdvertisingContext(requireQueryData<unknown>(
+    "artwork workspace advertising context",
+    await queryRpc<unknown>(supabase, "get_artwork_workspace_advertising_context", {
+      p_org_id: organizationId,
+    }),
+  ));
+  const { placements, advertisers, opportunities } = advertising;
   const campaignIds = unique(placements.map((placement) => placement.campaign_id));
-  const advertiserIds = unique(placements.map((placement) => placement.advertiser_id));
-  const opportunityIds = unique(placements.map((placement) => placement.opportunity_id));
   const slotIds = unique(placements.map((placement) => placement.campaign_slot_id));
   const placementIds = unique(placements.map((placement) => placement.id));
 
-  const [campaigns, advertisers, opportunities, slots, packages] = await Promise.all([
+  const [campaigns, slots, packages] = await Promise.all([
     fetchByIds<ArtworkWorkspaceRawCampaign>(supabase, "campaigns", "id,name,territory,publication_date", organizationId, campaignIds, "name"),
-    fetchByIds<ArtworkWorkspaceRawAdvertiser>(supabase, "advertisers", "id,name,category", organizationId, advertiserIds, "name"),
-    fetchByIds<ArtworkWorkspaceRawOpportunity>(supabase, "opportunities", "id,assigned_membership_id", organizationId, opportunityIds),
     fetchByIds<ArtworkWorkspaceRawSlot>(supabase, "campaign_slots", "id,identifier,side_or_section", organizationId, slotIds, "identifier"),
     fetchByIds<ArtworkWorkspaceRawPackage>(supabase, "artwork_packages", "id,placement_id,requirement_summary,required_asset_count,requested_at,due_at,requested_by_membership_id,current_version_id", organizationId, placementIds, "due_at", "placement_id"),
   ]);

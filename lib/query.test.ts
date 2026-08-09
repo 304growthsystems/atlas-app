@@ -24,6 +24,7 @@ const organizationId = "organization-1";
 const membership = { id: "membership-owner", role: "owner", status: "active" };
 const displayRpcName = "get_organization_member_display_names";
 const recoveryRpcName = "get_artwork_asset_intake_recovery";
+const artworkContextRpcName = "get_artwork_workspace_advertising_context";
 
 type QueryResponse = { data: unknown[] | null; error: unknown };
 type RpcResponse = QueryResponse | QueryResponse[];
@@ -62,7 +63,15 @@ function arrangeSupabase({
     ], error: null },
     ...tables,
   };
+  const contextPlacements = tableData.placements.data ?? [];
+  const contextAdvertiserIds = new Set(contextPlacements.map((row) => String((row as Record<string, unknown>).advertiser_id)));
+  const contextOpportunityIds = new Set(contextPlacements.map((row) => String((row as Record<string, unknown>).opportunity_id)));
   const rpcData: Record<string, RpcResponse> = {
+    [artworkContextRpcName]: { data: {
+      placements: contextPlacements,
+      advertisers: (tableData.advertisers.data ?? []).filter((row) => contextAdvertiserIds.has(String((row as Record<string, unknown>).id))),
+      opportunities: (tableData.opportunities.data ?? []).filter((row) => contextOpportunityIds.has(String((row as Record<string, unknown>).id))),
+    } as unknown as unknown[], error: null },
     [displayRpcName]: { data: [
       { membership_id: "membership-owner", display_name: "Olivia Owner", membership_status: "active" },
       { membership_id: "membership-sales", display_name: "Parker Sales", membership_status: "active" },
@@ -151,6 +160,9 @@ describe("getArtworkWorkspace", () => {
     await getArtworkWorkspace({ supabase, organizationId, membership });
 
     expect(rpcRecords).toEqual([{
+      functionName: artworkContextRpcName,
+      args: { p_org_id: organizationId },
+    }, {
       functionName: displayRpcName,
       args: {
         p_org_id: organizationId,
@@ -162,7 +174,7 @@ describe("getArtworkWorkspace", () => {
         ],
       },
     }]);
-    expect(rpcRecords[0].args.p_membership_ids).not.toContain("membership-unrelated");
+    expect(rpcRecords[1].args.p_membership_ids).not.toContain("membership-unrelated");
   });
 
   it("skips membership and display-name RPC calls when no trusted relationship IDs are required", async () => {
@@ -177,7 +189,10 @@ describe("getArtworkWorkspace", () => {
     });
 
     expect(records.some((record) => record.table === "organization_memberships")).toBe(false);
-    expect(rpcRecords).toEqual([]);
+    expect(rpcRecords).toEqual([{
+      functionName: artworkContextRpcName,
+      args: { p_org_id: organizationId },
+    }]);
   });
 
   it("merges RPC names strictly by membership ID and excludes raw identity IDs from the safe view model", async () => {
@@ -268,7 +283,7 @@ describe("getArtworkWorkspace", () => {
     await getArtworkWorkspace({ supabase, organizationId, membership });
 
     expect(records.find((record) => record.table === "campaigns")?.select).toBe("id,name,territory,publication_date");
-    expect(records.find((record) => record.table === "opportunities")?.select).toBe("id,assigned_membership_id");
+    expect(records.some((record) => record.table === "opportunities")).toBe(false);
   });
 
   it("propagates ordinary table query failures through the safe query error", async () => {

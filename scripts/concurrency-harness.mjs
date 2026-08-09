@@ -1296,6 +1296,82 @@ try {
   end $verify$;`);
   console.log("PASS: E6 historical replays, canceled download denial, immutable snapshots, terminal evidence immutability, and audit invariants");
 
+  const clientRpc = (name, args) => `select * from public.${name}(${args.join(",")});`;
+  const createClientFixture = async (label, name, ownerMembershipId = null) => {
+    const operationId = randomUUID();
+    const result = await must(label, concurrentSql(clientRpc("create_client", [
+      `${quote(organizationId)}::uuid`, `${quote(operationId)}::uuid`, quote(name),
+      ownerMembershipId === null ? "null" : `${quote(ownerMembershipId)}::uuid`,
+    ])));
+    return { clientId: result.stdout.split("|")[0], operationId };
+  };
+  const clientIsolation = await must("G1B Client isolation level", "show transaction_isolation;");
+  if (clientIsolation.stdout !== "read committed") throw new Error(`G1B Client concurrency requires READ COMMITTED isolation, found ${clientIsolation.stdout}`);
+
+  const duplicateClientName = "G1B Concurrent Duplicate";
+  await race("G1B normalized duplicate Client create", [
+    clientRpc("create_client", [`${quote(organizationId)}::uuid`, `${quote(randomUUID())}::uuid`, quote(duplicateClientName), "null"]),
+    clientRpc("create_client", [`${quote(organizationId)}::uuid`, `${quote(randomUUID())}::uuid`, quote(`  ${duplicateClientName.toUpperCase()}  `), "null"]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.clients where organization_id=${quote(organizationId)}::uuid and normalized_name=${quote(duplicateClientName.toLowerCase())})<>1 then raise exception 'G1B duplicate Client invariant failed: identity'; end if;
+    if (select count(*) from public.client_events event join public.clients client on client.id=event.client_id where client.organization_id=${quote(organizationId)}::uuid and client.normalized_name=${quote(duplicateClientName.toLowerCase())} and event.event_type='created')<>1 then raise exception 'G1B duplicate Client invariant failed: event'; end if;
+    if (select count(*) from public.client_operations operation join public.clients client on client.id=operation.client_id where client.organization_id=${quote(organizationId)}::uuid and client.normalized_name=${quote(duplicateClientName.toLowerCase())})<>1 then raise exception 'G1B duplicate Client invariant failed: operation'; end if;
+  end $verify$;`, ["CLIENT_NAME_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G1B duplicate Client create: expected one success and one normalized-name conflict");
+  });
+
+  const replayClientOperation = randomUUID();
+  await race("G1B exact Client create operation replay", [
+    clientRpc("create_client", [`${quote(organizationId)}::uuid`, `${quote(replayClientOperation)}::uuid`, quote("G1B Exact Replay"), "null"]),
+    clientRpc("create_client", [`${quote(organizationId)}::uuid`, `${quote(replayClientOperation)}::uuid`, quote("G1B Exact Replay"), "null"]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.client_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(replayClientOperation)}::uuid)<>1 then raise exception 'G1B replay invariant failed: operation'; end if;
+    if (select count(*) from public.client_events event join public.client_operations operation on operation.client_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(replayClientOperation)}::uuid and event.event_type='created')<>1 then raise exception 'G1B replay invariant failed: event'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G1B exact Client replay: both sessions must succeed");
+    const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+    if (replayFlags.join(",") !== "f,t") throw new Error(`G1B exact Client replay: expected first result and replay, found ${replayFlags.join(",")}`);
+  });
+
+  const changedClientOperation = randomUUID();
+  await race("G1B changed Client request reusing one operation", [
+    clientRpc("create_client", [`${quote(organizationId)}::uuid`, `${quote(changedClientOperation)}::uuid`, quote("G1B Changed Request A"), "null"]),
+    clientRpc("create_client", [`${quote(organizationId)}::uuid`, `${quote(changedClientOperation)}::uuid`, quote("G1B Changed Request B"), "null"]),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.client_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(changedClientOperation)}::uuid)<>1 then raise exception 'G1B changed request invariant failed: operation'; end if;
+    if (select count(*) from public.client_events event join public.client_operations operation on operation.client_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(changedClientOperation)}::uuid and event.event_type='created')<>1 then raise exception 'G1B changed request invariant failed: event'; end if;
+  end $verify$;`, ["CLIENT_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G1B changed Client request: expected one success and one operation conflict");
+  });
+
+  const ownerArchiveClient = await createClientFixture("G1B owner/archive fixture", "G1B Owner Archive");
+  await race("G1B account-owner assignment versus archive", [
+    clientRpc("set_client_account_owner", [`${quote(organizationId)}::uuid`, `${quote(ownerArchiveClient.clientId)}::uuid`, `${quote(randomUUID())}::uuid`, `${quote(membershipId)}::uuid`]),
+    clientRpc("archive_client", [`${quote(organizationId)}::uuid`, `${quote(ownerArchiveClient.clientId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid and id=${quote(ownerArchiveClient.clientId)}::uuid and status='archived' and (primary_account_owner_membership_id is null or primary_account_owner_membership_id=${quote(membershipId)}::uuid)) then raise exception 'G1B owner/archive invariant failed: state'; end if;
+    if (select count(*) from public.client_events where organization_id=${quote(organizationId)}::uuid and client_id=${quote(ownerArchiveClient.clientId)}::uuid and event_type='archived')<>1 then raise exception 'G1B owner/archive invariant failed: archive event'; end if;
+    if (select count(*) from public.client_events where organization_id=${quote(organizationId)}::uuid and client_id=${quote(ownerArchiveClient.clientId)}::uuid and event_type='account_owner_changed') not in (0,1) then raise exception 'G1B owner/archive invariant failed: owner event'; end if;
+  end $verify$;`, ["CLIENT_NOT_FOUND"], (results) => {
+    if (!results[1].ok || results.filter((result) => result.ok).length < 1) throw new Error("G1B owner/archive race: archive must succeed and assignment must serialize or cleanly reject");
+  });
+
+  const renameFixture = await must("G1B linked rename fixture", concurrentSql(
+    `select public.create_advertiser_with_details(${quote(organizationId)}::uuid,${jsonb(advertiserPayload("G1B Linked Rename"))});`,
+  ));
+  const renameClientId = renameFixture.stdout;
+  await race("G1B Client rename versus Advertiser rename", [
+    clientRpc("update_client_identity", [`${quote(organizationId)}::uuid`, `${quote(renameClientId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("G1B Client Rename")]),
+    `select public.update_advertiser_with_details(${quote(organizationId)}::uuid,${quote(renameClientId)}::uuid,${jsonb(advertiserPayload("G1B Advertiser Rename"))});`,
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.clients client join public.advertisers advertiser on advertiser.organization_id=client.organization_id and advertiser.id=client.id where client.organization_id=${quote(organizationId)}::uuid and client.id=${quote(renameClientId)}::uuid and client.name=advertiser.name and client.normalized_name=advertiser.normalized_name and client.name in ('G1B Client Rename','G1B Advertiser Rename')) then raise exception 'G1B linked rename invariant failed: drift'; end if;
+    if (select count(*) from public.client_events where organization_id=${quote(organizationId)}::uuid and client_id=${quote(renameClientId)}::uuid and event_type='identity_updated')<>1 then raise exception 'G1B linked rename invariant failed: Client event'; end if;
+    if (select count(*) from public.audit_events where organization_id=${quote(organizationId)}::uuid and entity_id=${quote(renameClientId)}::uuid and event_type='advertiser.updated')<>1 then raise exception 'G1B linked rename invariant failed: Advertiser audit'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G1B linked identity rename: both serialized writers must succeed");
+  });
+  console.log("PASS: G1B Client concurrency completed 5 scenarios with exact state, event, operation, replay, and identity-drift invariants");
+
   const taskRpc = (name, args) => `select * from public.${name}(${args.join(",")});`;
   const newTask = async (label, title = label) => {
     const operationId = randomUUID();
@@ -1475,6 +1551,8 @@ try {
   }
   if (organizationId) {
     const cleanup = await psql(`begin;
+      alter table public.client_operations disable trigger client_operations_reject_mutation;
+      alter table public.client_events disable trigger client_events_reject_mutation;
       alter table public.task_operations disable trigger task_operations_reject_mutation;
       alter table public.task_events disable trigger task_events_reject_mutation;
       alter table public.campaign_printer_submissions disable trigger campaign_printer_submissions_reject_mutation;
@@ -1495,6 +1573,8 @@ try {
       delete from public.task_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.task_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.tasks where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_operations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.client_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid;
@@ -1530,6 +1610,8 @@ try {
       alter table public.campaign_printer_submissions enable trigger campaign_printer_submissions_reject_mutation;
       alter table public.task_events enable trigger task_events_reject_mutation;
       alter table public.task_operations enable trigger task_operations_reject_mutation;
+      alter table public.client_events enable trigger client_events_reject_mutation;
+      alter table public.client_operations enable trigger client_operations_reject_mutation;
       delete from public.audit_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.placements where organization_id=${quote(organizationId)}::uuid;
       delete from public.opportunities where organization_id=${quote(organizationId)}::uuid;
@@ -1551,10 +1633,10 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
-  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Client, Advertiser, Task, Task event/operation evidence, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, production-package, printer-submission, audit, and Storage fixture families; 0 temporary objects remain");
+  if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Client, Client event/operation evidence, Advertiser, Task, Task event/operation evidence, campaign, slot, Opportunity, Placement, confirmation, artwork, financial, production-release, production-package, printer-submission, audit, and Storage fixture families; 0 temporary objects remain");
   if (cleanupErrors.length > 0) {
     const cleanupError = new Error(cleanupErrors.join("; "));
     if (runError) cleanupError.cause = runError;

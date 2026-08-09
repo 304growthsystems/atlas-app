@@ -5,6 +5,7 @@ import { ApplicationHeader } from "@/components/application-shell/application-he
 import { PageContainer } from "@/components/application-shell/page-container";
 import { StatusControl } from "@/components/campaigns/management-controls";
 import { getCurrentContext } from "@/lib/auth";
+import { loadAdvertiserDetail } from "@/lib/legacy-advertising-read-models";
 import { requireQueryData } from "@/lib/query";
 import { canManageFirstSlice } from "@/lib/security";
 
@@ -31,89 +32,14 @@ export default async function AdvertiserDetail({
   const { advertiserId } = await params;
   const { supabase, organizationId, membership } =
     await getCurrentContext();
-
-  const [
-    advertiserResult,
-    contactResult,
-    locationResult,
-    opportunityResult,
-    placementResult,
-    campaignResult,
-  ] = await Promise.all([
-    supabase
-      .from("advertisers")
-      .select("*")
-      .eq("organization_id", organizationId)
-      .eq("id", advertiserId)
-      .maybeSingle(),
-
-    supabase
-      .from("advertiser_contacts")
-      .select("*")
-      .eq("organization_id", organizationId)
-      .eq("advertiser_id", advertiserId)
-      .eq("is_primary", true)
-      .maybeSingle(),
-
-    supabase
-      .from("advertiser_locations")
-      .select("*")
-      .eq("organization_id", organizationId)
-      .eq("advertiser_id", advertiserId)
-      .eq("is_primary", true)
-      .maybeSingle(),
-
-    supabase
-      .from("opportunities")
-      .select("id,stage,campaign_id")
-      .eq("organization_id", organizationId)
-      .eq("advertiser_id", advertiserId),
-
-    supabase
-      .from("placements")
-      .select("id,status,campaign_id,campaign_slot_id,sale_price_cents")
-      .eq("organization_id", organizationId)
-      .eq("advertiser_id", advertiserId),
-
-    supabase
-      .from("campaigns")
-      .select("id,name,status")
+  const [detail, campaignResult] = await Promise.all([
+    loadAdvertiserDetail(advertiserId),
+    supabase.from("campaigns").select("id,name,status")
       .eq("organization_id", organizationId),
   ]);
-
-  const advertiser = requireQueryData(
-    "advertiser detail",
-    advertiserResult,
-  );
-
-  if (!advertiser) {
-    notFound();
-  }
-
-  const contact = requireQueryData(
-    "advertiser contact",
-    contactResult,
-  );
-
-  const location = requireQueryData(
-    "advertiser location",
-    locationResult,
-  );
-
-  const opportunities = requireQueryData(
-    "advertiser opportunities",
-    opportunityResult,
-  );
-
-  const placements = requireQueryData(
-    "advertiser placements",
-    placementResult,
-  );
-
-  const campaigns = requireQueryData(
-    "advertiser campaigns",
-    campaignResult,
-  );
+  if (!detail) notFound();
+  const { advertiser, contact, location, opportunities, placements } = detail;
+  const campaigns = requireQueryData("advertiser campaigns", campaignResult);
 
   const campaignIds = new Set([
     ...opportunities.map((opportunity) => opportunity.campaign_id),

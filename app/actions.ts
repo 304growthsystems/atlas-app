@@ -45,12 +45,12 @@ export async function updateAdvertiser(_:ActionState,f:FormData):Promise<ActionS
 export async function changeAdvertiserStatus(_:ActionState,f:FormData):Promise<ActionState>{const p=advertiserStatusSchema.safeParse({id:f.get("advertiserId"),status:f.get("status")});if(!p.success)return{message:"Invalid status request."};const{supabase,organizationId,membership}=await getCurrentContext();if(!canManageFirstSlice(membership.role))return{message:"You are not authorized to change advertiser status."};const{error}=await supabase.rpc("change_advertiser_status",{org_id:organizationId,advertiser_id:p.data.id,new_status:p.data.status});if(error)return report("Advertiser status",error);revalidatePath(`/advertisers/${p.data.id}`);return{success:true,message:"Advertiser status updated."}}
 export async function updateCampaign(_:ActionState,f:FormData):Promise<ActionState>{const input=campaignInput(f),values={...input};const p=campaignSchema.safeParse(input);if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the highlighted fields.",values};const id=String(f.get("campaignId"));const{supabase,organizationId,membership}=await getCurrentContext();if(!canManageFirstSlice(membership.role))return{message:"You are not authorized to edit campaigns.",values};const d=p.data;const{data,error}=await supabase.rpc("update_campaign_with_slots",{org_id:organizationId,campaign_id:id,payload:{name:d.name,territory:d.territory,product_type:d.productType,publication_date:d.publicationDate,sales_deadline:d.salesDeadline,artwork_deadline:d.artworkDeadline,proof_deadline:d.proofDeadline,print_deadline:d.printDeadline,mailing_quantity:d.mailingQuantity,estimated_printing_cost_cents:d.estimatedPrintingCost,estimated_postage_cost_cents:d.estimatedPostageCost,slot_count:d.slotCount,standard_slot_price_cents:d.standardSlotPrice,category_exclusivity_enabled:d.categoryExclusivity}});if(error)return{...report("Campaign update",error),values};if(typeof data!=="string")return{message:"The campaign was updated but its identifier was not returned.",values};revalidatePath(`/campaigns/${data}`);redirect(`/campaigns/${data}?updated=1`)}
 export async function transitionCampaign(_:ActionState,f:FormData):Promise<ActionState>{const p=campaignStatusSchema.safeParse({id:f.get("campaignId"),status:f.get("status")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Invalid status request."};const{supabase,organizationId,membership}=await getCurrentContext();const current=String(f.get("currentStatus"));if(!permittedCampaignTransitions(membership.role,current).includes(p.data.status))return{message:"You are not authorized to perform that campaign transition."};const{data,error}=await supabase.rpc("transition_campaign_status",{org_id:organizationId,campaign_id:p.data.id,new_status:p.data.status});if(error)return report("Campaign transition",error);const result=Array.isArray(data)?data[0]:data;if(!result?.authoritative_campaign_id||!result?.status)return{message:"The campaign changed but its authoritative result was unavailable."};revalidatePath(`/campaigns/${result.authoritative_campaign_id}`);return{success:true,message:`Campaign moved to ${String(result.status).replaceAll("_"," ")}.`}}
-export async function transitionArtwork(_:ActionState,f:FormData):Promise<ActionState>{const p=artworkStatusSchema.safeParse({placementId:f.get("placementId"),status:f.get("status")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Invalid artwork status request."};if(p.data.status==="revision_required"||p.data.status==="approved")return{message:"Use the artwork review workflow to review received artwork."};if(p.data.status==="print_ready")return{message:"Use the print-ready release workflow to release approved artwork."};const{supabase,organizationId,membership}=await getCurrentContext();const{data:placement,error:lookupError}=await supabase.from("placements").select("id,campaign_id,artwork_status,assigned_membership_id,opportunity_id").eq("organization_id",organizationId).eq("id",p.data.placementId).maybeSingle();if(lookupError)return report("Artwork lookup",lookupError);if(!placement)return{message:"Invalid artwork status request."};const{data:opportunity,error:opportunityLookupError}=await supabase.from("opportunities").select("assigned_membership_id").eq("organization_id",organizationId).eq("id",String(placement.opportunity_id)).maybeSingle();if(opportunityLookupError)return report("Artwork lookup",opportunityLookupError);if(!opportunity)return{message:"Invalid artwork status request."};const isAssigned=placement.assigned_membership_id===membership.id||opportunity.assigned_membership_id===membership.id;if(!permittedArtworkTransitions(membership.role,String(placement.artwork_status),isAssigned).includes(p.data.status))return{message:"You are not authorized to perform that artwork transition."};const{data,error}=await supabase.rpc("transition_artwork_status",{org_id:organizationId,placement_id:p.data.placementId,new_status:p.data.status});if(error)return report("Artwork transition",error);const result=Array.isArray(data)?data[0]:data;if(!result?.authoritative_placement_id||!result?.campaign_id||!result?.artwork_status)return{message:"The artwork status changed but its authoritative result was unavailable."};revalidatePath("/artwork");revalidatePath(`/campaigns/${result.campaign_id}`);return{success:true,message:`Artwork moved to ${String(result.artwork_status).replaceAll("_"," ")}.`}}
+export async function transitionArtwork(_:ActionState,f:FormData):Promise<ActionState>{const p=artworkStatusSchema.safeParse({placementId:f.get("placementId"),status:f.get("status")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Invalid artwork status request."};if(p.data.status==="revision_required"||p.data.status==="approved")return{message:"Use the artwork review workflow to review received artwork."};if(p.data.status==="print_ready")return{message:"Use the print-ready release workflow to release approved artwork."};const{supabase,organizationId,membership}=await getCurrentContext();const resolved=await resolveArtworkWorkflowPlacement(supabase as unknown as ArtworkLookupClient,organizationId,membership,p.data.placementId);if(resolved.state)return resolved.state;if(!permittedArtworkTransitions(membership.role,String(resolved.placement.artwork_status),resolved.isAssigned).includes(p.data.status))return{message:"You are not authorized to perform that artwork transition."};const{data,error}=await supabase.rpc("transition_artwork_status",{org_id:organizationId,placement_id:p.data.placementId,new_status:p.data.status});if(error)return report("Artwork transition",error);const result=Array.isArray(data)?data[0]:data;if(!result?.authoritative_placement_id||!result?.campaign_id||!result?.artwork_status)return{message:"The artwork status changed but its authoritative result was unavailable."};revalidatePath("/artwork");revalidatePath(`/campaigns/${result.campaign_id}`);return{success:true,message:`Artwork moved to ${String(result.artwork_status).replaceAll("_"," ")}.`}}
 type ArtworkPlacement={id:string;campaign_id:string;artwork_status?:string;assigned_membership_id:string|null;opportunity_id:string|null};
-type ArtworkLookupClient={from:(table:string)=>{select:(columns:string)=>{eq:(column:string,value:string)=>{eq:(column:string,value:string)=>{maybeSingle:()=>PromiseLike<{data:unknown;error:unknown}>}}}}};
+type ArtworkLookupClient={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>};
 type ArtworkWorkflowResolution={placement:ArtworkPlacement;isAssigned:boolean;state?:never}|{state:ActionState;placement?:never;isAssigned?:never};
 const canUseArtworkWorkflow=(role:string,isAssigned:boolean)=>["owner","administrator","sales_manager","designer"].includes(role)||(role==="salesperson"&&isAssigned);
-async function resolveArtworkWorkflowPlacement(supabase:ArtworkLookupClient,organizationId:string,membership:{id:string;role:string},placementId:string):Promise<ArtworkWorkflowResolution>{const{data:placement,error:lookupError}=await supabase.from("placements").select("id,campaign_id,artwork_status,assigned_membership_id,opportunity_id").eq("organization_id",organizationId).eq("id",placementId).maybeSingle();if(lookupError)return{state:report("Artwork lookup",lookupError)};if(!placement)return{state:{message:"Invalid artwork status request."}};const artworkPlacement=placement as ArtworkPlacement;const{data:opportunity,error:opportunityLookupError}=await supabase.from("opportunities").select("assigned_membership_id").eq("organization_id",organizationId).eq("id",String(artworkPlacement.opportunity_id)).maybeSingle();if(opportunityLookupError)return{state:report("Artwork lookup",opportunityLookupError)};if(!opportunity)return{state:{message:"Invalid artwork status request."}};const artworkOpportunity=opportunity as {assigned_membership_id:string|null};return{placement:artworkPlacement,isAssigned:artworkPlacement.assigned_membership_id===membership.id||artworkOpportunity.assigned_membership_id===membership.id};}
+async function resolveArtworkWorkflowPlacement(supabase:ArtworkLookupClient,organizationId:string,membership:{id:string;role:string},placementId:string):Promise<ArtworkWorkflowResolution>{const{data,error}=await supabase.rpc("get_artwork_placement_context",{p_org_id:organizationId,p_placement_id:placementId});if(error)return{state:report("Artwork lookup",error)};if(!Array.isArray(data)||data.length!==1){const supervisory=["owner","administrator","sales_manager","designer"].includes(membership.role);return{state:{message:supervisory?"Invalid artwork status request.":"You are not authorized to perform that artwork transition."}}}const row=data[0] as Record<string,unknown>;if(row.placement_id!==placementId||typeof row.campaign_id!=="string"||typeof row.artwork_status!=="string")return{state:{message:"Invalid artwork status request."}};const placement:ArtworkPlacement={id:placementId,campaign_id:row.campaign_id,artwork_status:row.artwork_status,assigned_membership_id:typeof row.placement_assigned_membership_id==="string"?row.placement_assigned_membership_id:null,opportunity_id:null};const opportunityAssigned=typeof row.opportunity_assigned_membership_id==="string"?row.opportunity_assigned_membership_id:null;return{placement,isAssigned:placement.assigned_membership_id===membership.id||opportunityAssigned===membership.id};}
 export async function requestPlacementArtwork(_:ActionState,f:FormData):Promise<ActionState>{const{supabase,organizationId,membership}=await getCurrentContext();const p=artworkRequestSchema.safeParse({placementId:f.get("placementId"),requirementSummary:f.get("requirementSummary"),requiredAssetCount:f.get("requiredAssetCount"),dueAt:f.get("dueAt")});if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the artwork request."};const resolved=await resolveArtworkWorkflowPlacement(supabase as unknown as ArtworkLookupClient,organizationId,membership,p.data.placementId);if(resolved.state)return resolved.state;if(!canUseArtworkWorkflow(membership.role,resolved.isAssigned))return{message:"You are not authorized to perform that artwork transition."};const{data,error}=await supabase.rpc("request_placement_artwork",{p_org_id:organizationId,p_placement_id:p.data.placementId,p_requirement_summary:p.data.requirementSummary,p_required_asset_count:p.data.requiredAssetCount,p_due_at:p.data.dueAt});if(error)return report("Artwork request",error);const result=Array.isArray(data)?data[0]:data;if(!result?.artwork_package_id||!result?.placement_id||result.artwork_status!=="requested")return{message:"The artwork request completed but its authoritative result was unavailable."};revalidatePath("/artwork");revalidatePath(`/campaigns/${resolved.placement.campaign_id}`);return{success:true,message:"Artwork requested."}}
 
 export type ArtworkAssetAccessInput = {
@@ -742,38 +742,14 @@ export async function consumeArtworkAssetIntakesIntoVersion(
   }
 
   try {
-  const { supabase, organizationId } = await getCurrentContext();
-  const { data: placement, error: placementError } = await (
-    supabase as unknown as ArtworkLookupClient
-  )
-    .from("placements")
-    .select("id,campaign_id")
-    .eq("organization_id", organizationId)
-    .eq("id", parsed.data.placementId)
-    .maybeSingle();
-
-  if (placementError) {
-    console.error("Artwork intake consumption placement lookup failed");
-    return consumptionFailure(
-      "The artwork placement could not be verified.",
-      true,
-    );
-  }
-  if (!placement || typeof placement !== "object") {
-    return consumptionFailure(
-      "This artwork placement is no longer available.",
-      true,
-    );
-  }
-
-  const trustedPlacement = placement as {
-    id?: unknown;
-    campaign_id?: unknown;
-  };
-  if (
-    trustedPlacement.id !== parsed.data.placementId
-    || typeof trustedPlacement.campaign_id !== "string"
-  ) {
+  const { supabase, organizationId, membership } = await getCurrentContext();
+  const resolved = await resolveArtworkWorkflowPlacement(
+    supabase as unknown as ArtworkLookupClient,
+    organizationId,
+    membership,
+    parsed.data.placementId,
+  );
+  if (resolved.state) {
     return consumptionFailure(
       "This artwork placement is no longer available.",
       true,
@@ -813,7 +789,7 @@ export async function consumeArtworkAssetIntakesIntoVersion(
   }
 
   revalidatePath("/artwork");
-  revalidatePath(`/campaigns/${trustedPlacement.campaign_id}`);
+  revalidatePath(`/campaigns/${resolved.placement.campaign_id}`);
 
   return {
     ok: true,

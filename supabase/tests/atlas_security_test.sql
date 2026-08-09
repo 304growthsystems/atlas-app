@@ -6,13 +6,13 @@ create function pg_temp.public_can_execute(target regprocedure) returns boolean 
   where p.oid=target
 $$;
 select plan(230);
-select policies_are('public','advertisers',array['advertisers_select_internal'],'advertisers read-only internal');
-select policies_are('public','advertiser_contacts',array['contacts_select_internal'],'contacts read-only internal');
-select policies_are('public','advertiser_locations',array['locations_select_internal'],'locations read-only internal');
+select policies_are('public','advertisers',array[]::text[],'advertisers have no broad browser policies');
+select policies_are('public','advertiser_contacts',array[]::text[],'contacts have no broad browser policies');
+select policies_are('public','advertiser_locations',array[]::text[],'locations have no broad browser policies');
 select policies_are('public','campaigns',array['campaigns_select_internal'],'campaigns read-only internal');
 select policies_are('public','campaign_slots',array['slots_select_internal'],'slots read-only internal');
-select policies_are('public','opportunities',array['opportunities_select_internal'],'opportunities read-only internal');
-select policies_are('public','placements',array['placements_select_internal'],'placements read-only internal');
+select policies_are('public','opportunities',array[]::text[],'opportunities have no broad browser policies');
+select policies_are('public','placements',array[]::text[],'placements have no broad browser policies');
 select policies_are('public','audit_events',array['audit_select_admin'],'audit append-only');
 select policies_are('public','organization_memberships',array['memberships_select_internal'],'memberships cannot self-elevate');
 select policies_are('public','profiles',array['profiles_select_self','profiles_update_self'],'profiles expose self');
@@ -135,6 +135,14 @@ insert into public.campaign_slots(id,organization_id,campaign_id,identifier,side
 insert into public.opportunities(id,organization_id,advertiser_id,campaign_id,assigned_membership_id,stage) values('70000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','reserved');
 select throws_ok($$insert into public.placements(organization_id,campaign_id,campaign_slot_id,advertiser_id,opportunity_id,assigned_membership_id,status,sale_price_cents,currency) values('20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002','60000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','reserved',10000,'USD')$$,'23503',null,'placement cannot reference a slot from another campaign');
 
+-- Preserve the original Phase A behavioral assertions as a transaction-local
+-- compatibility fixture; G1B separately proves these policies/grants are absent.
+grant select on public.advertisers,public.advertiser_contacts,public.advertiser_locations,public.opportunities,public.placements to authenticated;
+create policy test_legacy_advertisers_read on public.advertisers for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_contacts_read on public.advertiser_contacts for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_locations_read on public.advertiser_locations for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_opportunities_read on public.opportunities for select to authenticated using(public.is_internal_org_member(organization_id));
+create policy test_legacy_placements_read on public.placements for select to authenticated using(public.is_internal_org_member(organization_id));
 set local role authenticated;
 set local "request.jwt.claim.sub" = '10000000-0000-0000-0000-000000000001';
 select results_eq($$select count(*)::bigint from public.advertisers where organization_id='20000000-0000-0000-0000-000000000002'$$,array[0::bigint],'cross-organization SELECT denied');

@@ -71,8 +71,9 @@ export default async function CampaignDetail({
   const available = slots.filter((slot) => slot.status === "available").length;
   const reserved = slots.filter((slot) => slot.status === "reserved").length;
   const confirmed = slots.filter((slot) => slot.status === "sold").length;
+  const canSeePlacementPrices = membershipRole !== "designer";
   const reservedRevenue = placements.reduce(
-    (total, placement) => total + placement.sale_price_cents,
+    (total, placement) => total + (placement.sale_price_cents ?? 0),
     0,
   );
   const grossRevenue = campaign.standard_slot_price_cents * campaign.configured_slot_count;
@@ -94,7 +95,7 @@ export default async function CampaignDetail({
     ["Printing cost", formatCurrency(campaign.estimated_printing_cost_cents, campaign.currency)],
     ["Postage cost", formatCurrency(campaign.estimated_postage_cost_cents, campaign.currency)],
     ["Estimated gross revenue", formatCurrency(grossRevenue, campaign.currency)],
-    ["Reserved revenue", formatCurrency(reservedRevenue, campaign.currency)],
+    ["Reserved revenue", canSeePlacementPrices ? formatCurrency(reservedRevenue, campaign.currency) : "Not available"],
     ["Remaining inventory value", formatCurrency(remaining, campaign.currency)],
     ["Gross margin estimate", formatCurrency(margin, campaign.currency)],
     ["Category exclusivity", campaign.category_exclusivity_enabled ? "Enabled" : "Disabled"],
@@ -420,7 +421,7 @@ export default async function CampaignDetail({
                         <p>Advertiser: <strong>{summary?.advertiserName}</strong></p>
                         <p>Placement: <strong className="capitalize">{placement.status}</strong></p>
                         <p>Opportunity: <strong className="capitalize">{summary?.opportunityStage}</strong></p>
-                        <p>Sale price: <strong>{formatCurrency(placement.sale_price_cents, campaign.currency)}</strong></p>
+                        {placement.sale_price_cents !== null && <p>Sale price: <strong>{formatCurrency(placement.sale_price_cents, campaign.currency)}</strong></p>}
                         {canManage && !["mailed_or_published", "completed"].includes(campaign.status) && (
                           <CancellationControl placementId={placement.id} campaignId={campaignId} />
                         )}

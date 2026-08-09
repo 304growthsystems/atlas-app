@@ -108,7 +108,7 @@ select function_privs_are('public', 'confirm_reserved_placement', array['uuid','
 select function_privs_are('public', 'confirm_reserved_placement', array['uuid','uuid','uuid'], 'anon', array[]::text[], 'anon cannot execute confirmation RPC');
 select function_privs_are('public', 'confirm_reserved_placement', array['uuid','uuid','uuid'], 'service_role', array[]::text[], 'service role cannot execute confirmation RPC');
 select ok(not pg_catalog.has_function_privilege('public', 'public.confirm_reserved_placement(uuid,uuid,uuid)', 'EXECUTE'), 'PUBLIC cannot execute confirmation RPC');
-select table_privs_are('public', 'placements', 'authenticated', array['SELECT'], 'authenticated cannot directly update Placement status');
+select table_privs_are('public', 'placements', 'authenticated', array[]::text[], 'authenticated has no direct Placement privileges after G1B');
 select table_privs_are('public', 'campaign_slots', 'authenticated', array['SELECT'], 'authenticated cannot directly update slot status');
 select table_privs_are('public', 'placements', 'service_role', array[]::text[], 'service role has no direct Placement table path');
 select table_privs_are('public', 'campaign_slots', 'service_role', array[]::text[], 'service role has no direct slot table path');
