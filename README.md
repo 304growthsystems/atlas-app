@@ -2,7 +2,7 @@
 
 Atlas is a Next.js 16 and Supabase application for organization-scoped advertiser, campaign, finance, production, operational-attention, and Human Task workflows.
 
-The current application includes Client identity/resources, a service catalog, the Client Service engagement foundation, advertiser and campaign management, controlled financial satisfaction, production release/package/printer handoff, the role-safe Operations Command Center, and durable Human Tasks. Sensitive mutations execute through narrow transactional RPCs with trusted actor resolution and operation-evidence replay where required. Client Service currently has a server-only read/action boundary but no React UI.
+The current application includes Client identity/resources, a service catalog, the Client Service engagement foundation, deterministic Service Obligation schedules, advertiser and campaign management, controlled financial satisfaction, production release/package/printer handoff, the role-safe Operations Command Center, and durable Human Tasks. Sensitive mutations execute through narrow transactional RPCs with trusted actor resolution and operation-evidence replay where required. Client Service and Service Obligation currently have server-only read/action boundaries but no React UI.
 
 ## Setup
 
@@ -53,4 +53,4 @@ git diff --check
 
 ## First-slice limitations
 
-The Advertiser portal, Client Service obligations/occurrences/delivery evidence/pricing/billing/cadence/UI, Client Service Task relations or operational attention, commission transfer, managed printer/vendor services, automated attention-to-Task conversion, Task reopen, and generic `system_handled`/`waiting_external` workflow taxonomy remain deferred. Business history, Client Service evidence, and Task evidence have no direct client delete path.
+The Advertiser portal, persisted Service Obligation occurrences, delivery/completion evidence, pricing/billing/UI, Service Obligation Task relations or operational attention, commission transfer, managed printer/vendor services, automated attention-to-Task conversion, Task reopen, and generic `system_handled`/`waiting_external` workflow taxonomy remain deferred. Business history, Client Service/Obligation evidence, and Task evidence have no direct client delete path.

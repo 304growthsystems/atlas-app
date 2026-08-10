@@ -106,7 +106,21 @@ Service catalog access never implies a Client receives a service. That relations
 | Activate/Pause/Resume/End | Yes | Yes | No | No | No | No | No | Resume revalidates Active Client/definition and eligible owner |
 | View delivery-owner options | Yes | Yes | No | No | No | No | No | Display name and role only; no email or user/Profile identifier |
 
-Client Service delivery ownership is separate from Client account ownership and future operational-work assignment. Retired definitions do not cascade. A non-ended engagement blocks Client archive. G2 has no Client Service UI, price, billing, cadence, obligation, occurrence, delivery evidence, Task relation, or operational-attention projection.
+Client Service delivery ownership is separate from Client account ownership and future operational-work assignment. Retired definitions do not cascade. A non-ended engagement blocks Client archive. Client Service has no UI, price, billing, occurrence, delivery evidence, Task relation, or operational-attention projection; scheduled commitments live in the separate Service Obligation domain.
+
+## Service Obligation permissions
+
+| Capability | Owner | Administrator | Sales Manager | Salesperson | Finance | Designer | Advertiser |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Read all lifecycle states for readable Client Services | Yes | Yes | Yes | No | No | No | No |
+| Read Active identity for an account-owned Client | Yes | Yes | Yes | Yes | No | No | No |
+| Create Draft under Draft/Active/Paused parent | Yes | Yes | Yes | No | No | No | No |
+| Edit Draft details/schedule | Yes | Yes | Yes | No | No | No | No |
+| Edit Active title/description | Yes | Yes | No | No | No | No | No |
+| Activate under an Active parent | Yes | Yes | No | No | No | No | No |
+| Retire Draft/Active | Yes | Yes | No | No | No | No | No |
+
+No role receives direct table access. Capabilities are derived by the read RPC; Server Actions accept no actor, role, Organization, owner, or assignee authority from the browser. Service Obligations have no direct assignee. Finance and Designer receive no generic G3A projection; later occurrence/work projections must establish their own minimum authority.
 
 ## Campaign and inventory permissions
 

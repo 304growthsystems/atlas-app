@@ -384,6 +384,18 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 6. First success appends exactly one immutable `created`, `owner_changed`, `activated`, `paused`, `resumed`, or `ended` event and one operation-evidence record. Exact retry returns the snapshot; changed reuse conflicts; failure leaves the UUID reusable.
 7. Before Client archive, take the same Client serialization lock and reject while any Draft, Active, or Paused Client Service exists. Never end services automatically. Catalog retirement also never cascades; it blocks later activation/resume but not end.
 
+## 25. Define and govern a Service Obligation
+
+**Outcome:** A deterministic delivery schedule exists under a Client Service without creating occurrences, completion evidence, assignments, or Tasks.
+
+1. Owner, Administrator, or Sales Manager supplies a canonical operation UUID, parent Client Service, stable code, title, optional description, schedule type, and anchor business date. The controlled command creates exactly one Draft, one `created` event, and replay evidence.
+2. While Draft, the same roles may update title, description, schedule type, and anchor. One successful update creates one event; a schedule-changing update uses `schedule_updated` and records the prior/new details and schedule explicitly.
+3. Owner or Administrator may activate only when the Client and parent Client Service are Active and the Organization timezone is valid. Activation creates no occurrence or Task.
+4. After activation, only title and description may change. To alter recurrence, retire the Obligation and create a replacement with a new code.
+5. Owner or Administrator may retire Draft or Active. Retired is terminal and never changes the parent Client Service.
+6. A Draft or Paused parent may retain Draft definitions but cannot activate them. A Paused parent retains existing Active Obligations. An Ended parent blocks create/activate but permits retirement cleanup. No state cascades automatically.
+7. Reads calculate recurring `next_due_on` from one Organization-local statement date. Monthly dates always derive from the original anchor day and clamp to month end, so February clamping cannot drift later months. A one-time anchor remains visible until future occurrence evidence can distinguish satisfaction.
+
 ## Edge-case operating behavior
 
 Campaign cancellation is a separate destructive workflow rather than a status shortcut. It requires confirmation and a preserved reason, rejects a repeated request after the campaign becomes terminal, and atomically audits every canceled placement, lost opportunity, and slot actually released. Owner and Administrator may cancel a production Campaign; Sales Manager remains limited to Draft, Selling, and Artwork Collection. Cancellation after package creation preserves the release, package, package assets, and package audit, while blocking new downloads and submission. Cancellation after submission also preserves the immutable submission and printer audit. Exact package/submission replay remains historical, and no reopen workflow exists. An already-authorized in-flight asset download may finish if cancellation commits afterward.

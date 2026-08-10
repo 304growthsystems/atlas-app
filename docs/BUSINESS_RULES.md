@@ -284,7 +284,20 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 - A Client cannot archive while any Draft, Active, or Paused Client Service exists. Archive and all Client Service commands serialize on the Client row. No archive command automatically ends a relationship.
 - Owner/Administrator see and operate all Client Services. Sales Manager sees all and may create Draft only. Finance sees Active/Paused/Ended. Designer sees none in the generic G2 read. Salesperson sees Active/Paused/Ended only for Clients they own as primary account owner. Advertiser/external access is denied.
 - First-success create, owner, activate, pause, resume, and end commands append exactly one immutable normalized event and one immutable operation record. Exact operation replay returns its recorded snapshot, changed reuse conflicts, and failures do not consume the UUID.
-- G2 adds no Client Service UI, Task relation, operational attention, obligations, occurrences, delivery evidence, pricing, billing, cadence, recurrence, external integration, or automatic Task creation.
+- Client Service still has no UI, Task relation, operational attention, occurrence/delivery evidence, pricing, billing, external integration, or automatic Task creation. Delivery commitments are represented separately by Service Obligations.
+
+## Service Obligation schedule foundation
+
+- A Service Obligation is a delivery commitment under one Client Service, not the catalog offer, enrollment relationship, occurrence, completion record, assignment, Task, or commercial term.
+- Codes are immutable, match `^[a-z][a-z0-9_]{0,63}$`, and are unique within Organization and Client Service. Titles are canonical safe text of 1–160 characters; descriptions are null or canonical safe text of 1–1000 characters. Neither stores HTML or Markdown.
+- Lifecycle is exactly Draft, Active, Retired. Draft may activate or retire; Active may retire; Retired is terminal. Draft schedule/title/description may change. Active title/description may change, but its schedule type and anchor may not. Replacement recurrence requires retirement plus a new code.
+- Schedule types are exactly `one_time`, `weekly`, and `monthly`. One-time has only its anchor. Weekly uses anchor plus seven-day multiples. Monthly uses the original anchor calendar day in every target month and clamps a missing day to month end without drift. February 29 anchors clamp to February 28 in non-leap years and return to February 29 in leap years.
+- `anchor_on` is an Organization-calendar business date, not an instant. Reads derive `next_due_on` from one captured statement instant and the authoritative Organization timezone. Invalid timezone configuration fails with `ORGANIZATION_TIMEZONE_INVALID`; UTC and server-local fallbacks are forbidden.
+- Until occurrence evidence exists, non-retired one-time reads keep returning the anchor as the next due date without implying satisfaction. Retired Obligations return no next due date.
+- Draft, Active, and Paused Client Services may hold Draft Obligations. Only Active services for Active Clients may activate them. Paused services retain Active Obligations but block new activation. Ended services block create/activate, preserve history, and allow explicit retirement cleanup. No cascade occurs on service end or Service Definition retirement.
+- Owner/Administrator see all and may create, update according to lifecycle, activate, and retire. Sales Manager sees all and may create/edit Draft only. Account-owning Salespeople see Active identity only with no mutation. Finance, Designer, and Advertiser/external roles have no generic G3A read.
+- Every successful command creates one immutable event and one immutable operation record. Exact operation replay returns its snapshot, changed reuse conflicts, and failed commands leave the UUID reusable.
+- G3A creates no occurrence persistence, completion/delivery evidence, direct assignment, Task relation, operational attention, pricing/billing, SLA, cron/custom schedule, automation configuration, timezone override, or external integration.
 
 ## Open questions requiring founder approval
 

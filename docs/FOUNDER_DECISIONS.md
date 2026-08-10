@@ -168,4 +168,12 @@ An Active Client and Active definition are required to create and activate. Resu
 
 Every successful command produces one immutable event and domain-specific idempotency evidence. G2 deliberately adds no obligations, occurrences, delivery attempts, pricing, billing, cadence, recurrence, external integration, Task relation, Client Service UI, or Command Center attention.
 
+## FD-022 - Service Obligation schedule foundation
+
+**Decision:** A Service Obligation is the durable delivery commitment under one Client Service. Its closed lifecycle is Draft, Active, and terminal Retired. Its closed schedule taxonomy is one-time, weekly, and monthly; monthly recurrence derives every target month from the original anchor day and clamps missing days to calendar month end without drift. An Active schedule is immutable and must be replaced through retire-and-recreate with a new code.
+
+**Reasoning:** Separating the contractual schedule definition from the Client Service relationship and from future persisted occurrences prevents catalog/enrollment semantics from being rewritten and makes recurrence deterministic before execution evidence depends on it. Organization-calendar dates avoid UTC-boundary errors. Keeping service-level accountability on the Client Service avoids premature assignment semantics.
+
+**Boundary:** Paused Client Services retain Active Obligations but block new activation; future occurrence materialization is suppressed while paused. Ended services preserve Obligation history and allow retirement cleanup without cascade. Service Definition retirement does not rewrite an established relationship or its schedules. G3A adds no occurrence table, completion/delivery evidence, Task relation, operational attention, assignment, pricing/billing, cron/custom recurrence, automation, timezone override, external integration, or UI.
+
 **Reasoning:** A narrow, auditable engagement relationship establishes authoritative lifecycle and accountability without prematurely conflating catalog identity, commercial terms, scheduled work, delivery proof, or operational attention. Requiring an Active definition for resume is the accepted founder decision: a paused engagement whose definition is retired may only end.
