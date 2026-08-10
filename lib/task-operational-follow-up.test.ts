@@ -117,6 +117,14 @@ describe("Task operational follow-up", () => {
     },
   );
 
+  it("accepts service-occurrence origin with immutable-relation capability", async () => {
+    mocks.rpc.mockResolvedValue({
+      data: [row({ origin: "service_occurrence", can_reassign: true })],
+      error: null,
+    });
+    await expect(loadTaskOperationalFollowUp()).resolves.toHaveLength(1);
+  });
+
   it.each([
     "campaign",
     "advertiser",
@@ -126,6 +134,10 @@ describe("Task operational follow-up", () => {
     "payment_receipt",
     "production_package",
     "printer_submission",
+    "client",
+    "client_service",
+    "service_obligation",
+    "service_obligation_occurrence",
   ])("accepts safe Owner relation taxonomy %s", async (relatedEntityType) => {
     mocks.rpc.mockResolvedValue({
       data: [row({ related_entity_type: relatedEntityType })],

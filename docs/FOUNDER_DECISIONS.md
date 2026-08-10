@@ -185,3 +185,11 @@ Every successful command produces one immutable event and domain-specific idempo
 **Boundary:** Occurrences are only Open, Satisfied, or Waived. Manual completion is a trusted internal human attestation, not external verification; waiver excuses only one occurrence. Existing open occurrences survive parent pause/end and Obligation retirement. G3B adds no assignee, Task or Task relation, attention, external adapter/delivery attempt, automation, pricing/billing, arbitrary scheduling, or UI.
 
 **Reasoning:** A narrow, auditable engagement relationship establishes authoritative lifecycle and accountability without prematurely conflating catalog identity, commercial terms, scheduled work, delivery proof, or operational attention. Requiring an Active definition for resume is the accepted founder decision: a paused engagement whose definition is retired may only end.
+
+## FD-024 - Deliberate Service Occurrence Task handoff
+
+**Decision:** Extend the closed Human Task relation taxonomy with Client, Client Service, Service Obligation, and Service Obligation Occurrence, and add the `service_occurrence` origin. Occurrence relations are reserved for a dedicated Owner/Administrator-only command. Such a Task always has one immutable Occurrence relation and no attention key. At most one is active for an Organization/Occurrence; completing or canceling it permits a later deliberate handoff while the Occurrence remains Open.
+
+**Authority:** A Task is never an authorization grant to its relation. Generic Client, Client Service, and Obligation relations follow the accepted G1B/G2/G3A role projections. Occurrence display follows G3B. Current G3C handoff assignees are limited to active Owner/Administrator Memberships backed by active Profiles, and the narrow options projection returns only Membership ID, safe display name, and role.
+
+**Boundary:** No Task is created automatically. Task priority, due date, and assignee are deliberate and are not derived from occurrence overdue/schedule/ownership. Task completion/cancellation never satisfies or waives an Occurrence; Occurrence satisfaction/waiver never completes or cancels a Task. G3C changes neither G3B occurrence DTO/resolution authority nor F1 attention, and adds no service attention, external automation, pricing/billing, generic Service Operator role, or Client Operations UI.

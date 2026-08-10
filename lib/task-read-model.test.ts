@@ -92,6 +92,62 @@ describe("Task read model", () => {
     await expect(loadTasks()).resolves.toHaveLength(1);
   });
 
+  it("accepts service-occurrence origin with its safe label and immutable relation", async () => {
+    mocks.rpc.mockResolvedValue({
+      data: [taskRow({
+        origin: "service_occurrence",
+        related_entity_type: "service_obligation_occurrence",
+        related_display_label: "Weekly Report — 2026-08-09",
+        can_change_relation: false,
+      })],
+      error: null,
+    });
+    await expect(loadTasks()).resolves.toEqual([
+      expect.objectContaining({
+        origin: "service_occurrence",
+        relatedEntityType: "service_obligation_occurrence",
+        relatedDisplayLabel: "Weekly Report — 2026-08-09",
+        capabilities: expect.objectContaining({ canChangeRelation: false }),
+      }),
+    ]);
+  });
+
+  it("accepts a personal Phase G Task with a safely hidden relation and no command grants", async () => {
+    mocks.rpc.mockResolvedValue({
+      data: [taskRow({
+        related_entity_type: null,
+        related_display_label: null,
+        can_start: false,
+        can_return_to_open: false,
+        can_complete: false,
+        can_cancel: false,
+        can_reassign: false,
+        can_edit_details: false,
+        can_change_due_at: false,
+        can_change_priority: false,
+        can_change_relation: false,
+      })],
+      error: null,
+    });
+    await expect(loadTasks()).resolves.toEqual([
+      expect.objectContaining({
+        relatedEntityType: null,
+        relatedDisplayLabel: null,
+        capabilities: {
+          canStart: false,
+          canReturnToOpen: false,
+          canComplete: false,
+          canCancel: false,
+          canReassign: false,
+          canEditDetails: false,
+          canChangeDueAt: false,
+          canChangePriority: false,
+          canChangeRelation: false,
+        },
+      }),
+    ]);
+  });
+
   it.each([
     ["malformed UUID", { task_id: "NOT-A-UUID" }],
     ["unknown status", { status: "blocked" }],

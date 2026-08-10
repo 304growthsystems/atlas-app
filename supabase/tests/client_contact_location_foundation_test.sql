@@ -217,7 +217,10 @@ select is((select count(*) from public.client_contact_events where client_id=(se
 select is((select count(*) from public.client_location_events where client_id=(select id from public.clients where normalized_name='compatibility updated') and event_type='updated'),1::bigint,'Advertiser update records meaningful Location evidence');
 
 select policies_are('storage','objects',array['artwork_asset_intakes_exact_insert'],'Storage policy inventory is unchanged');
-select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.get_task_relation_options(uuid,text,integer)'::regprocedure),'''client''')=0,'Task relation taxonomy has no Client/Contact/Location extension');
+select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.get_task_relation_options(uuid,text,integer)'::regprocedure),'''client''')>0
+  and pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.get_task_relation_options(uuid,text,integer)'::regprocedure),'''client_contact''')=0
+  and pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.get_task_relation_options(uuid,text,integer)'::regprocedure),'''client_location''')=0,
+  'G3C adds Client but no Contact/Location Task relations');
 
 select * from finish();
 rollback;

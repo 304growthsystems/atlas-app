@@ -368,7 +368,7 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 2. Generate an operation UUID only after local validation and deliberate submission. Hold it outside the DOM and reuse it after ambiguous, thrown, or malformed results; lock same-tick duplicates.
 3. The command resolves trusted actor context, validates relation and assignee authority, takes the accepted operation/Task/domain locks, and rejects terminal or stale state.
 4. First success mutates one Task and atomically appends one immutable normalized event plus one immutable operation-evidence row. Exact retry returns the stored result; changed reuse conflicts; failure leaves the operation ID reusable.
-5. Supported commands are create, create from attention, start, return to Open, complete, cancel, assign/unassign, change due date, change priority, edit title/description, and change/clear relation. Phase F has no reopen command.
+5. Supported commands are create, create from attention, create from a Service Occurrence, start, return to Open, complete, cancel, assign/unassign, change due date, change priority, edit title/description, and change/clear a generic relation. There is no reopen command, and an occurrence-handoff relation is immutable.
 6. Read Task history through the normalized history projection. Never render raw event JSON, UUID fallback labels, source-attention keys, operation IDs, evidence identifiers, Storage paths, hashes, SQLSTATE, or raw database payloads.
 7. Derive follow-up separately: active Tasks qualify only when overdue, Urgent, or assigned to an inactive Membership/Profile. One Task appears once even when several conditions apply.
 
@@ -408,6 +408,17 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 6. Owner or Administrator may manually satisfy an Open occurrence with a required canonical completion summary, producing exactly one `manual_completion` attestation, or waive it with a required reason, producing exactly one `waiver` evidence row.
 7. Satisfied and Waived are terminal. Parent pause/end or Obligation retirement leaves existing Open occurrences untouched. Overdue is read-time state for Open dates before Organization-local today.
 8. Sales Manager may read authorized occurrences without resolving them. An account-owning Salesperson may read visible identity/status with the resolution summary removed. Finance, Designer, and external actors have no generic G3B read.
+
+## 27. Deliberately hand off an open Service Occurrence
+
+**Outcome:** Owner or Administrator creates durable human work for one authoritative open Occurrence without changing occurrence evidence or granting service-domain access.
+
+1. Submit only the Occurrence ID, caller-held operation UUID, canonical title/optional description, explicit priority, optional explicit due instant, and optional assignee. Do not submit origin, relation type, attention key, Client/Service/Obligation lineage, actor, role, or Organization authority.
+2. The database resolves trusted context and complete Occurrence lineage, locks the Occurrence, requires Open status, and rejects any existing active occurrence-derived Task. It never derives priority from overdue, copies `scheduled_on` to `due_at`, or infers an assignee.
+3. Only Owner/Administrator may create the handoff. The optional target must be an active same-Organization Owner/Administrator Membership backed by an active Profile. Sales Manager may retain independent G3B visibility but has no handoff creation or assignment authority.
+4. First success creates one `service_occurrence` Task, one `created` Task event, and one `create_from_service_occurrence` operation record. Exact replay returns the stored result; changed reuse conflicts; a different operation attempting a second active handoff returns the stable active-handoff error.
+5. Completing or canceling the Task leaves the Occurrence unchanged. Satisfying or waiving the Occurrence leaves the Task unchanged. If the Task is terminal while the Occurrence remains Open, a later deliberate handoff may be created.
+6. Generic relation selectors expose Client, Client Service, and Service Obligation only. Occurrences have no generic selector, no automatic Task creation, and no service-attention projection in G3C.
 
 ## Edge-case operating behavior
 

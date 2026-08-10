@@ -270,7 +270,7 @@ select throws_ok($$delete from public.service_obligation_occurrences where servi
 select throws_ok($$update public.service_occurrence_resolution_evidence set summary='Changed'$$,'55000','SERVICE_OCCURRENCE_EVIDENCE_IMMUTABLE','resolution evidence cannot change');
 select throws_ok($$delete from public.service_occurrence_operations where organization_id='fa200000-0000-4000-8000-000000000001'$$,'55000','SERVICE_OCCURRENCE_EVIDENCE_IMMUTABLE','operation evidence cannot be deleted');
 select throws_ok($$update public.service_occurrence_operation_results set result_ordinal=2$$,'55000','SERVICE_OCCURRENCE_EVIDENCE_IMMUTABLE','operation lineage cannot change');
-select ok(pg_catalog.strpos((select pg_catalog.pg_get_constraintdef(oid) from pg_catalog.pg_constraint where conrelid='public.tasks'::regclass and conname='tasks_related_entity_pair_check'),'service_obligation')=0,'Task relation taxonomy remains unchanged');
+select ok(pg_catalog.strpos((select pg_catalog.pg_get_constraintdef(oid) from pg_catalog.pg_constraint where conrelid='public.tasks'::regclass and conname='tasks_related_entity_pair_check'),'service_obligation_occurrence')>0,'G3C Task relation taxonomy includes Occurrences');
 
 select * from finish();
 rollback;

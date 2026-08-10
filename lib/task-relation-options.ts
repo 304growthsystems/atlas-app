@@ -9,6 +9,9 @@ export const TASK_RELATION_TYPES = [
   "payment_receipt",
   "production_package",
   "printer_submission",
+  "client",
+  "client_service",
+  "service_obligation",
 ] as const;
 
 export type TaskRelationType = (typeof TASK_RELATION_TYPES)[number];
@@ -42,10 +45,19 @@ const ROLE_SET = new Set<InternalRole>([
 const ROLE_TYPES: Record<InternalRole, readonly TaskRelationType[]> = {
   owner: TASK_RELATION_TYPES,
   administrator: TASK_RELATION_TYPES,
-  finance: ["campaign", "advertiser", "opportunity", "placement", "payment_receipt"],
-  sales_manager: ["campaign", "advertiser", "opportunity", "placement", "artwork_package"],
+  finance: [
+    "campaign", "advertiser", "opportunity", "placement", "payment_receipt",
+    "client", "client_service",
+  ],
+  sales_manager: [
+    "campaign", "advertiser", "opportunity", "placement", "artwork_package",
+    "client", "client_service", "service_obligation",
+  ],
   designer: ["campaign", "placement", "artwork_package", "production_package", "printer_submission"],
-  salesperson: ["campaign", "advertiser", "opportunity", "placement", "artwork_package"],
+  salesperson: [
+    "campaign", "advertiser", "opportunity", "placement", "artwork_package",
+    "client", "client_service", "service_obligation",
+  ],
 };
 
 function exactRecord(value: unknown): value is Record<string, unknown> {

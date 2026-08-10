@@ -106,7 +106,7 @@ Service catalog access never implies a Client receives a service. That relations
 | Activate/Pause/Resume/End | Yes | Yes | No | No | No | No | No | Resume revalidates Active Client/definition and eligible owner |
 | View delivery-owner options | Yes | Yes | No | No | No | No | No | Display name and role only; no email or user/Profile identifier |
 
-Client Service delivery ownership is separate from Client account ownership and future operational-work assignment. Retired definitions do not cascade. A non-ended engagement blocks Client archive. Client Service has no UI, price, billing, occurrence, delivery evidence, Task relation, or operational-attention projection; scheduled commitments live in the separate Service Obligation domain.
+Client Service delivery ownership is separate from Client account ownership and Human Task assignment. Retired definitions do not cascade. A non-ended engagement blocks Client archive. Client Service has no UI, price, billing, occurrence, delivery evidence, or operational-attention projection; scheduled commitments live in the separate Service Obligation domain. G3C permits it only as a generic Task relation.
 
 ## Service Obligation permissions
 
@@ -132,7 +132,7 @@ No role receives direct table access. Capabilities are derived by the read RPC; 
 | Manually satisfy open occurrence | Yes | Yes | No | No | No | No | No |
 | Waive open occurrence | Yes | Yes | No | No | No | No | No |
 
-Occurrence permissions are resolved in controlled RPCs from trusted Organization/Profile/Membership context. Tables have RLS with zero policies and no direct `PUBLIC`, `anon`, `authenticated`, or `service_role` privileges. Occurrences carry no assignee; Designer/Salesperson work authority awaits a future deliberate Human Task handoff.
+Occurrence permissions are resolved in controlled RPCs from trusted Organization/Profile/Membership context. Tables have RLS with zero policies and no direct `PUBLIC`, `anon`, `authenticated`, or `service_role` privileges. Occurrences carry no assignee. G3C permits a separate deliberate Owner/Administrator-created Human Task handoff; it does not broaden occurrence resolution authority.
 
 ## Campaign and inventory permissions
 
@@ -251,12 +251,15 @@ Production package and printer-submission evidence tables have RLS enabled, zero
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | View organization Tasks | Yes | Yes | Domain/personal | Assigned/created plus current relation authority | Domain/personal | Domain/personal | No | A Task never grants relation access; current related-domain authority is rechecked |
 | Create relationless Task | Yes | Yes | Self-assigned | Self-assigned, or unassigned only with explicit description | Self-assigned | Self-assigned | No | Owner/Admin may leave it unassigned or use any permitted assignee |
-| Create related Task | All eight domains | All eight domains | Campaign, Advertiser, Opportunity, Placement, Artwork Package | Assigned Campaign, Advertiser, Opportunity, Placement, Artwork Package | Campaign, Placement, Artwork Package, Production Package, Printer Submission | Campaign, Advertiser, Opportunity, Placement, Payment Receipt | No | Relation authority is identical for create, update, selectors, reads, and follow-up |
+| Create generic related Task | All generic domains | All generic domains | Legacy sales domains plus Client, Client Service, Service Obligation | Assigned legacy domains plus primary-owned Client, visible non-Draft Client Service, active Service Obligation | Campaign, Placement, Artwork Package, Production Package, Printer Submission | Legacy finance domains plus Client and non-Draft Client Service | No | Generic selection excludes Service Obligation Occurrence; target must independently see new Phase G relation |
+| Create Task from Service Occurrence | Yes | Yes | No | No | No | No | No | Deliberate only; Occurrence must be Open; one active handoff per Occurrence |
+| Assign/reassign Service Occurrence Task | Active Owner/Admin target | Active Owner/Admin target | No | No | No | No | No | Target Membership and Profile active; Task assignment grants no Occurrence visibility |
 | Assign Task | Any active internal member | Any active internal member | Owner, Administrator, Sales Manager, Salesperson, Designer | Self only | Owner, Administrator, Designer | Owner, Administrator, Finance | No | Target Membership and Profile must both be active; unassign is permitted within Task authority |
 | Start/return/complete/cancel/edit active Task | Yes | Yes | Visible domain/personal | Visible assigned/created Task with current relation authority | Visible domain/personal | Visible domain/personal | No | Completed and Canceled are terminal; no Phase F reopen |
 | Create Task from attention | Visible F1 row | Visible F1 row | Visible F1 row | Visible assigned F1 row | Visible F1 row | Visible F1 row | No | Deliberate only; one active Task per condition; F1 is revalidated |
 | View normalized Task history | Same as Task | Same as Task | Same as Task | Same as Task | Same as Task | Same as Task | No | No raw event JSON or internal identifiers |
 | View Task Follow-Up | Same as active Tasks | Same as active Tasks | Same as active Tasks | Same as active Tasks | Same as active Tasks | Same as active Tasks | No | Overdue, Urgent, or inactive assignee only; cannot create a Task |
+| Terminalize Task versus Occurrence | Independent | Independent | Independent where Task command is visible | Independent where Task command is visible | Independent where Task command is visible | Independent where Task command is visible | No | Task completion/cancellation never resolves Occurrence; Occurrence satisfaction/waiver never terminalizes Task |
 | Add Activity Event/note | ✓ | ✓ | ✓ | Assigned | L | L | L | Event visibility depends on content classification |
 | Edit/delete Activity Event | — | — | — | — | — | — | — | Correction is appended; retention admin process not normal use |
 | View scoped Audit Events | ✓ | ✓ | Sales | — | — | Finance | — | Sensitive values redacted |

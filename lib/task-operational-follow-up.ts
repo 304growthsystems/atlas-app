@@ -78,15 +78,18 @@ const ROLE_RELATIONS: Record<TaskInternalRole, ReadonlySet<TaskRelatedEntityType
   administrator: new Set(TASK_RELATED_ENTITY_TYPES),
   sales_manager: new Set([
     "campaign", "advertiser", "opportunity", "placement", "artwork_package",
+    "client", "client_service", "service_obligation", "service_obligation_occurrence",
   ]),
   finance: new Set([
     "campaign", "advertiser", "opportunity", "placement", "payment_receipt",
+    "client", "client_service",
   ]),
   designer: new Set([
     "campaign", "placement", "artwork_package", "production_package", "printer_submission",
   ]),
   salesperson: new Set([
     "campaign", "advertiser", "opportunity", "placement", "artwork_package",
+    "client", "client_service", "service_obligation", "service_obligation_occurrence",
   ]),
 };
 
@@ -195,7 +198,14 @@ function validateRow(
     && !value.assignee_inactive) {
     return null;
   }
-  if (!value.can_reassign || !value.can_complete) return null;
+  const expectedServiceOccurrenceReassign = value.origin === "service_occurrence"
+    && role !== "owner"
+    && role !== "administrator";
+  const hiddenPersonalTask = !value.can_reassign && !value.can_complete;
+  if (!hiddenPersonalTask && (
+    !value.can_complete
+    || value.can_reassign === expectedServiceOccurrenceReassign
+  )) return null;
 
   return {
     taskId: value.task_id,

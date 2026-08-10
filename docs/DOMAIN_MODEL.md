@@ -74,7 +74,7 @@ Service Definitions contain no Client reference, enrollment, obligation, occurre
 
 ### Client Service
 
-A Client Service states only that one Organization Client receives one Organization Service Definition. It is a lifecycle relationship, not catalog identity, a commercial agreement, an obligation, a recurring occurrence, delivery evidence, operational attention, or a Task relation.
+A Client Service states only that one Organization Client receives one Organization Service Definition. It is a lifecycle relationship, not catalog identity, a commercial agreement, an obligation, a recurring occurrence, delivery evidence, or operational attention. G3C permits it as a generic Human Task relation without adding Task state to the Client Service.
 
 Required attributes are an immutable UUID, Organization, Client, Service Definition, lifecycle status, optional primary delivery-owner Membership, Organization-local `started_on` and `ended_on` business dates, and evidence timestamps. All three relationships use composite Organization lineage. At most one non-ended (`Draft`, `Active`, or `Paused`) relationship may exist for one Organization/Client/Service Definition; unlimited ended history is retained.
 
@@ -108,7 +108,7 @@ An Occurrence belongs tenant-safely to one Service Obligation and its Client Ser
 
 Materialization captures one statement timestamp and the Organization timezone, then reuses the G3A recurrence helpers. It never accepts a browser-supplied through-date and never persists future dates. Lifecycle event instants are intersected with each Organization-local day: pre-activation and wholly paused dates are suppressed, while any non-zero overlap of both active windows makes the commitment eligible. This preserves late recovery of missed active-period dates even after the current parent or Obligation becomes terminal. A command creates at most 200 missing rows and stores exact replay evidence plus normalized ordered lineage to each created occurrence.
 
-The closed lifecycle is `open -> satisfied` or `open -> waived`. Status and terminal timestamps are constrained against impossible combinations. Satisfaction creates exactly one immutable `manual_completion` human attestation; waiver creates exactly one immutable `waiver` reason. Neither is external verification. Existing open rows survive parent pause/end and Obligation retirement. No occurrence assignment, automatic Task, Task relation extension, attention item, external automation/delivery evidence, pricing, or billing is introduced.
+The closed lifecycle is `open -> satisfied` or `open -> waived`. Status and terminal timestamps are constrained against impossible combinations. Satisfaction creates exactly one immutable `manual_completion` human attestation; waiver creates exactly one immutable `waiver` reason. Neither is external verification. Existing open rows survive parent pause/end and Obligation retirement. G3C adds a deliberate Task handoff relation, but no occurrence assignment, automatic Task, attention item, external automation/delivery evidence, pricing, or billing.
 
 ### Advertiser
 
@@ -340,13 +340,15 @@ The dedicated submission workflow inserts this evidence, performs the protected 
 
 ### Task
 
-An organization-scoped durable Human Task, distinct from derived operational attention. It has one creator, exactly one optional assignee, and at most one optional relation to a Campaign, Advertiser, Opportunity, Placement, Artwork Package, Payment Receipt, Production Package, or Printer Submission.
+An organization-scoped durable Human Task, distinct from derived operational attention. It has one creator, exactly one optional assignee, and at most one optional relation. The closed relation taxonomy is Campaign, Advertiser, Opportunity, Placement, Artwork Package, Payment Receipt, Production Package, Printer Submission, Client, Client Service, Service Obligation, and Service Obligation Occurrence.
 
 Required attributes: identifier, organization, canonical title, optional canonical description, status, priority, optional assignee Membership, creator Membership, optional due timestamp, terminal timestamps, optional relation pair, origin, optional attention-lineage key, and created/updated timestamps.
 
-Statuses are `Open`, `In Progress`, `Completed`, and `Canceled`; priorities are `Normal`, `High`, and `Urgent`; origins are `Manual`, `From Attention`, and `Automation Handoff`. Completed and Canceled are terminal in Phase F and have exactly one matching terminal timestamp. Overdue is derived from an active Task's `due_at` at one statement-stable read instant and is not stored.
+Statuses are `Open`, `In Progress`, `Completed`, and `Canceled`; priorities are `Normal`, `High`, and `Urgent`; origins are `Manual`, `From Attention`, `Automation Handoff`, and `Service Occurrence`. Completed and Canceled are terminal and have exactly one matching terminal timestamp. Overdue is derived from an active Task's `due_at` at one statement-stable read instant and is not stored.
 
 An attention-derived Task stores only an opaque stable lineage key. It is not a foreign key to ephemeral attention. One Organization may have at most one active Task for a given attention condition, while terminal history allows a later recurrence. Task events and command-operation evidence are immutable. History readers normalize all ten event types and never return raw event JSON or internal Membership, relation, operation, or event identifiers.
+
+A `Service Occurrence` Task is created only by the dedicated deliberate handoff command. It always has an immutable Service Obligation Occurrence relation and a null attention key. At most one such Task is active per Organization/Occurrence; completing or canceling it permits a later deliberate handoff while the Occurrence remains Open. The Task and Occurrence lifecycles are independent: Task terminalization never satisfies or waives the Occurrence, and Occurrence terminalization never completes or cancels the Task. A Task never authorizes its relation; current service-domain authority is rechecked for reads and assignment.
 
 ### Operational attention and Task follow-up
 

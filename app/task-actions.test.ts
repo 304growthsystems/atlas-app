@@ -13,6 +13,7 @@ import {
   completeTask,
   createTask,
   createTaskFromAttention,
+  createTaskFromServiceOccurrence,
   returnTaskToOpen,
   startTask,
   updateTaskDetails,
@@ -29,6 +30,7 @@ const assigneeId = "4ccccccc-0000-4000-8000-000000000001";
 const relationId = "5ddddddd-0000-4000-8000-000000000001";
 const dueAt = "2090-01-01T00:00:00+00:00";
 const attentionKey = `oa1_${"a".repeat(64)}`;
+const occurrenceId = "6eeeeeee-0000-4000-8000-000000000001";
 
 const resultRow = (overrides: Record<string, unknown> = {}) => ({
   task_id: taskId,
@@ -62,6 +64,15 @@ const inputs = {
     priority: "high",
     assigneeMembershipId: assigneeId,
     dueAt,
+  },
+  occurrence: {
+    operationId,
+    occurrenceId,
+    title: "Deliver the scheduled service",
+    description: null,
+    priority: "normal",
+    assigneeMembershipId: null,
+    dueAt: null,
   },
   lifecycle: { taskId, operationId },
   assignment: { taskId, operationId, assigneeMembershipId: assigneeId },
@@ -124,6 +135,22 @@ const cases: ActionCase[] = [
       p_priority: "high",
       p_assignee_membership_id: assigneeId,
       p_due_at: dueAt,
+    },
+  },
+  {
+    label: "createTaskFromServiceOccurrence",
+    action: createTaskFromServiceOccurrence,
+    input: inputs.occurrence,
+    rpc: "create_task_from_service_occurrence",
+    args: {
+      p_org_id: organizationId,
+      p_operation_id: operationId,
+      p_service_obligation_occurrence_id: occurrenceId,
+      p_title: inputs.occurrence.title,
+      p_description: null,
+      p_priority: "normal",
+      p_assignee_membership_id: null,
+      p_due_at: null,
     },
   },
   {
@@ -340,6 +367,10 @@ describe("controlled Task Server Actions", () => {
     ["TASK_RELATION_INVALID", "22023", "The selected related record is not available."],
     ["TASK_ATTENTION_NOT_AVAILABLE", "55000", "This attention item is no longer available."],
     ["TASK_ATTENTION_ALREADY_ACTIVE", "55000", "An active task already exists for this attention item."],
+    ["TASK_SERVICE_OCCURRENCE_NOT_AVAILABLE", "22023", "This service occurrence is no longer available."],
+    ["TASK_SERVICE_OCCURRENCE_NOT_OPEN", "55000", "Only an open service occurrence can be handed off."],
+    ["TASK_SERVICE_OCCURRENCE_ALREADY_ACTIVE", "55000", "An active task already exists for this service occurrence."],
+    ["TASK_SERVICE_OCCURRENCE_RELATION_IMMUTABLE", "55000", "A service occurrence task keeps its original relation."],
     ["TASK_OPERATION_CONFLICT", "55000", "This operation ID was already used for a different task request."],
     ["TASK_NO_CHANGE", "55000", "No task changes were detected."],
     ["TASK_CONCURRENT_STATE_CHANGE", "40001", "The task changed before this request completed. Refresh and try again."],
@@ -446,6 +477,35 @@ describe("controlled Task Server Actions", () => {
         .resolves.toEqual(expect.objectContaining({ ok: false }));
       expect(mocks.rpc).not.toHaveBeenCalled();
     }
+  });
+
+  it("create-from-occurrence accepts only deliberate Task fields and occurrence identity", async () => {
+    for (const key of [
+      "origin", "relatedEntityType", "relatedEntityId", "sourceAttentionKey",
+      "clientId", "clientServiceId", "serviceObligationId", "role",
+      "actorMembershipId", "organizationId",
+    ]) {
+      mocks.rpc.mockClear();
+      await expect(createTaskFromServiceOccurrence({
+        ...inputs.occurrence,
+        [key]: relationId,
+      })).resolves.toEqual(expect.objectContaining({ ok: false }));
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    }
+  });
+
+  it("generic Task actions reject occurrence relations", async () => {
+    await expect(createTask({
+      ...inputs.create,
+      relatedEntityType: "service_obligation_occurrence",
+      relatedEntityId: occurrenceId,
+    })).resolves.toEqual(expect.objectContaining({ ok: false }));
+    await expect(updateTaskRelation({
+      ...inputs.relation,
+      relatedEntityType: "service_obligation_occurrence",
+      relatedEntityId: occurrenceId,
+    })).resolves.toEqual(expect.objectContaining({ ok: false }));
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it("manual creation rejects browser-controlled origin and authority", async () => {

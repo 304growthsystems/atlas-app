@@ -50,7 +50,7 @@ const FIELD_BY_EVENT: Record<TaskHistoryEventType, TaskHistoryEvent["fieldName"]
   relation_changed: "relation",
 };
 const EXACT_SUMMARIES: Partial<Record<TaskHistoryEventType, readonly string[]>> = {
-  created: ["Task created."],
+  created: ["Task created.", "Task created for a service occurrence."],
   started: ["Task moved to In Progress."],
   returned_to_open: ["Task returned to Open."],
   completed: ["Task completed."],

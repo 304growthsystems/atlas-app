@@ -199,16 +199,19 @@ An advertiser MAY buy multiple slots in one campaign. Each slot requires a separ
 
 ## Task and timeline rules
 
-- A Task may be relationless. When related, its type and identifier must be a complete same-Organization pair in one of the eight supported Task relation domains.
+- A Task may be relationless. When related, its type and identifier must be a complete same-Organization pair in the closed twelve-type taxonomy: Campaign, Advertiser, Opportunity, Placement, Artwork Package, Payment Receipt, Production Package, Printer Submission, Client, Client Service, Service Obligation, or Service Obligation Occurrence.
 - A Task has one optional assignee. A new assignment requires an active same-Organization internal Membership backed by an active Profile and must satisfy the actor's exact role matrix. Advertisers are never assignable.
 - `Completed` requires `completed_at` and forbids `canceled_at`; `Canceled` requires `canceled_at` and forbids `completed_at`; active states forbid both. Completed and Canceled Tasks cannot be changed or reopened in Phase F.
 - `due_at` is optional. Overdue is derived only for Open or In Progress Tasks by comparing it with one statement-stable read instant; no overdue field is persisted.
-- Manual, attention-derived, and automation-handoff origins are explicit. Only attention-derived Tasks carry an opaque source-attention key, and only one active Task per Organization/attention condition is allowed.
+- Manual, attention-derived, automation-handoff, and service-occurrence origins are explicit. Only attention-derived Tasks carry an opaque source-attention key. A service-occurrence Task instead requires one immutable Occurrence relation and a null attention key.
 - Attention-to-Task conversion is deliberate and revalidates the caller's current F1 attention row. No automatic conversion occurs. A completed or canceled Task permits later recurrence.
 - Every command is an authenticated SECURITY DEFINER boundary that resolves the active selected Organization and actor internally. Browser-supplied actor, role, and Organization authority are not trusted.
 - Every valid deliberate command uses an operation UUID. First success produces exactly one immutable Task event and one immutable operation-evidence row; exact replay returns the recorded snapshot, changed reuse conflicts, and failed attempts do not consume the ID.
 - Task history exposes only normalized summaries for all ten event types. Raw previous/new JSON and internal Membership, relation, operation, event, payment, production-evidence, and Storage identifiers are never returned.
 - Urgent, overdue, and inactive-assignee follow-up are display/coordination concerns; they do not override Task or related-domain permissions. Unassigned and High-priority Tasks alone are not follow-up exceptions.
+- Generic create/relation mutation supports Client, Client Service, and Service Obligation according to their authoritative role projections, but never accepts an Occurrence. Only the Owner/Administrator handoff command may create an Occurrence-related Task, and only active Owner/Administrator Memberships backed by active Profiles may be assigned to it.
+- One active service-occurrence Task is allowed per Organization/Occurrence. A terminal Task permits later deliberate re-handoff only while the Occurrence remains Open. No Task is automatic, and Task assignment never grants visibility to a Client, Client Service, Obligation, or Occurrence.
+- Task completion/cancellation and Occurrence satisfaction/waiver are independent in both directions. Neither command mutates, blocks, or supplies evidence for the other lifecycle.
 - Advertiser timeline events are append-only and ordered by occurred timestamp, then stable identifier for ties.
 - Calls, emails, and notes may be manually logged. Reservations, invoices, payments, artwork/proof events, approvals, campaign completion, and renewals generate system timeline events.
 
@@ -284,7 +287,7 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 - A Client cannot archive while any Draft, Active, or Paused Client Service exists. Archive and all Client Service commands serialize on the Client row. No archive command automatically ends a relationship.
 - Owner/Administrator see and operate all Client Services. Sales Manager sees all and may create Draft only. Finance sees Active/Paused/Ended. Designer sees none in the generic G2 read. Salesperson sees Active/Paused/Ended only for Clients they own as primary account owner. Advertiser/external access is denied.
 - First-success create, owner, activate, pause, resume, and end commands append exactly one immutable normalized event and one immutable operation record. Exact operation replay returns its recorded snapshot, changed reuse conflicts, and failures do not consume the UUID.
-- Client Service still has no UI, Task relation, operational attention, occurrence/delivery evidence, pricing, billing, external integration, or automatic Task creation. Delivery commitments are represented separately by Service Obligations.
+- Client Service still has no UI, operational attention, occurrence/delivery evidence, pricing, billing, external integration, or automatic Task creation. G3C permits a generic Task relation while delivery commitments remain represented separately by Service Obligations.
 
 ## Service Obligation schedule foundation
 
@@ -307,7 +310,7 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 - A missed eligible active-period date remains recoverable after pause, end, or Obligation retirement. Those parent transitions never delete or automatically resolve an existing open occurrence.
 - Occurrence status is exactly Open, Satisfied, or Waived. Open may transition once to Satisfied or Waived; both terminal states are immutable and no reopen or delete exists. Overdue is derived only for Open rows scheduled before Organization-local today; today is due, not overdue.
 - Manual completion is a bounded human attestation recorded as immutable `manual_completion` evidence. It does not claim API success, external publication, artifact verification, or other adapter evidence. Waiver records a bounded reason and means only that the specific occurrence is intentionally excused; it does not satisfy or change the schedule.
-- Occurrences have no assignee and create no Human Task. Task relation types, operational attention, delivery attempts, automation, pricing, billing, and external identifiers remain unchanged and deferred.
+- Occurrences have no assignee and never create a Human Task automatically. G3C permits an Owner/Administrator to create a separate deliberate Human Task handoff, without changing occurrence resolution authority, operational attention, delivery attempts, automation, pricing, billing, or external identifiers.
 
 ## Open questions requiring founder approval
 

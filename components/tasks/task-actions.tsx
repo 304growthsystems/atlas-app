@@ -15,7 +15,12 @@ import {
   updateTaskRelation,
 } from "@/app/task-actions";
 import { loadTaskRelationOptionsAction } from "@/app/task-read-actions";
-import type { Task, TaskAssignableMember, TaskPriority } from "@/lib/task-read-model";
+import type {
+  Task,
+  TaskAssignableMember,
+  TaskPriority,
+  TaskRelatedEntityType,
+} from "@/lib/task-read-model";
 import type { TaskRelationOption, TaskRelationType } from "@/lib/task-relation-options";
 
 import {
@@ -42,7 +47,7 @@ function isPriority(value: string): value is TaskPriority {
   return PRIORITIES.includes(value as TaskPriority);
 }
 
-function relationTypeLabel(value: TaskRelationType): string {
+function relationTypeLabel(value: TaskRelatedEntityType): string {
   return value.split("_").map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
 }
 

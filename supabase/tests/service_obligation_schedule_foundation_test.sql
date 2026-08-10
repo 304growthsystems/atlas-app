@@ -340,7 +340,7 @@ select ok(pg_catalog.strpos((
   from pg_catalog.pg_constraint as constraint_row
   where constraint_row.conrelid = 'public.tasks'::regclass
     and constraint_row.conname = 'tasks_related_entity_pair_check'
-),'service_obligation') = 0,'Task relation taxonomy has no Service Obligation type');
+),'service_obligation') > 0,'G3C Task relation taxonomy includes Service Obligation');
 
 select * from finish();
 rollback;

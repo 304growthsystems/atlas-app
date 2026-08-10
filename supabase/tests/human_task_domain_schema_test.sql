@@ -153,6 +153,7 @@ select is(
    where schemaname = 'public' and tablename = 'tasks'),
   array[
     'tasks_one_active_attention_condition_per_org_idx',
+    'tasks_one_active_service_occurrence_per_org_idx',
     'tasks_organization_active_due_idx',
     'tasks_organization_assignee_status_due_idx',
     'tasks_organization_created_at_idx',
@@ -201,7 +202,7 @@ select is(
         pg_catalog.quote_ident(index_row.indexname))::regclass,
        'pg_class'
      ) is not null),
-  12,
+  13,
   'every Task-domain index documents its purpose'
 );
 
@@ -284,8 +285,8 @@ select is(
    from pg_catalog.pg_trigger as trigger_row
    where trigger_row.tgrelid = 'public.tasks'::regclass
      and not trigger_row.tgisinternal),
-  array['tasks_set_updated_at']::text[],
-  'Task table has no direct immutability trigger'
+  array['tasks_guard_service_occurrence_lineage','tasks_set_updated_at']::text[],
+  'Task table has only timestamp and service-occurrence-lineage guards'
 );
 select policies_are(
   'storage', 'objects', array['artwork_asset_intakes_exact_insert'],
@@ -334,7 +335,7 @@ select lives_ok($$
     'from_attention',
     'oa1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
   )
-$$, 'all three origins and valid attention lineage are accepted');
+$$, 'legacy origins and valid attention lineage are accepted');
 select throws_ok($$insert into public.tasks(organization_id,title,status,created_by_membership_id,origin) values('f3a10000-0000-0000-0000-000000000001','Invalid status','blocked','f3a20000-0000-0000-0000-000000000001','manual')$$,
   '23514', null, 'unknown Task status is rejected');
 select throws_ok($$insert into public.tasks(organization_id,title,priority,created_by_membership_id,origin) values('f3a10000-0000-0000-0000-000000000001','Invalid priority','low','f3a20000-0000-0000-0000-000000000001','manual')$$,

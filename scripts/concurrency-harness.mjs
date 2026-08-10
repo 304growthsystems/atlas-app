@@ -2269,6 +2269,167 @@ try {
   };
   const taskIsolation = await must("F3B Task isolation level", "show transaction_isolation;");
   if (taskIsolation.stdout !== "read committed") throw new Error(`F3B Task concurrency requires READ COMMITTED isolation, found ${taskIsolation.stdout}`);
+
+  const createOccurrenceHandoffFixture = async (label) => {
+    const fixture = await createDueOccurrenceFixture(label);
+    await must(`${label} materialize`, concurrentSql(materializeCall(
+      fixture, randomUUID(),
+    )));
+    const occurrenceId = await occurrenceIdFor(`${label} occurrence`, fixture);
+    return { ...fixture, occurrenceId };
+  };
+  const handoffCall = (fixture, operationId, title) => taskRpc(
+    "create_task_from_service_occurrence",
+    [
+      `${quote(organizationId)}::uuid`, `${quote(operationId)}::uuid`,
+      `${quote(fixture.occurrenceId)}::uuid`, quote(title),
+    ],
+  );
+  const handoffTaskId = async (label, fixture) => {
+    const result = await must(label, `select id from public.tasks where organization_id=${quote(organizationId)}::uuid and origin='service_occurrence' and related_entity_id=${quote(fixture.occurrenceId)}::uuid order by created_at desc,id desc limit 1;`);
+    return result.stdout;
+  };
+
+  const duplicateHandoff = await createOccurrenceHandoffFixture("G3C Duplicate Handoff");
+  await race("G3C two operation IDs create one active handoff", [
+    handoffCall(duplicateHandoff, randomUUID(), "Duplicate handoff A"),
+    handoffCall(duplicateHandoff, randomUUID(), "Duplicate handoff B"),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.tasks where organization_id=${quote(organizationId)}::uuid and origin='service_occurrence' and related_entity_id=${quote(duplicateHandoff.occurrenceId)}::uuid and status in ('open','in_progress'))<>1 then raise exception 'G3C active handoff uniqueness failed'; end if;
+  end $verify$;`, ["TASK_SERVICE_OCCURRENCE_ALREADY_ACTIVE"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G3C duplicate handoff needs one winner");
+  });
+
+  const replayHandoff = await createOccurrenceHandoffFixture("G3C Handoff Replay");
+  const replayHandoffOperation = randomUUID();
+  const replayHandoffCall = handoffCall(replayHandoff, replayHandoffOperation, "Replay handoff");
+  await race("G3C exact create-from-occurrence replay", [
+    replayHandoffCall, replayHandoffCall,
+  ], () => `do $verify$ begin
+    if (select count(*) from public.task_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(replayHandoffOperation)}::uuid and operation_type='create_from_service_occurrence')<>1 then raise exception 'G3C replay operation failed'; end if;
+    if (select count(*) from public.task_events event join public.task_operations operation on operation.task_event_id=event.id where operation.organization_id=${quote(organizationId)}::uuid and operation.operation_id=${quote(replayHandoffOperation)}::uuid and event.event_type='created')<>1 then raise exception 'G3C replay event failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok) || results.map((result) => result.stdout.split("|").at(-1)).sort().join(",") !== "f,t") throw new Error("G3C exact replay needs first/replay results");
+  });
+
+  const changedHandoff = await createOccurrenceHandoffFixture("G3C Handoff Conflict");
+  const changedHandoffOperation = randomUUID();
+  await race("G3C changed handoff operation reuse", [
+    handoffCall(changedHandoff, changedHandoffOperation, "Changed handoff A"),
+    handoffCall(changedHandoff, changedHandoffOperation, "Changed handoff B"),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.task_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(changedHandoffOperation)}::uuid)<>1 then raise exception 'G3C conflict operation failed'; end if;
+  end $verify$;`, ["TASK_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G3C changed reuse needs one winner");
+  });
+
+  const satisfyCreate = await createOccurrenceHandoffFixture("G3C Satisfy Create");
+  await race("G3C occurrence satisfy versus Task creation", [
+    occurrenceRpc("satisfy_service_obligation_occurrence", [
+      `${quote(organizationId)}::uuid`, `${quote(satisfyCreate.occurrenceId)}::uuid`,
+      `${quote(randomUUID())}::uuid`, quote("Satisfied during handoff"),
+    ]),
+    handoffCall(satisfyCreate, randomUUID(), "Satisfy race handoff"),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.service_obligation_occurrences where id=${quote(satisfyCreate.occurrenceId)}::uuid and status='satisfied') then raise exception 'G3C satisfy/create occurrence failed'; end if;
+    if (select count(*) from public.tasks where origin='service_occurrence' and related_entity_id=${quote(satisfyCreate.occurrenceId)}::uuid) not in (0,1) then raise exception 'G3C satisfy/create Task count failed'; end if;
+  end $verify$;`, ["TASK_SERVICE_OCCURRENCE_NOT_OPEN"], (results) => {
+    if (!results[0].ok || results.filter((result) => result.ok).length < 1) throw new Error("G3C satisfy/create must preserve terminal occurrence");
+  });
+
+  const waiveCreate = await createOccurrenceHandoffFixture("G3C Waive Create");
+  await race("G3C occurrence waive versus Task creation", [
+    occurrenceRpc("waive_service_obligation_occurrence", [
+      `${quote(organizationId)}::uuid`, `${quote(waiveCreate.occurrenceId)}::uuid`,
+      `${quote(randomUUID())}::uuid`, quote("Waived during handoff"),
+    ]),
+    handoffCall(waiveCreate, randomUUID(), "Waive race handoff"),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.service_obligation_occurrences where id=${quote(waiveCreate.occurrenceId)}::uuid and status='waived') then raise exception 'G3C waive/create occurrence failed'; end if;
+    if (select count(*) from public.tasks where origin='service_occurrence' and related_entity_id=${quote(waiveCreate.occurrenceId)}::uuid) not in (0,1) then raise exception 'G3C waive/create Task count failed'; end if;
+  end $verify$;`, ["TASK_SERVICE_OCCURRENCE_NOT_OPEN"], (results) => {
+    if (!results[0].ok || results.filter((result) => result.ok).length < 1) throw new Error("G3C waive/create must preserve terminal occurrence");
+  });
+
+  const completeSatisfy = await createOccurrenceHandoffFixture("G3C Complete Satisfy");
+  await must("G3C Complete Satisfy handoff", concurrentSql(handoffCall(
+    completeSatisfy, randomUUID(), "Complete satisfy handoff",
+  )));
+  const completeSatisfyTaskId = await handoffTaskId("G3C Complete Satisfy task", completeSatisfy);
+  await race("G3C Task complete versus occurrence satisfy", [
+    taskRpc("complete_task", [`${quote(organizationId)}::uuid`, `${quote(completeSatisfyTaskId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+    occurrenceRpc("satisfy_service_obligation_occurrence", [`${quote(organizationId)}::uuid`, `${quote(completeSatisfy.occurrenceId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("Satisfied independently")]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(completeSatisfyTaskId)}::uuid and status='completed') then raise exception 'G3C complete/satisfy Task failed'; end if;
+    if not exists(select 1 from public.service_obligation_occurrences where id=${quote(completeSatisfy.occurrenceId)}::uuid and status='satisfied') then raise exception 'G3C complete/satisfy occurrence failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3C complete/satisfy must both succeed independently");
+  });
+
+  const cancelWaive = await createOccurrenceHandoffFixture("G3C Cancel Waive");
+  await must("G3C Cancel Waive handoff", concurrentSql(handoffCall(
+    cancelWaive, randomUUID(), "Cancel waive handoff",
+  )));
+  const cancelWaiveTaskId = await handoffTaskId("G3C Cancel Waive task", cancelWaive);
+  await race("G3C Task cancel versus occurrence waive", [
+    taskRpc("cancel_task", [`${quote(organizationId)}::uuid`, `${quote(cancelWaiveTaskId)}::uuid`, `${quote(randomUUID())}::uuid`]),
+    occurrenceRpc("waive_service_obligation_occurrence", [`${quote(organizationId)}::uuid`, `${quote(cancelWaive.occurrenceId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("Waived independently")]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(cancelWaiveTaskId)}::uuid and status='canceled') then raise exception 'G3C cancel/waive Task failed'; end if;
+    if not exists(select 1 from public.service_obligation_occurrences where id=${quote(cancelWaive.occurrenceId)}::uuid and status='waived') then raise exception 'G3C cancel/waive occurrence failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3C cancel/waive must both succeed independently");
+  });
+
+  const reassignTerminal = await createOccurrenceHandoffFixture("G3C Reassign Terminal");
+  await must("G3C Reassign Terminal handoff", concurrentSql(handoffCall(
+    reassignTerminal, randomUUID(), "Reassign terminal handoff",
+  )));
+  const reassignTerminalTaskId = await handoffTaskId("G3C Reassign Terminal task", reassignTerminal);
+  await race("G3C reassignment versus occurrence terminalization", [
+    taskRpc("assign_task", [`${quote(organizationId)}::uuid`, `${quote(reassignTerminalTaskId)}::uuid`, `${quote(randomUUID())}::uuid`, `${quote(membershipId)}::uuid`]),
+    occurrenceRpc("satisfy_service_obligation_occurrence", [`${quote(organizationId)}::uuid`, `${quote(reassignTerminal.occurrenceId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("Terminalized independently")]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(reassignTerminalTaskId)}::uuid and status='open' and assignee_membership_id=${quote(membershipId)}::uuid) then raise exception 'G3C reassign/terminal Task failed'; end if;
+    if not exists(select 1 from public.service_obligation_occurrences where id=${quote(reassignTerminal.occurrenceId)}::uuid and status='satisfied') then raise exception 'G3C reassign/terminal occurrence failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3C reassign/terminal must both succeed independently");
+  });
+
+  const rehandoff = await createOccurrenceHandoffFixture("G3C Rehandoff");
+  await must("G3C Rehandoff first", concurrentSql(handoffCall(
+    rehandoff, randomUUID(), "First rehandoff Task",
+  )));
+  const firstRehandoffTaskId = await handoffTaskId("G3C Rehandoff first task", rehandoff);
+  await must("G3C Rehandoff complete first", concurrentSql(taskRpc(
+    "complete_task", [`${quote(organizationId)}::uuid`, `${quote(firstRehandoffTaskId)}::uuid`, `${quote(randomUUID())}::uuid`],
+  )));
+  await race("G3C terminal Task permits one later re-handoff", [
+    handoffCall(rehandoff, randomUUID(), "Second rehandoff A"),
+    handoffCall(rehandoff, randomUUID(), "Second rehandoff B"),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.tasks where origin='service_occurrence' and related_entity_id=${quote(rehandoff.occurrenceId)}::uuid and status='completed')<>1 then raise exception 'G3C rehandoff terminal history failed'; end if;
+    if (select count(*) from public.tasks where origin='service_occurrence' and related_entity_id=${quote(rehandoff.occurrenceId)}::uuid and status in ('open','in_progress'))<>1 then raise exception 'G3C rehandoff active recurrence failed'; end if;
+  end $verify$;`, ["TASK_SERVICE_OCCURRENCE_ALREADY_ACTIVE"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G3C recurrence needs one new active winner");
+  });
+
+  const immutableHandoff = await createOccurrenceHandoffFixture("G3C Immutable Relation");
+  await must("G3C Immutable Relation handoff", concurrentSql(handoffCall(
+    immutableHandoff, randomUUID(), "Immutable relation handoff",
+  )));
+  const immutableHandoffTaskId = await handoffTaskId("G3C Immutable Relation task", immutableHandoff);
+  const genericTask = await newTask("G3C generic relation mutation");
+  await race("G3C generic relation mutation cannot steal occurrence provenance", [
+    taskRpc("update_task_relation", [`${quote(organizationId)}::uuid`, `${quote(immutableHandoffTaskId)}::uuid`, `${quote(randomUUID())}::uuid`, "null", "null"]),
+    taskRpc("update_task_relation", [`${quote(organizationId)}::uuid`, `${quote(genericTask.taskId)}::uuid`, `${quote(randomUUID())}::uuid`, quote("service_obligation_occurrence"), `${quote(immutableHandoff.occurrenceId)}::uuid`]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.tasks where id=${quote(immutableHandoffTaskId)}::uuid and origin='service_occurrence' and related_entity_id=${quote(immutableHandoff.occurrenceId)}::uuid) then raise exception 'G3C immutable provenance changed'; end if;
+    if not exists(select 1 from public.tasks where id=${quote(genericTask.taskId)}::uuid and origin='manual' and related_entity_type is null and related_entity_id is null) then raise exception 'G3C generic Task stole occurrence'; end if;
+  end $verify$;`, ["TASK_SERVICE_OCCURRENCE_RELATION_IMMUTABLE", "TASK_RELATION_INVALID"], (results) => {
+    if (results.some((result) => result.ok)) throw new Error("G3C provenance mutations must both fail");
+  });
+  console.log("PASS: G3C Service Task concurrency completed 10 scenarios with handoff uniqueness, replay/conflict, lifecycle independence, reassignment, recurrence, and immutable provenance invariants");
   console.log("PASS: F3B Task probes use READ COMMITTED with 5s lock and 10s statement timeouts; ordered winner cases use advisory synchronization");
 
   const duplicateCreateOperation = randomUUID();

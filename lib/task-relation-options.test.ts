@@ -67,14 +67,21 @@ describe("Task relation options loader", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("projects the exact F3B role matrix", () => {
-    expect(taskRelationTypesForRole("owner")).toHaveLength(8);
+  it("projects the exact G3C generic-selector role matrix", () => {
+    expect(taskRelationTypesForRole("owner")).toHaveLength(11);
     expect(taskRelationTypesForRole("finance")).toEqual([
       "campaign", "advertiser", "opportunity", "placement", "payment_receipt",
+      "client", "client_service",
     ]);
     expect(taskRelationTypesForRole("sales_manager")).not.toContain("payment_receipt");
+    expect(taskRelationTypesForRole("sales_manager")).toContain("service_obligation");
     expect(taskRelationTypesForRole("designer")).toContain("printer_submission");
+    expect(taskRelationTypesForRole("designer")).not.toContain("client");
     expect(taskRelationTypesForRole("salesperson")).not.toContain("production_package");
+    expect(taskRelationTypesForRole("salesperson")).toContain("client_service");
+    expect(taskRelationTypesForRole("owner")).not.toContain(
+      "service_obligation_occurrence" as never,
+    );
     expect(taskRelationTypesForRole("advertiser")).toEqual([]);
   });
 

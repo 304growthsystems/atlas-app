@@ -3,7 +3,12 @@ import "server-only";
 export const TASK_SCOPES = ["active", "completed", "canceled", "all"] as const;
 export const TASK_STATUSES = ["open", "in_progress", "completed", "canceled"] as const;
 export const TASK_PRIORITIES = ["normal", "high", "urgent"] as const;
-export const TASK_ORIGINS = ["manual", "from_attention", "automation_handoff"] as const;
+export const TASK_ORIGINS = [
+  "manual",
+  "from_attention",
+  "automation_handoff",
+  "service_occurrence",
+] as const;
 export const TASK_RELATED_ENTITY_TYPES = [
   "campaign",
   "advertiser",
@@ -13,6 +18,10 @@ export const TASK_RELATED_ENTITY_TYPES = [
   "payment_receipt",
   "production_package",
   "printer_submission",
+  "client",
+  "client_service",
+  "service_obligation",
+  "service_obligation_occurrence",
 ] as const;
 
 export type TaskScope = (typeof TASK_SCOPES)[number];
@@ -117,15 +126,18 @@ const ROLE_RELATIONS: Record<TaskInternalRole, ReadonlySet<TaskRelatedEntityType
   administrator: new Set(TASK_RELATED_ENTITY_TYPES),
   sales_manager: new Set([
     "campaign", "advertiser", "opportunity", "placement", "artwork_package",
+    "client", "client_service", "service_obligation", "service_obligation_occurrence",
   ]),
   finance: new Set([
     "campaign", "advertiser", "opportunity", "placement", "payment_receipt",
+    "client", "client_service",
   ]),
   designer: new Set([
     "campaign", "placement", "artwork_package", "production_package", "printer_submission",
   ]),
   salesperson: new Set([
     "campaign", "advertiser", "opportunity", "placement", "artwork_package",
+    "client", "client_service", "service_obligation", "service_obligation_occurrence",
   ]),
 };
 
@@ -190,10 +202,19 @@ function isKnown<T extends string>(value: unknown, set: ReadonlySet<string>): va
   return typeof value === "string" && set.has(value);
 }
 
-function expectedCapability(status: TaskStatus, capability: string): boolean {
+function expectedCapability(
+  status: TaskStatus,
+  capability: string,
+  origin: TaskOrigin,
+  role: TaskInternalRole,
+): boolean {
   if (status === "completed" || status === "canceled") return false;
   if (capability === "can_start") return status === "open";
   if (capability === "can_return_to_open") return status === "in_progress";
+  if (capability === "can_change_relation" && origin === "service_occurrence") return false;
+  if (capability === "can_reassign" && origin === "service_occurrence") {
+    return role === "owner" || role === "administrator";
+  }
   return true;
 }
 
@@ -244,9 +265,17 @@ function validateTaskRow(
     && Date.parse(value.due_at) < now - 1_000) return null;
 
   const capabilityFields = TASK_ROW_KEYS.slice(16);
+  const capabilityValues = capabilityFields.map((field) => value[field]);
+  const allCapabilitiesDenied = capabilityValues.every((capability) => capability === false);
   for (const field of capabilityFields) {
     if (typeof value[field] !== "boolean"
-      || value[field] !== expectedCapability(value.status, field)) return null;
+      || (!allCapabilitiesDenied
+        && value[field] !== expectedCapability(
+          value.status,
+          field,
+          value.origin,
+          role,
+        ))) return null;
   }
 
   return {

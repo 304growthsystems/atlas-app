@@ -31,6 +31,9 @@ export type CreateTaskInput = {
     | "payment_receipt"
     | "production_package"
     | "printer_submission"
+    | "client"
+    | "client_service"
+    | "service_obligation"
     | null;
   relatedEntityId: string | null;
 };
@@ -38,6 +41,16 @@ export type CreateTaskInput = {
 export type CreateTaskFromAttentionInput = {
   operationId: string;
   attentionKey: string;
+  title: string;
+  description: string | null;
+  priority: "normal" | "high" | "urgent";
+  assigneeMembershipId: string | null;
+  dueAt: string | null;
+};
+
+export type CreateTaskFromServiceOccurrenceInput = {
+  operationId: string;
+  occurrenceId: string;
   title: string;
   description: string | null;
   priority: "normal" | "high" | "urgent";
@@ -79,6 +92,9 @@ const RELATION_TYPES = new Set([
   "payment_receipt",
   "production_package",
   "printer_submission",
+  "client",
+  "client_service",
+  "service_obligation",
 ]);
 const RESULT_FIELDS = [
   "task_id",
@@ -190,6 +206,25 @@ function attentionInput(value: unknown): CreateTaskFromAttentionInput | null {
   return value as CreateTaskFromAttentionInput;
 }
 
+function serviceOccurrenceInput(
+  value: unknown,
+): CreateTaskFromServiceOccurrenceInput | null {
+  const keys = [
+    "operationId", "occurrenceId", "title", "description", "priority",
+    "assigneeMembershipId", "dueAt",
+  ] as const;
+  if (!exactRecord(value, keys)
+    || !uuid(value.operationId)
+    || !uuid(value.occurrenceId)
+    || !taskText(value.title, 200)
+    || !nullableDescription(value.description)
+    || typeof value.priority !== "string"
+    || !PRIORITIES.has(value.priority)
+    || !nullableUuid(value.assigneeMembershipId)
+    || !nullableTimestamp(value.dueAt)) return null;
+  return value as CreateTaskFromServiceOccurrenceInput;
+}
+
 function assignmentInput(value: unknown): AssignTaskInput | null {
   if (!exactRecord(value, ["taskId", "operationId", "assigneeMembershipId"])
     || !uuid(value.taskId)
@@ -262,6 +297,10 @@ const ERROR_CODES = {
   TASK_TERMINAL: "55000",
   TASK_ATTENTION_NOT_AVAILABLE: "55000",
   TASK_ATTENTION_ALREADY_ACTIVE: "55000",
+  TASK_SERVICE_OCCURRENCE_NOT_AVAILABLE: "22023",
+  TASK_SERVICE_OCCURRENCE_NOT_OPEN: "55000",
+  TASK_SERVICE_OCCURRENCE_ALREADY_ACTIVE: "55000",
+  TASK_SERVICE_OCCURRENCE_RELATION_IMMUTABLE: "55000",
   TASK_OPERATION_CONFLICT: "55000",
   TASK_NO_CHANGE: "55000",
   TASK_CONCURRENT_STATE_CHANGE: "40001",
@@ -309,6 +348,18 @@ function mapError(error: unknown): TaskActionResult {
   }
   if (token === "TASK_ATTENTION_ALREADY_ACTIVE") {
     return failure("An active task already exists for this attention item.");
+  }
+  if (token === "TASK_SERVICE_OCCURRENCE_NOT_AVAILABLE") {
+    return failure("This service occurrence is no longer available.");
+  }
+  if (token === "TASK_SERVICE_OCCURRENCE_NOT_OPEN") {
+    return failure("Only an open service occurrence can be handed off.");
+  }
+  if (token === "TASK_SERVICE_OCCURRENCE_ALREADY_ACTIVE") {
+    return failure("An active task already exists for this service occurrence.");
+  }
+  if (token === "TASK_SERVICE_OCCURRENCE_RELATION_IMMUTABLE") {
+    return failure("A service occurrence task keeps its original relation.");
   }
   if (token === "TASK_OPERATION_CONFLICT") {
     return failure("This operation ID was already used for a different task request.");
@@ -402,6 +453,23 @@ export async function createTaskFromAttention(input: unknown): Promise<TaskActio
     p_assignee_membership_id: parsed.assigneeMembershipId,
     p_due_at: parsed.dueAt,
   }), "Task created from attention.");
+}
+
+export async function createTaskFromServiceOccurrence(
+  input: unknown,
+): Promise<TaskActionResult> {
+  const parsed = serviceOccurrenceInput(input);
+  if (!parsed) return failure("Review the task details.");
+  return runTaskCommand("create_task_from_service_occurrence", (organizationId) => ({
+    p_org_id: organizationId,
+    p_operation_id: parsed.operationId,
+    p_service_obligation_occurrence_id: parsed.occurrenceId,
+    p_title: parsed.title,
+    p_description: parsed.description,
+    p_priority: parsed.priority,
+    p_assignee_membership_id: parsed.assigneeMembershipId,
+    p_due_at: parsed.dueAt,
+  }), "Task created from service occurrence.");
 }
 
 async function lifecycleAction(

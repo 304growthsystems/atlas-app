@@ -203,13 +203,13 @@ select has_function('public','get_campaign_production_readiness',array['uuid','u
 select has_function('public','get_operational_attention',array['uuid','integer'],'F1 operational attention remains installed');
 select ok(
   (select pg_catalog.strpos(pg_catalog.pg_get_constraintdef(constraint_row.oid), '''advertiser''') > 0
-      and pg_catalog.strpos(pg_catalog.pg_get_constraintdef(constraint_row.oid), '''client''') = 0
-      and pg_catalog.strpos(pg_catalog.pg_get_constraintdef(constraint_row.oid), '''client_service''') = 0
-      and pg_catalog.strpos(pg_catalog.pg_get_constraintdef(constraint_row.oid), '''service_obligation''') = 0
+      and pg_catalog.strpos(pg_catalog.pg_get_constraintdef(constraint_row.oid), '''client''') > 0
+      and pg_catalog.strpos(pg_catalog.pg_get_constraintdef(constraint_row.oid), '''client_service''') > 0
+      and pg_catalog.strpos(pg_catalog.pg_get_constraintdef(constraint_row.oid), '''service_obligation''') > 0
    from pg_catalog.pg_constraint as constraint_row
    where constraint_row.conrelid='public.tasks'::regclass
      and constraint_row.conname='tasks_related_entity_pair_check'),
-  'Task relation taxonomy retains advertiser and adds no Client/service relations'
+  'G3C Task relation taxonomy retains Advertiser and adds Client/service relations'
 );
 select ok(public.task_relation_permitted('a1200000-0000-4000-8000-000000000001','a1300000-0000-4000-8000-000000000001','owner','advertiser','a1400000-0000-4000-8000-000000000001'),'Task advertiser relation still resolves the same Advertiser ID');
 

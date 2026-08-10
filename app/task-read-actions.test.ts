@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ relation: vi.fn(), history: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/task-relation-options", () => ({
-  TASK_RELATION_TYPES: ["campaign", "advertiser", "opportunity", "placement", "artwork_package", "payment_receipt", "production_package", "printer_submission"],
+  TASK_RELATION_TYPES: [
+    "campaign", "advertiser", "opportunity", "placement", "artwork_package",
+    "payment_receipt", "production_package", "printer_submission", "client",
+    "client_service", "service_obligation",
+  ],
   loadTaskRelationOptions: mocks.relation,
 }));
 vi.mock("@/lib/task-history", () => ({ loadTaskHistory: mocks.history }));
