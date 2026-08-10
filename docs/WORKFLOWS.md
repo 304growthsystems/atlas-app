@@ -394,7 +394,20 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 4. After activation, only title and description may change. To alter recurrence, retire the Obligation and create a replacement with a new code.
 5. Owner or Administrator may retire Draft or Active. Retired is terminal and never changes the parent Client Service.
 6. A Draft or Paused parent may retain Draft definitions but cannot activate them. A Paused parent retains existing Active Obligations. An Ended parent blocks create/activate but permits retirement cleanup. No state cascades automatically.
-7. Reads calculate recurring `next_due_on` from one Organization-local statement date. Monthly dates always derive from the original anchor day and clamp to month end, so February clamping cannot drift later months. A one-time anchor remains visible until future occurrence evidence can distinguish satisfaction.
+7. Definition reads calculate recurring `next_due_on` from one Organization-local statement date. Monthly dates always derive from the original anchor day and clamp to month end, so February clamping cannot drift later months. Occurrence reads separately carry authoritative due and resolution state.
+
+## 26. Materialize and resolve due Service Obligation Occurrences
+
+**Outcome:** Eligible scheduled commitments at or before Organization-local today become durable occurrence evidence without creating assignments, Tasks, attention, or external-delivery claims.
+
+1. Owner or Administrator submits an Obligation ID, canonical operation UUID, and limit from 1 through 200. No date or future horizon comes from the browser.
+2. The database captures statement time once, validates the Organization timezone and lineage, locks the Client/Client Service/Obligation in lifecycle order, and derives dates through the G3A helpers.
+3. Lifecycle events prove day eligibility. Dates before Obligation activation and wholly paused Client Service days are skipped permanently; any non-zero same-day active overlap remains eligible. Previously missed eligible dates can be recovered after pause, end, or retirement.
+4. Missing eligible dates are inserted oldest-first with unique Organization/Obligation/date identity. At most the requested limit is created, `has_more` says whether another eligible missing date exists, and no future row is persisted.
+5. Exact operation replay returns the exact stored created IDs/count/`has_more`; changed reuse conflicts and failed commands consume no operation evidence.
+6. Owner or Administrator may manually satisfy an Open occurrence with a required canonical completion summary, producing exactly one `manual_completion` attestation, or waive it with a required reason, producing exactly one `waiver` evidence row.
+7. Satisfied and Waived are terminal. Parent pause/end or Obligation retirement leaves existing Open occurrences untouched. Overdue is read-time state for Open dates before Organization-local today.
+8. Sales Manager may read authorized occurrences without resolving them. An account-owning Salesperson may read visible identity/status with the resolution summary removed. Finance, Designer, and external actors have no generic G3B read.
 
 ## Edge-case operating behavior
 

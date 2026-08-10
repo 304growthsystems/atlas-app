@@ -34,7 +34,7 @@ select hasnt_column('public','service_obligations','price','no price exists');
 select hasnt_column('public','service_obligations','billing','no billing exists');
 select hasnt_column('public','service_obligations','configuration','no generic configuration exists');
 select hasnt_column('public','service_obligations','cron','no cron exists');
-select hasnt_table('public','service_obligation_occurrences','G3A persists no occurrences');
+select hasnt_column('public','service_obligations','occurrence_id','G3A definition row does not embed later G3B occurrences');
 
 select has_table('public','service_obligation_events','Obligation events exist');
 select columns_are('public','service_obligation_events',array[

@@ -176,4 +176,12 @@ Every successful command produces one immutable event and domain-specific idempo
 
 **Boundary:** Paused Client Services retain Active Obligations but block new activation; future occurrence materialization is suppressed while paused. Ended services preserve Obligation history and allow retirement cleanup without cascade. Service Definition retirement does not rewrite an established relationship or its schedules. G3A adds no occurrence table, completion/delivery evidence, Task relation, operational attention, assignment, pricing/billing, cron/custom recurrence, automation, timezone override, external integration, or UI.
 
+## FD-023 - Service Obligation Occurrence materialization and human resolution
+
+**Decision:** Persist an Occurrence only for an eligible scheduled date at or before Organization-local today. Pre-Obligation-activation dates and dates for which the Client Service was paused for the entire local day are permanently suppressed. Any non-zero same-day overlap of both active windows preserves the commitment and permits later recovery. A command creates at most 200 new rows and returns authoritative `has_more`.
+
+**Reasoning:** Immutable lifecycle event timestamps and the Organization timezone can distinguish a genuinely missed commitment from a date that was never contractually active. A zero-day future horizon keeps upcoming work in the schedule definition, while bounded recovery avoids silent historical loss and unbounded sweeps. Unique scheduled identity and exact operation replay make concurrent materializers singular.
+
+**Boundary:** Occurrences are only Open, Satisfied, or Waived. Manual completion is a trusted internal human attestation, not external verification; waiver excuses only one occurrence. Existing open occurrences survive parent pause/end and Obligation retirement. G3B adds no assignee, Task or Task relation, attention, external adapter/delivery attempt, automation, pricing/billing, arbitrary scheduling, or UI.
+
 **Reasoning:** A narrow, auditable engagement relationship establishes authoritative lifecycle and accountability without prematurely conflating catalog identity, commercial terms, scheduled work, delivery proof, or operational attention. Requiring an Active definition for resume is the accepted founder decision: a paused engagement whose definition is retired may only end.

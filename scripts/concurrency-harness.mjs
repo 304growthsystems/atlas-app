@@ -2035,6 +2035,230 @@ try {
   });
   console.log("PASS: G3A Service Obligation concurrency completed 8 scenarios with code uniqueness, replay, changed-request conflict, obligation lifecycle, schedule immutability, and parent pause/end invariants");
 
+  const occurrenceRpc = (name, args) =>
+    `select * from public.${name}(${args.join(",")});`;
+  const localTodaySql = `(pg_catalog.statement_timestamp() at time zone 'America/New_York')::date`;
+  const createDueOccurrenceFixture = async (
+    label,
+    anchorSql = localTodaySql,
+  ) => {
+    const service = await createClientServiceFixture(`${label} Service`, "active");
+    const operationId = randomUUID();
+    const code = `g3b_${randomBytes(8).toString("hex")}`;
+    const result = await must(`${label} obligation`, concurrentSql(obligationRpc(
+      "create_service_obligation",
+      [
+        `${quote(organizationId)}::uuid`, `${quote(operationId)}::uuid`,
+        `${quote(service.clientServiceId)}::uuid`, quote(code), quote(label),
+        "null", quote("one_time"), anchorSql,
+      ],
+    )));
+    const serviceObligationId = result.stdout.split("|")[0];
+    await must(`${label} activation`, concurrentSql(obligationRpc(
+      "activate_service_obligation",
+      [
+        `${quote(organizationId)}::uuid`,
+        `${quote(serviceObligationId)}::uuid`, `${quote(randomUUID())}::uuid`,
+      ],
+    )));
+    return { ...service, serviceObligationId, code };
+  };
+  const materializeCall = (fixture, operationId, limit = 100) =>
+    occurrenceRpc("materialize_service_obligation_occurrences", [
+      `${quote(organizationId)}::uuid`,
+      `${quote(fixture.serviceObligationId)}::uuid`,
+      `${quote(operationId)}::uuid`, String(limit),
+    ]);
+  const occurrenceIdFor = async (label, fixture) => {
+    const result = await must(label, `select id from public.service_obligation_occurrences where organization_id=${quote(organizationId)}::uuid and service_obligation_id=${quote(fixture.serviceObligationId)}::uuid order by scheduled_on,id limit 1;`);
+    return result.stdout;
+  };
+
+  const duplicateMaterialization = await createDueOccurrenceFixture(
+    "G3B Duplicate Materialization",
+  );
+  await race("G3B two materializers same Obligation/date", [
+    materializeCall(duplicateMaterialization, randomUUID()),
+    materializeCall(duplicateMaterialization, randomUUID()),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_obligation_occurrences where organization_id=${quote(organizationId)}::uuid and service_obligation_id=${quote(duplicateMaterialization.serviceObligationId)}::uuid)<>1 then raise exception 'G3B duplicate materialization invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3B duplicate materializers must both return safely");
+    if (results.map((result) => Number(result.stdout.split("|")[1])).sort().join(",") !== "0,1") throw new Error("G3B duplicate materializers must create exactly once");
+  });
+
+  const replayMaterialization = await createDueOccurrenceFixture(
+    "G3B Materialization Replay",
+  );
+  const replayMaterializationOperation = randomUUID();
+  const replayMaterializationCall = materializeCall(
+    replayMaterialization, replayMaterializationOperation,
+  );
+  await race("G3B exact materialization replay", [
+    replayMaterializationCall, replayMaterializationCall,
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_occurrence_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(replayMaterializationOperation)}::uuid)<>1 then raise exception 'G3B materialization replay operation invariant failed'; end if;
+    if (select count(*) from public.service_occurrence_operation_results where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(replayMaterializationOperation)}::uuid)<>1 then raise exception 'G3B materialization replay result invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok) || results.map((result) => result.stdout.split("|").at(-1)).sort().join(",") !== "f,t") throw new Error("G3B materialization replay must return first/replay results");
+  });
+
+  const changedMaterialization = await createDueOccurrenceFixture(
+    "G3B Materialization Conflict",
+  );
+  const changedMaterializationOperation = randomUUID();
+  await race("G3B changed materialization operation reuse", [
+    materializeCall(changedMaterialization, changedMaterializationOperation, 1),
+    materializeCall(changedMaterialization, changedMaterializationOperation, 2),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_occurrence_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(changedMaterializationOperation)}::uuid)<>1 then raise exception 'G3B changed materialization operation invariant failed'; end if;
+    if (select count(*) from public.service_obligation_occurrences where organization_id=${quote(organizationId)}::uuid and service_obligation_id=${quote(changedMaterialization.serviceObligationId)}::uuid)<>1 then raise exception 'G3B changed materialization occurrence invariant failed'; end if;
+  end $verify$;`, ["SERVICE_OCCURRENCE_OPERATION_CONFLICT"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G3B changed materialization reuse needs one winner");
+  });
+
+  const satisfyWaive = await createDueOccurrenceFixture("G3B Satisfy Waive");
+  await must("G3B Satisfy Waive materialize", concurrentSql(materializeCall(
+    satisfyWaive, randomUUID(),
+  )));
+  const satisfyWaiveOccurrenceId = await occurrenceIdFor(
+    "G3B Satisfy Waive occurrence", satisfyWaive,
+  );
+  await race("G3B satisfy versus waive", [
+    occurrenceRpc("satisfy_service_obligation_occurrence", [
+      `${quote(organizationId)}::uuid`, `${quote(satisfyWaiveOccurrenceId)}::uuid`,
+      `${quote(randomUUID())}::uuid`, quote("Completed concurrently"),
+    ]),
+    occurrenceRpc("waive_service_obligation_occurrence", [
+      `${quote(organizationId)}::uuid`, `${quote(satisfyWaiveOccurrenceId)}::uuid`,
+      `${quote(randomUUID())}::uuid`, quote("Waived concurrently"),
+    ]),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.service_obligation_occurrences where id=${quote(satisfyWaiveOccurrenceId)}::uuid and status in ('satisfied','waived')) then raise exception 'G3B terminal race state invariant failed'; end if;
+    if (select count(*) from public.service_occurrence_resolution_evidence where occurrence_id=${quote(satisfyWaiveOccurrenceId)}::uuid)<>1 then raise exception 'G3B terminal race evidence invariant failed'; end if;
+  end $verify$;`, ["SERVICE_OCCURRENCE_INVALID_STATE"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("G3B satisfy/waive needs one terminal winner");
+  });
+
+  const satisfyReplay = await createDueOccurrenceFixture("G3B Satisfy Replay");
+  await must("G3B Satisfy Replay materialize", concurrentSql(materializeCall(
+    satisfyReplay, randomUUID(),
+  )));
+  const satisfyReplayOccurrenceId = await occurrenceIdFor(
+    "G3B Satisfy Replay occurrence", satisfyReplay,
+  );
+  const satisfyReplayOperation = randomUUID();
+  const satisfyReplayCall = occurrenceRpc(
+    "satisfy_service_obligation_occurrence",
+    [
+      `${quote(organizationId)}::uuid`, `${quote(satisfyReplayOccurrenceId)}::uuid`,
+      `${quote(satisfyReplayOperation)}::uuid`, quote("Completed once"),
+    ],
+  );
+  await race("G3B exact satisfy replay", [
+    satisfyReplayCall, satisfyReplayCall,
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_occurrence_resolution_evidence where occurrence_id=${quote(satisfyReplayOccurrenceId)}::uuid and resolution_type='manual_completion')<>1 then raise exception 'G3B satisfy replay evidence invariant failed'; end if;
+    if (select count(*) from public.service_occurrence_operations where organization_id=${quote(organizationId)}::uuid and operation_id=${quote(satisfyReplayOperation)}::uuid)<>1 then raise exception 'G3B satisfy replay operation invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok) || results.map((result) => result.stdout.split("|").at(-1)).sort().join(",") !== "f,t") throw new Error("G3B satisfy replay must return first/replay results");
+  });
+
+  const pauseMaterialize = await createDueOccurrenceFixture(
+    "G3B Pause Materialize",
+  );
+  await race("G3B pause occurring while materialization runs", [
+    clientRpc("pause_client_service", [
+      `${quote(organizationId)}::uuid`,
+      `${quote(pauseMaterialize.clientServiceId)}::uuid`,
+      `${quote(randomUUID())}::uuid`,
+    ]),
+    materializeCall(pauseMaterialize, randomUUID()),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.client_services where id=${quote(pauseMaterialize.clientServiceId)}::uuid and status='paused') then raise exception 'G3B pause/materialize parent invariant failed'; end if;
+    if (select count(*) from public.service_obligation_occurrences where service_obligation_id=${quote(pauseMaterialize.serviceObligationId)}::uuid)<>1 then raise exception 'G3B pause/materialize active-partial-day invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3B pause/materialize must serialize without loss");
+  });
+
+  const endMaterialize = await createDueOccurrenceFixture(
+    "G3B End Materialize",
+  );
+  await race("G3B end occurring while materialization runs", [
+    clientRpc("end_client_service", [
+      `${quote(organizationId)}::uuid`,
+      `${quote(endMaterialize.clientServiceId)}::uuid`,
+      `${quote(randomUUID())}::uuid`,
+    ]),
+    materializeCall(endMaterialize, randomUUID()),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.client_services where id=${quote(endMaterialize.clientServiceId)}::uuid and status='ended') then raise exception 'G3B end/materialize parent invariant failed'; end if;
+    if (select count(*) from public.service_obligation_occurrences where service_obligation_id=${quote(endMaterialize.serviceObligationId)}::uuid)<>1 then raise exception 'G3B end/materialize active-partial-day invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3B end/materialize must serialize without loss");
+  });
+
+  const retireMaterialize = await createDueOccurrenceFixture(
+    "G3B Retire Materialize",
+  );
+  await race("G3B Obligation retirement versus materialization", [
+    obligationRpc("retire_service_obligation", [
+      `${quote(organizationId)}::uuid`,
+      `${quote(retireMaterialize.serviceObligationId)}::uuid`,
+      `${quote(randomUUID())}::uuid`,
+    ]),
+    materializeCall(retireMaterialize, randomUUID()),
+  ], () => `do $verify$ begin
+    if not exists(select 1 from public.service_obligations where id=${quote(retireMaterialize.serviceObligationId)}::uuid and status='retired') then raise exception 'G3B retire/materialize obligation invariant failed'; end if;
+    if (select count(*) from public.service_obligation_occurrences where service_obligation_id=${quote(retireMaterialize.serviceObligationId)}::uuid)<>1 then raise exception 'G3B retire/materialize active-partial-day invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3B retire/materialize must serialize without loss");
+  });
+
+  const recoveryMaterialize = await createDueOccurrenceFixture(
+    "G3B Active Period Recovery", `${localTodaySql} - 1`,
+  );
+  await must("G3B recovery lifecycle fixture", `
+    alter table public.service_obligation_events disable trigger service_obligation_events_reject_mutation;
+    alter table public.client_service_events disable trigger client_service_events_reject_mutation;
+    update public.service_obligation_events set created_at=pg_catalog.statement_timestamp()-interval '2 days' where organization_id=${quote(organizationId)}::uuid and service_obligation_id=${quote(recoveryMaterialize.serviceObligationId)}::uuid and event_type='activated';
+    update public.client_service_events set created_at=pg_catalog.statement_timestamp()-interval '3 days' where organization_id=${quote(organizationId)}::uuid and client_service_id=${quote(recoveryMaterialize.clientServiceId)}::uuid and event_type='activated';
+    alter table public.service_obligation_events enable trigger service_obligation_events_reject_mutation;
+    alter table public.client_service_events enable trigger client_service_events_reject_mutation;
+  `);
+  await race("G3B materialization recovers prior missed active-period date", [
+    materializeCall(recoveryMaterialize, randomUUID()),
+    materializeCall(recoveryMaterialize, randomUUID()),
+  ], () => `do $verify$ begin
+    if (select count(*) from public.service_obligation_occurrences where service_obligation_id=${quote(recoveryMaterialize.serviceObligationId)}::uuid and scheduled_on=${localTodaySql}-1)<>1 then raise exception 'G3B prior active-period recovery invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok)) throw new Error("G3B recovery materializers must return safely");
+  });
+
+  const pausedSuppression = await createDueOccurrenceFixture(
+    "G3B Paused Window Suppression", `${localTodaySql} - 1`,
+  );
+  await must("G3B paused-window lifecycle fixture", `
+    alter table public.service_obligation_events disable trigger service_obligation_events_reject_mutation;
+    alter table public.client_service_events disable trigger client_service_events_reject_mutation;
+    update public.service_obligation_events set created_at=pg_catalog.statement_timestamp()-interval '3 days' where organization_id=${quote(organizationId)}::uuid and service_obligation_id=${quote(pausedSuppression.serviceObligationId)}::uuid and event_type='activated';
+    update public.client_service_events set created_at=pg_catalog.statement_timestamp()-interval '3 days' where organization_id=${quote(organizationId)}::uuid and client_service_id=${quote(pausedSuppression.clientServiceId)}::uuid and event_type='activated';
+    insert into public.client_service_events(organization_id,client_service_id,actor_membership_id,event_type,created_at) values
+      (${quote(organizationId)}::uuid,${quote(pausedSuppression.clientServiceId)}::uuid,${quote(membershipId)}::uuid,'paused',pg_catalog.timezone((select timezone from public.organizations where id=${quote(organizationId)}::uuid),(${localTodaySql}-1)::timestamp)),
+      (${quote(organizationId)}::uuid,${quote(pausedSuppression.clientServiceId)}::uuid,${quote(membershipId)}::uuid,'resumed',pg_catalog.timezone((select timezone from public.organizations where id=${quote(organizationId)}::uuid),${localTodaySql}::timestamp));
+    alter table public.service_obligation_events enable trigger service_obligation_events_reject_mutation;
+    alter table public.client_service_events enable trigger client_service_events_reject_mutation;
+  `);
+  await race("G3B fully paused-window date permanently suppressed", [
+    materializeCall(pausedSuppression, randomUUID()),
+    materializeCall(pausedSuppression, randomUUID()),
+  ], () => `do $verify$ begin
+    if exists(select 1 from public.service_obligation_occurrences where service_obligation_id=${quote(pausedSuppression.serviceObligationId)}::uuid) then raise exception 'G3B paused-window suppression invariant failed'; end if;
+  end $verify$;`, [], (results) => {
+    if (results.some((result) => !result.ok) || results.some((result) => Number(result.stdout.split("|")[1]) !== 0)) throw new Error("G3B paused-window materializers must both suppress");
+  });
+  console.log("PASS: G3B Service Occurrence concurrency completed 10 scenarios with singular materialization, exact replay/conflict, terminal races, lifecycle serialization, active-period recovery, and paused-window suppression invariants");
+
   const taskRpc = (name, args) => `select * from public.${name}(${args.join(",")});`;
   const newTask = async (label, title = label) => {
     const operationId = randomUUID();
@@ -2214,6 +2438,10 @@ try {
   }
   if (organizationId) {
     const cleanup = await psql(`begin;
+      alter table public.service_occurrence_operation_results disable trigger service_occurrence_operation_results_reject_mutation;
+      alter table public.service_occurrence_resolution_evidence disable trigger service_occurrence_resolution_evidence_reject_mutation;
+      alter table public.service_occurrence_operations disable trigger service_occurrence_operations_reject_mutation;
+      alter table public.service_obligation_occurrences disable trigger service_obligation_occurrences_validate_mutation;
       alter table public.service_obligation_operations disable trigger service_obligation_operations_reject_mutation;
       alter table public.service_obligation_events disable trigger service_obligation_events_reject_mutation;
       alter table public.service_obligations disable trigger service_obligations_validate_mutation;
@@ -2249,6 +2477,10 @@ try {
       delete from public.task_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.task_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.tasks where organization_id=${quote(organizationId)}::uuid;
+      delete from public.service_occurrence_operation_results where organization_id=${quote(organizationId)}::uuid;
+      delete from public.service_occurrence_resolution_evidence where organization_id=${quote(organizationId)}::uuid;
+      delete from public.service_occurrence_operations where organization_id=${quote(organizationId)}::uuid;
+      delete from public.service_obligation_occurrences where organization_id=${quote(organizationId)}::uuid;
       delete from public.service_obligation_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.service_obligation_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.service_obligations where organization_id=${quote(organizationId)}::uuid;
@@ -2299,6 +2531,10 @@ try {
       alter table public.campaign_printer_submissions enable trigger campaign_printer_submissions_reject_mutation;
       alter table public.task_events enable trigger task_events_reject_mutation;
       alter table public.task_operations enable trigger task_operations_reject_mutation;
+      alter table public.service_obligation_occurrences enable trigger service_obligation_occurrences_validate_mutation;
+      alter table public.service_occurrence_operations enable trigger service_occurrence_operations_reject_mutation;
+      alter table public.service_occurrence_resolution_evidence enable trigger service_occurrence_resolution_evidence_reject_mutation;
+      alter table public.service_occurrence_operation_results enable trigger service_occurrence_operation_results_reject_mutation;
       alter table public.service_obligations enable trigger service_obligations_validate_mutation;
       alter table public.service_obligation_events enable trigger service_obligation_events_reject_mutation;
       alter table public.service_obligation_operations enable trigger service_obligation_operations_reject_mutation;
@@ -2337,7 +2573,7 @@ try {
     if (error) cleanupErrors.push(`Auth cleanup failed: ${error.message}`);
   }
   if (fixtureUserId || organizationId) {
-    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_services where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_service_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_service_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definitions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
+    const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_occurrences where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_occurrence_resolution_evidence where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_occurrence_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_occurrence_operation_results where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_services where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_service_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_service_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definitions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
   }
   if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Service Obligation, Client Service, Service Definition, Client, Client/Contact/Location event and operation evidence, Client purposes, Advertiser, Task, campaign, Opportunity, Placement, artwork, financial, production, audit, and Storage fixture families; 0 temporary objects remain");

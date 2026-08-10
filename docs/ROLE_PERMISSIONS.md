@@ -122,6 +122,18 @@ Client Service delivery ownership is separate from Client account ownership and 
 
 No role receives direct table access. Capabilities are derived by the read RPC; Server Actions accept no actor, role, Organization, owner, or assignee authority from the browser. Service Obligations have no direct assignee. Finance and Designer receive no generic G3A projection; later occurrence/work projections must establish their own minimum authority.
 
+## Service Obligation Occurrence permissions
+
+| Capability | Owner | Administrator | Sales Manager | Finance | Designer | Salesperson | Advertiser/external |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Materialize due occurrences | Yes | Yes | No | No | No | No | No |
+| Read authorized occurrences | All | All | Client Services visible under G2 | No | No | Primary-account-owned Client, Active visible Obligation only | No |
+| See resolution summary | Yes | Yes | Yes | No | No | No (coarsened to null) | No |
+| Manually satisfy open occurrence | Yes | Yes | No | No | No | No | No |
+| Waive open occurrence | Yes | Yes | No | No | No | No | No |
+
+Occurrence permissions are resolved in controlled RPCs from trusted Organization/Profile/Membership context. Tables have RLS with zero policies and no direct `PUBLIC`, `anon`, `authenticated`, or `service_role` privileges. Occurrences carry no assignee; Designer/Salesperson work authority awaits a future deliberate Human Task handoff.
+
 ## Campaign and inventory permissions
 
 | Action | Owner | Administrator | Sales Manager | Salesperson | Designer | Finance | Advertiser | Notes |
