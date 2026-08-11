@@ -40,7 +40,7 @@ from (values
   ('public.get_client_service(uuid,uuid,uuid)'),
   ('public.get_service_obligation(uuid,uuid,uuid)')
 ) functions(signature);
-select ok((select prosecdef and provolatile='s' and proconfig=array['search_path=""']::text[] from pg_catalog.pg_proc where oid=signature::regprocedure),signature||' is stable SECURITY DEFINER with empty search_path')
+select ok((select prosecdef and provolatile='v' and proconfig=array['search_path=""']::text[] from pg_catalog.pg_proc where oid=signature::regprocedure),signature||' is PostgREST-compatible volatile SECURITY DEFINER with empty search_path')
 from (values
   ('public.get_client(uuid,uuid)'),
   ('public.get_client_service(uuid,uuid,uuid)'),
