@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "dev:bootstrap-owner": "node --env-file=.env.local scripts/bootstrap-local-owner.mjs",
     "test:concurrency": "node scripts/concurrency-harness.mjs"
   },
   "dependencies": {
