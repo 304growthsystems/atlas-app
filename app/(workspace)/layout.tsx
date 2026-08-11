@@ -6,6 +6,6 @@ export default async function WorkspaceLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  await getCurrentContext();
-  return <ApplicationShell>{children}</ApplicationShell>;
+  const { membership } = await getCurrentContext();
+  return <ApplicationShell role={membership.role}>{children}</ApplicationShell>;
 }

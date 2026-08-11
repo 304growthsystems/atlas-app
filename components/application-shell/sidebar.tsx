@@ -1,7 +1,7 @@
 import { SidebarNavigation } from "./sidebar-navigation";
 import { signout } from "@/app/actions";
 
-export function Sidebar() {
+export function Sidebar({ role }: { role: string }) {
   return (
     <aside className="bg-slate-950 px-5 py-6 text-white">
       <div className="flex items-center gap-3 border-b border-white/10 pb-6">
@@ -14,7 +14,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <SidebarNavigation />
+      <SidebarNavigation role={role} />
 
       <div className="mt-8 border-t border-white/10 pt-5 text-xs text-slate-500 lg:mt-20">
         <p>Project Atlas</p>

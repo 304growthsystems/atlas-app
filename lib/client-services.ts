@@ -259,6 +259,26 @@ export async function loadClientServices(
   return rows;
 }
 
+export async function loadClientService(
+  clientId: string,
+  clientServiceId: string,
+): Promise<ClientServiceRow | null> {
+  if (!isCanonicalUuid(clientId) || !isCanonicalUuid(clientServiceId)) {
+    throw new ApplicationQueryError("client service detail");
+  }
+  const { supabase, organizationId } = await getCurrentContext();
+  const rawRows = requireQueryArrayData(
+    "client service detail",
+    await (supabase as unknown as RpcClient).rpc("get_client_service", {
+      p_org_id: organizationId,
+      p_client_id: clientId,
+      p_client_service_id: clientServiceId,
+    }),
+    1,
+  );
+  return rawRows.length === 0 ? null : databaseRow(rawRows[0]);
+}
+
 export async function loadClientServiceOwnerOptions(): Promise<
   ClientServiceOwnerOption[]
 > {

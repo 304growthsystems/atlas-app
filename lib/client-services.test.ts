@@ -7,6 +7,7 @@ import { getCurrentContext } from "@/lib/auth";
 import {
   clientServiceCommandFailure,
   executeClientServiceCommand,
+  loadClientService,
   loadClientServiceOwnerOptions,
   loadClientServices,
 } from "./client-services";
@@ -86,6 +87,32 @@ describe("Client Service server-only loaders", () => {
       p_limit: 100,
     });
   });
+
+  it("loads one parent-bound Client Service without scanning a list", async () => {
+    const rpc = context([row()]);
+    await expect(loadClientService(clientId, clientServiceId))
+      .resolves.toMatchObject({ clientServiceId, serviceName: "Website Care" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("get_client_service", {
+      p_org_id: organizationId,
+      p_client_id: clientId,
+      p_client_service_id: clientServiceId,
+    });
+  });
+
+  it("coarsens a missing or mismatched exact Client Service to null", async () => {
+    context([]);
+    await expect(loadClientService(clientId, clientServiceId)).resolves.toBeNull();
+  });
+
+  it.each([["bad", clientServiceId], [clientId, "bad"]])(
+    "rejects malformed exact read IDs before auth",
+    async (parentId, serviceId) => {
+      await expect(loadClientService(parentId, serviceId))
+        .rejects.toBeInstanceOf(ApplicationQueryError);
+      expect(getCurrentContext).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["current", "ended", "all"] as const)(
     "accepts the closed %s scope",

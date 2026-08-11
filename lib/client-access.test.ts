@@ -11,6 +11,7 @@ import { getCurrentContext } from "@/lib/auth";
 import {
   clientCommandFailure,
   executeClientCommand,
+  loadClient,
   loadClientAccountOwnerOptions,
   loadClients,
 } from "./client-access";
@@ -88,6 +89,27 @@ describe("Client server-only read boundary", () => {
       p_status: "active",
       p_limit: 100,
     });
+  });
+
+  it("loads one exact Client without scanning the directory", async () => {
+    const rpc = context([clientRow()]);
+    await expect(loadClient(clientId)).resolves.toMatchObject({ clientId });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("get_client", {
+      p_org_id: organizationId,
+      p_client_id: clientId,
+    });
+  });
+
+  it("coarsens a missing exact Client to null", async () => {
+    context([]);
+    await expect(loadClient(clientId)).resolves.toBeNull();
+  });
+
+  it("rejects malformed exact Client IDs before auth", async () => {
+    await expect(loadClient("not-a-client"))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+    expect(getCurrentContext).not.toHaveBeenCalled();
   });
 
   it.each(["active", "archived", "all"] as const)("accepts explicit %s status scope", async (status) => {

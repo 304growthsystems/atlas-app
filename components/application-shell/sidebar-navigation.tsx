@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { navigationItems } from "@/lib/navigation";
+import { navigationItemsForRole } from "@/lib/navigation";
 
-export function SidebarNavigation() {
+export function SidebarNavigation({ role }: { role: string }) {
   const pathname = usePathname();
+  const navigationItems = navigationItemsForRole(role);
 
   return (
     <nav aria-label="Primary navigation" className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-1">

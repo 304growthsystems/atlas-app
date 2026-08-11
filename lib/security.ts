@@ -27,6 +27,12 @@ export function permittedArtworkTransitions(role:string,status:string,isAssigned
   return ARTWORK_TRANSITIONS[status]?.[role]??[];
 }
 export function isInternalRole(role: string): role is InternalRole { return role !== "advertiser" && ["owner","administrator","sales_manager","salesperson","designer","finance"].includes(role); }
+export function canAccessClientWorkspace(role: string): boolean {
+  return ["owner", "administrator", "sales_manager", "salesperson", "finance"].includes(role);
+}
+export function canViewClientServiceOperations(role: string): boolean {
+  return ["owner", "administrator", "sales_manager", "salesperson"].includes(role);
+}
 export function safeErrorMessage(error: unknown): string {
   const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
   const message = typeof error === "object" && error && "message" in error ? String(error.message) : "";

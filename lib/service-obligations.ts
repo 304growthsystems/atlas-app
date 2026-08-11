@@ -217,6 +217,27 @@ export async function loadServiceObligations(
   return rows;
 }
 
+export async function loadServiceObligation(
+  clientServiceId: string,
+  serviceObligationId: string,
+): Promise<ServiceObligationRow | null> {
+  if (!isCanonicalUuid(clientServiceId)
+    || !isCanonicalUuid(serviceObligationId)) {
+    throw new ApplicationQueryError("service obligation detail");
+  }
+  const { supabase, organizationId } = await getCurrentContext();
+  const rawRows = requireQueryArrayData(
+    "service obligation detail",
+    await (supabase as unknown as RpcClient).rpc("get_service_obligation", {
+      p_org_id: organizationId,
+      p_client_service_id: clientServiceId,
+      p_service_obligation_id: serviceObligationId,
+    }),
+    1,
+  );
+  return rawRows.length === 0 ? null : rowFromDatabase(rawRows[0]);
+}
+
 export function serviceObligationCommandFailure(
   error: unknown,
 ): ServiceObligationCommandFailure {

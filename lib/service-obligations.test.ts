@@ -6,6 +6,7 @@ vi.mock("@/lib/auth", () => ({ getCurrentContext: vi.fn() }));
 import { getCurrentContext } from "@/lib/auth";
 import {
   executeServiceObligationCommand,
+  loadServiceObligation,
   loadServiceObligations,
   serviceObligationCommandFailure,
 } from "./service-obligations";
@@ -87,6 +88,36 @@ describe("Service Obligation server-only loader", () => {
       p_limit: 100,
     });
   });
+
+  it("loads one parent-bound Obligation without scanning a list", async () => {
+    const rpc = context([row()]);
+    await expect(loadServiceObligation(clientServiceId, obligationId))
+      .resolves.toMatchObject({
+        serviceObligationId: obligationId,
+        title: "Monthly Site Review",
+      });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("get_service_obligation", {
+      p_org_id: organizationId,
+      p_client_service_id: clientServiceId,
+      p_service_obligation_id: obligationId,
+    });
+  });
+
+  it("coarsens a missing or mismatched exact Obligation to null", async () => {
+    context([]);
+    await expect(loadServiceObligation(clientServiceId, obligationId))
+      .resolves.toBeNull();
+  });
+
+  it.each([["bad", obligationId], [clientServiceId, "bad"]])(
+    "rejects malformed exact Obligation IDs before auth",
+    async (parentId, exactId) => {
+      await expect(loadServiceObligation(parentId, exactId))
+        .rejects.toBeInstanceOf(ApplicationQueryError);
+      expect(getCurrentContext).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["current", "retired", "all"] as const)(
     "accepts only the closed %s scope",

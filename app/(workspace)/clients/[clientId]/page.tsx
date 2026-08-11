@@ -1,0 +1,218 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { PageContainer } from "@/components/application-shell/page-container";
+import {
+  Breadcrumbs,
+  EmptyState,
+  ScopeNavigation,
+  StatusBadge,
+  formatDate,
+} from "@/components/clients/read-workspace";
+import { getCurrentContext } from "@/lib/auth";
+import { loadClient } from "@/lib/client-access";
+import {
+  loadClientServices,
+  type ClientServiceScope,
+} from "@/lib/client-services";
+import {
+  loadClientContacts,
+  loadClientLocations,
+  type ClientContactPurpose,
+  type ClientLocationPurpose,
+} from "@/lib/client-resources";
+import { ApplicationQueryError } from "@/lib/query";
+import { canAccessClientWorkspace } from "@/lib/security";
+import { isCanonicalUuid } from "@/lib/validation";
+
+export const metadata: Metadata = { title: "Client details" };
+
+const CONTACT_PURPOSE_LABELS: Record<ClientContactPurpose, string> = {
+  primary: "Primary",
+  billing: "Billing",
+  service: "Service",
+  advertising: "Advertising",
+};
+const LOCATION_PURPOSE_LABELS: Record<ClientLocationPurpose, string> = {
+  primary: "Primary",
+  billing: "Billing",
+  mailing: "Mailing",
+  service: "Service",
+};
+
+function resolveServiceScope(value: string | string[] | undefined): ClientServiceScope {
+  return value === "ended" ? "ended" : "current";
+}
+
+export default async function ClientDetailPage({ params, searchParams }: {
+  params: Promise<{ clientId: string }>;
+  searchParams: Promise<{ services?: string | string[] }>;
+}) {
+  const [{ clientId }, query, { membership }] = await Promise.all([
+    params,
+    searchParams,
+    getCurrentContext(),
+  ]);
+  if (!isCanonicalUuid(clientId)
+    || !canAccessClientWorkspace(membership.role)) notFound();
+  const serviceScope = resolveServiceScope(query.services);
+
+  let result;
+  try {
+    result = await Promise.all([
+      loadClient(clientId),
+      loadClientContacts(clientId),
+      loadClientLocations(clientId),
+      loadClientServices(clientId, serviceScope),
+    ]);
+  } catch (error) {
+    if (error instanceof ApplicationQueryError) notFound();
+    throw error;
+  }
+  const [client, contacts, locations, services] = result;
+  if (!client) notFound();
+
+  return (
+    <>
+      <ApplicationHeader title={client.name} eyebrow="Client operations" />
+      <PageContainer>
+        <Breadcrumbs items={[
+          { label: "Clients", href: "/clients" },
+          { label: client.name },
+        ]} />
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-bold">Relationship</h2>
+          <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Detail label="Account owner" value={
+              client.primaryAccountOwnerDisplayName
+                ?? (client.hasAccountOwner ? "Recorded owner" : "Unassigned")
+            } />
+            <Detail label="Client status" value={<StatusBadge value={client.status} />} />
+            {client.isAdvertiser ? (
+              <Detail
+                label="Advertiser status"
+                value={client.advertiserStatus
+                  ? <StatusBadge value={client.advertiserStatus} />
+                  : "Not recorded"}
+              />
+            ) : null}
+          </dl>
+        </section>
+
+        <section aria-labelledby="contacts-heading" className="space-y-3">
+          <h2 id="contacts-heading" className="text-xl font-bold">Contacts</h2>
+          {contacts.length > 0 ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {contacts.map((contact) => (
+                <article key={contact.contactId} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h3 className="font-bold">{contact.name}</h3>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {contact.purposes.map((purpose) => (
+                      <span key={purpose} className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-700">
+                        {CONTACT_PURPOSE_LABELS[purpose]}
+                      </span>
+                    ))}
+                  </div>
+                  <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <Detail label="Email" value={contact.email
+                      ? <a className="text-red-700 hover:underline" href={`mailto:${contact.email}`}>{contact.email}</a>
+                      : "Not recorded"} />
+                    <Detail label="Phone" value={contact.phone ?? "Not recorded"} />
+                  </dl>
+                </article>
+              ))}
+            </div>
+          ) : <EmptyState>No contacts are currently recorded.</EmptyState>}
+        </section>
+
+        <section aria-labelledby="locations-heading" className="space-y-3">
+          <h2 id="locations-heading" className="text-xl font-bold">Locations</h2>
+          {locations.length > 0 ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {locations.map((location) => (
+                <article key={location.locationId} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h3 className="font-bold">{location.addressLine1}</h3>
+                  <p className="mt-1 text-sm text-slate-700">
+                    {location.addressLine2 ? <>{location.addressLine2}<br /></> : null}
+                    {location.city}, {location.state} {location.postalCode}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {location.purposes.map((purpose) => (
+                      <span key={purpose} className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-700">
+                        {LOCATION_PURPOSE_LABELS[purpose]}
+                      </span>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : <EmptyState>No locations are currently recorded.</EmptyState>}
+        </section>
+
+        <section aria-labelledby="services-heading" className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 id="services-heading" className="text-xl font-bold">Services</h2>
+              <p className="mt-1 text-sm text-slate-600">Client Services visible in the selected lifecycle view.</p>
+            </div>
+            <ScopeNavigation
+              label="Client Service status"
+              selected={serviceScope}
+              options={[
+                { value: "current", label: "Current", href: `/clients/${clientId}` },
+                { value: "ended", label: "Ended", href: `/clients/${clientId}?services=ended` },
+              ]}
+            />
+          </div>
+          {services.length > 0 ? (
+            <div className="grid gap-3">
+              {services.map((service) => (
+                <Link
+                  key={service.clientServiceId}
+                  href={`/clients/${clientId}/services/${service.clientServiceId}`}
+                  aria-label={`Open ${service.serviceName}`}
+                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-red-400"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-bold text-slate-950">{service.serviceName}</h3>
+                      <p className="mt-1 text-sm text-slate-600">
+                        Owner: {service.primaryOwnerDisplayName
+                          ?? (service.hasPrimaryOwner ? "Recorded owner" : "Unassigned")}
+                      </p>
+                      {service.primaryOwnerInactive ? (
+                        <p className="mt-2 text-sm font-semibold text-amber-800">Primary owner is inactive.</p>
+                      ) : null}
+                    </div>
+                    <StatusBadge value={service.status} warning={service.primaryOwnerInactive} />
+                  </div>
+                  <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                    <Detail label="Started" value={formatDate(service.startedOn)} />
+                    {service.endedOn
+                      ? <Detail label="Ended" value={formatDate(service.endedOn)} />
+                      : null}
+                  </dl>
+                </Link>
+              ))}
+            </div>
+          ) : <EmptyState>No Client Services are visible in this view.</EmptyState>}
+        </section>
+      </PageContainer>
+    </>
+  );
+}
+
+function Detail({ label, value }: {
+  label: string;
+  value: React.ReactNode;
+}) {
+  return (
+    <div>
+      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-1 text-sm font-semibold text-slate-900">{value}</dd>
+    </div>
+  );
+}
