@@ -6,19 +6,38 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadClient: vi.fn(),
+  loadClientAccountOwnerOptions: vi.fn(),
   loadClientContacts: vi.fn(),
   loadClientLocations: vi.fn(),
   loadClientServices: vi.fn(),
+  loadServiceDefinitions: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.getCurrentContext }));
-vi.mock("@/lib/client-access", () => ({ loadClient: mocks.loadClient }));
+vi.mock("@/lib/client-access", () => ({
+  loadClient: mocks.loadClient,
+  loadClientAccountOwnerOptions: mocks.loadClientAccountOwnerOptions,
+}));
 vi.mock("@/lib/client-resources", () => ({
+  clientContactPurposes: ["primary", "billing", "service", "advertising"],
+  clientLocationPurposes: ["primary", "billing", "mailing", "service"],
   loadClientContacts: mocks.loadClientContacts,
   loadClientLocations: mocks.loadClientLocations,
 }));
 vi.mock("@/lib/client-services", () => ({ loadClientServices: mocks.loadClientServices }));
+vi.mock("@/lib/service-definitions", () => ({ loadServiceDefinitions: mocks.loadServiceDefinitions }));
+vi.mock("@/components/clients/administration-controls", () => ({
+  ClientSummaryControls: ({ client }: { client: { canEdit: boolean; canAssignOwner: boolean; canArchive: boolean } }) =>
+    client.canEdit || client.canAssignOwner || client.canArchive ? <div>Client administration</div> : null,
+  ContactControls: ({ contact }: { contact: { canEdit: boolean; canDelete: boolean } }) =>
+    contact.canEdit || contact.canDelete ? <div>Contact administration</div> : null,
+  CreateClientServiceControl: () => <div>Add Service</div>,
+  CreateContactControl: () => <div>Add Contact</div>,
+  CreateLocationControl: () => <div>Add Location</div>,
+  LocationControls: ({ location }: { location: { canEdit: boolean; canDelete: boolean } }) =>
+    location.canEdit || location.canDelete ? <div>Location administration</div> : null,
+}));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
 import ClientDetailPage from "./page";
@@ -98,6 +117,8 @@ beforeEach(() => {
   mocks.loadClientContacts.mockResolvedValue([contact]);
   mocks.loadClientLocations.mockResolvedValue([location]);
   mocks.loadClientServices.mockResolvedValue([service]);
+  mocks.loadClientAccountOwnerOptions.mockResolvedValue([]);
+  mocks.loadServiceDefinitions.mockResolvedValue([]);
 });
 
 describe("Client detail workspace", () => {
@@ -109,6 +130,8 @@ describe("Client detail workspace", () => {
       mocks.loadClientLocations,
       mocks.loadClientServices,
     ]) expect(loader).toHaveBeenCalledTimes(1);
+    expect(mocks.loadClientAccountOwnerOptions).toHaveBeenCalledOnce();
+    expect(mocks.loadServiceDefinitions).toHaveBeenCalledWith("active");
     expect(mocks.loadClient).toHaveBeenCalledWith(clientId);
     expect(mocks.loadClientServices).toHaveBeenCalledWith(clientId, "current");
     for (const value of [
@@ -141,11 +164,19 @@ describe("Client detail workspace", () => {
 
   it("supports Finance's already-filtered partial composition without hidden indicators", async () => {
     mocks.getCurrentContext.mockResolvedValue({ membership: { role: "finance" } });
-    mocks.loadClientContacts.mockResolvedValue([{ ...contact, purposes: ["billing"] }]);
+    mocks.loadClient.mockResolvedValue({ ...client, canEdit: false, canAssignOwner: false, canArchive: false });
+    mocks.loadClientContacts.mockResolvedValue([{ ...contact, purposes: ["billing"], canEdit: false, canDelete: false }]);
+    mocks.loadClientLocations.mockResolvedValue([{ ...location, canEdit: false, canDelete: false }]);
     const html = await renderPage();
     expect(html).toContain("Billing");
     expect(html.replace(/<[^>]+>/g, "")).not.toContain("hidden");
     expect(mocks.loadClientServices).toHaveBeenCalledTimes(1);
+    expect(html).not.toContain("Client administration");
+    expect(html).not.toContain("Add Contact");
+    expect(html).not.toContain("Add Location");
+    expect(html).not.toContain("Add Service");
+    expect(mocks.loadClientAccountOwnerOptions).not.toHaveBeenCalled();
+    expect(mocks.loadServiceDefinitions).not.toHaveBeenCalled();
   });
 
   it("supports Salesperson scoped composition using only loader results", async () => {

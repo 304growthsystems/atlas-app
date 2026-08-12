@@ -5,6 +5,14 @@ import { notFound } from "next/navigation";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import {
+  ClientSummaryControls,
+  ContactControls,
+  CreateClientServiceControl,
+  CreateContactControl,
+  CreateLocationControl,
+  LocationControls,
+} from "@/components/clients/administration-controls";
+import {
   Breadcrumbs,
   EmptyState,
   ScopeNavigation,
@@ -12,7 +20,7 @@ import {
   formatDate,
 } from "@/components/clients/read-workspace";
 import { getCurrentContext } from "@/lib/auth";
-import { loadClient } from "@/lib/client-access";
+import { loadClient, loadClientAccountOwnerOptions } from "@/lib/client-access";
 import {
   loadClientServices,
   type ClientServiceScope,
@@ -24,7 +32,8 @@ import {
   type ClientLocationPurpose,
 } from "@/lib/client-resources";
 import { ApplicationQueryError } from "@/lib/query";
-import { canAccessClientWorkspace } from "@/lib/security";
+import { canAccessClientWorkspace, canManageFirstSlice } from "@/lib/security";
+import { loadServiceDefinitions } from "@/lib/service-definitions";
 import { isCanonicalUuid } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "Client details" };
@@ -58,6 +67,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
   if (!isCanonicalUuid(clientId)
     || !canAccessClientWorkspace(membership.role)) notFound();
   const serviceScope = resolveServiceScope(query.services);
+  const canManageResources = canManageFirstSlice(membership.role);
 
   let result;
   try {
@@ -66,12 +76,14 @@ export default async function ClientDetailPage({ params, searchParams }: {
       loadClientContacts(clientId),
       loadClientLocations(clientId),
       loadClientServices(clientId, serviceScope),
+      canManageResources ? loadClientAccountOwnerOptions() : Promise.resolve([]),
+      canManageResources ? loadServiceDefinitions("active") : Promise.resolve([]),
     ]);
   } catch (error) {
     if (error instanceof ApplicationQueryError) notFound();
     throw error;
   }
-  const [client, contacts, locations, services] = result;
+  const [client, contacts, locations, services, ownerOptions, serviceDefinitions] = result;
   if (!client) notFound();
 
   return (
@@ -100,10 +112,18 @@ export default async function ClientDetailPage({ params, searchParams }: {
               />
             ) : null}
           </dl>
+          <ClientSummaryControls
+            client={client}
+            ownerOptions={client.canAssignOwner ? ownerOptions : []}
+            canRestore={["owner", "administrator"].includes(membership.role)}
+          />
         </section>
 
         <section aria-labelledby="contacts-heading" className="space-y-3">
-          <h2 id="contacts-heading" className="text-xl font-bold">Contacts</h2>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <h2 id="contacts-heading" className="text-xl font-bold">Contacts</h2>
+            {canManageResources && client.status === "active" ? <CreateContactControl clientId={clientId} /> : null}
+          </div>
           {contacts.length > 0 ? (
             <div className="grid gap-3 lg:grid-cols-2">
               {contacts.map((contact) => (
@@ -122,6 +142,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
                       : "Not recorded"} />
                     <Detail label="Phone" value={contact.phone ?? "Not recorded"} />
                   </dl>
+                  <ContactControls clientId={clientId} contact={contact} />
                 </article>
               ))}
             </div>
@@ -129,7 +150,10 @@ export default async function ClientDetailPage({ params, searchParams }: {
         </section>
 
         <section aria-labelledby="locations-heading" className="space-y-3">
-          <h2 id="locations-heading" className="text-xl font-bold">Locations</h2>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <h2 id="locations-heading" className="text-xl font-bold">Locations</h2>
+            {canManageResources && client.status === "active" ? <CreateLocationControl clientId={clientId} /> : null}
+          </div>
           {locations.length > 0 ? (
             <div className="grid gap-3 lg:grid-cols-2">
               {locations.map((location) => (
@@ -146,6 +170,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
                       </span>
                     ))}
                   </div>
+                  <LocationControls clientId={clientId} location={location} />
                 </article>
               ))}
             </div>
@@ -167,6 +192,9 @@ export default async function ClientDetailPage({ params, searchParams }: {
               ]}
             />
           </div>
+          {canManageResources && client.status === "active"
+            ? <CreateClientServiceControl clientId={clientId} definitions={serviceDefinitions} />
+            : null}
           {services.length > 0 ? (
             <div className="grid gap-3">
               {services.map((service) => (

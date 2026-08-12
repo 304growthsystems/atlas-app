@@ -6,11 +6,18 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadClients: vi.fn(),
+  loadClientAccountOwnerOptions: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.getCurrentContext }));
-vi.mock("@/lib/client-access", () => ({ loadClients: mocks.loadClients }));
+vi.mock("@/lib/client-access", () => ({
+  loadClients: mocks.loadClients,
+  loadClientAccountOwnerOptions: mocks.loadClientAccountOwnerOptions,
+}));
+vi.mock("@/components/clients/administration-controls", () => ({
+  CreateClientControl: () => <div>New Client</div>,
+}));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
 import ClientsPage from "./page";
@@ -41,6 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCurrentContext.mockResolvedValue({ membership: { role: "owner" } });
   mocks.loadClients.mockResolvedValue([client]);
+  mocks.loadClientAccountOwnerOptions.mockResolvedValue([]);
 });
 
 describe("Clients workspace", () => {
@@ -48,6 +56,8 @@ describe("Clients workspace", () => {
     const html = await renderPage();
     expect(mocks.loadClients).toHaveBeenCalledTimes(1);
     expect(mocks.loadClients).toHaveBeenCalledWith("active");
+    expect(mocks.loadClientAccountOwnerOptions).toHaveBeenCalledOnce();
+    expect(html).toContain("New Client");
     for (const label of ["Smith Plumbing", "Sam Sales", "Advertiser", "Archived", "Open"]) {
       expect(html).toContain(label);
     }
@@ -84,5 +94,12 @@ describe("Clients workspace", () => {
     mocks.getCurrentContext.mockResolvedValue({ membership: { role: "designer" } });
     await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.loadClients).not.toHaveBeenCalled();
+  });
+
+  it.each(["finance", "salesperson"])("does not expose Client creation to %s", async (role) => {
+    mocks.getCurrentContext.mockResolvedValue({ membership: { role } });
+    const html = await renderPage();
+    expect(html).not.toContain("New Client");
+    expect(mocks.loadClientAccountOwnerOptions).not.toHaveBeenCalled();
   });
 });

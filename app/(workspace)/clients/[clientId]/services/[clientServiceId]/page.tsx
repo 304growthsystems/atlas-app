@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { ClientServiceControls } from "@/components/clients/administration-controls";
 import {
   Breadcrumbs,
   EmptyState,
@@ -15,6 +16,8 @@ import { getCurrentContext } from "@/lib/auth";
 import { loadClient } from "@/lib/client-access";
 import {
   loadClientService,
+  loadClientServiceOwnerOptions,
+  type ClientServiceOwnerOption,
   type ClientServiceRow,
 } from "@/lib/client-services";
 import { ApplicationQueryError } from "@/lib/query";
@@ -54,10 +57,12 @@ export default async function ClientServiceDetailPage({ params, searchParams }: 
     || !canAccessClientWorkspace(membership.role)) notFound();
   const obligationScope = resolveObligationScope(query.obligations);
   const showOperations = canViewClientServiceOperations(membership.role);
+  const canAdministerService = ["owner", "administrator"].includes(membership.role);
 
   let client;
   let service: ClientServiceRow | null;
   let obligations: ServiceObligationRow[] | null = null;
+  let ownerOptions: ClientServiceOwnerOption[] = [];
   try {
     if (showOperations) {
       [client, service, obligations] = await Promise.all([
@@ -65,6 +70,9 @@ export default async function ClientServiceDetailPage({ params, searchParams }: 
         loadClientService(clientId, clientServiceId),
         loadServiceObligations(clientServiceId, obligationScope),
       ]);
+      if (canAdministerService && service?.canAssignOwner) {
+        ownerOptions = await loadClientServiceOwnerOptions();
+      }
     } else {
       [client, service] = await Promise.all([
         loadClient(clientId),
@@ -108,6 +116,8 @@ export default async function ClientServiceDetailPage({ params, searchParams }: 
             {service.endedOn ? <Detail label="Ended" value={formatDate(service.endedOn)} /> : null}
           </dl>
         </section>
+
+        <ClientServiceControls service={service} ownerOptions={ownerOptions} />
 
         {obligations ? (
           <section aria-labelledby="obligations-heading" className="space-y-4">

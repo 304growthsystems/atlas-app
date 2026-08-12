@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { CreateClientControl } from "@/components/clients/administration-controls";
 import {
   EmptyState,
   ScopeNavigation,
@@ -11,11 +12,12 @@ import {
 } from "@/components/clients/read-workspace";
 import {
   loadClients,
+  loadClientAccountOwnerOptions,
   type ClientStatusScope,
 } from "@/lib/client-access";
 import { getCurrentContext } from "@/lib/auth";
 import { ApplicationQueryError } from "@/lib/query";
-import { canAccessClientWorkspace } from "@/lib/security";
+import { canAccessClientWorkspace, canManageFirstSlice } from "@/lib/security";
 
 export const metadata: Metadata = { title: "Clients" };
 
@@ -38,9 +40,14 @@ export default async function ClientsPage({
   if (!canAccessClientWorkspace(membership.role)) notFound();
   const scope = resolveScope(query.status);
 
+  const canCreateClient = canManageFirstSlice(membership.role);
   let clients;
+  let ownerOptions = [];
   try {
-    clients = await loadClients(scope);
+    [clients, ownerOptions] = await Promise.all([
+      loadClients(scope),
+      canCreateClient ? loadClientAccountOwnerOptions() : Promise.resolve([]),
+    ]);
   } catch (error) {
     if (error instanceof ApplicationQueryError) notFound();
     throw error;
@@ -66,6 +73,7 @@ export default async function ClientsPage({
               { value: "all", label: "All", href: "/clients?status=all" },
             ]}
           />
+          {canCreateClient ? <CreateClientControl ownerOptions={ownerOptions} /> : null}
         </section>
 
         {clients.length > 0 ? (

@@ -7,17 +7,25 @@ const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadClient: vi.fn(),
   loadClientService: vi.fn(),
+  loadClientServiceOwnerOptions: vi.fn(),
   loadServiceObligations: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.getCurrentContext }));
 vi.mock("@/lib/client-access", () => ({ loadClient: mocks.loadClient }));
-vi.mock("@/lib/client-services", () => ({ loadClientService: mocks.loadClientService }));
+vi.mock("@/lib/client-services", () => ({
+  loadClientService: mocks.loadClientService,
+  loadClientServiceOwnerOptions: mocks.loadClientServiceOwnerOptions,
+}));
 vi.mock("@/lib/service-obligations", () => ({
   loadServiceObligations: mocks.loadServiceObligations,
 }));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
+vi.mock("@/components/clients/administration-controls", () => ({
+  ClientServiceControls: ({ service }: { service: { canAssignOwner: boolean } }) => service.canAssignOwner
+    ? <div>Service administration</div> : null,
+}));
 
 import ClientServiceDetailPage from "./page";
 
@@ -81,6 +89,7 @@ beforeEach(() => {
   mocks.loadClient.mockResolvedValue(client);
   mocks.loadClientService.mockResolvedValue(service);
   mocks.loadServiceObligations.mockResolvedValue([obligation]);
+  mocks.loadClientServiceOwnerOptions.mockResolvedValue([]);
 });
 
 describe("Client Service detail workspace", () => {
@@ -92,6 +101,8 @@ describe("Client Service detail workspace", () => {
     expect(mocks.loadClientService).toHaveBeenCalledWith(clientId, serviceId);
     expect(mocks.loadServiceObligations).toHaveBeenCalledOnce();
     expect(mocks.loadServiceObligations).toHaveBeenCalledWith(serviceId, "current");
+    expect(mocks.loadClientServiceOwnerOptions).toHaveBeenCalledOnce();
+    expect(html).toContain("Service administration");
     for (const value of [
       "Smith Plumbing", "Website Care", "Olivia Owner", "Obligations",
       "Monthly Site Review", "Monthly", "Anchor date", "Next due date",
@@ -128,6 +139,7 @@ describe("Client Service detail workspace", () => {
     expect(mocks.loadClient).toHaveBeenCalledOnce();
     expect(mocks.loadClientService).toHaveBeenCalledOnce();
     expect(mocks.loadServiceObligations).not.toHaveBeenCalled();
+    expect(mocks.loadClientServiceOwnerOptions).not.toHaveBeenCalled();
     expect(html).toContain("Website Care");
     expect(html).not.toContain("Obligations");
     expect(html).not.toContain("permission");
@@ -140,6 +152,22 @@ describe("Client Service detail workspace", () => {
       const html = await renderPage();
       expect(html).toContain("Monthly Site Review");
       expect(mocks.loadServiceObligations).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["sales_manager", "salesperson", "finance"])(
+    "does not expose Service administration to %s",
+    async (role) => {
+      mocks.getCurrentContext.mockResolvedValue({ membership: { role } });
+      mocks.loadClientService.mockResolvedValue({
+        ...service,
+        canAssignOwner: false,
+        canPause: false,
+        canEnd: false,
+      });
+      const html = await renderPage();
+      expect(html).not.toContain("Service administration");
+      expect(mocks.loadClientServiceOwnerOptions).not.toHaveBeenCalled();
     },
   );
 
@@ -156,14 +184,13 @@ describe("Client Service detail workspace", () => {
     expect(mocks.loadServiceObligations).toHaveBeenCalledOnce();
   });
 
-  it("renders no raw IDs, mutation controls, pricing, or invented cadence", async () => {
+  it("renders no raw IDs, pricing, or invented cadence", async () => {
     const html = await renderPage();
     const visibleText = html.replace(/<[^>]+>/g, "");
     for (const id of [clientId, serviceId, obligationId, service.serviceDefinitionId]) {
       expect(visibleText).not.toContain(id);
     }
     for (const forbidden of [
-      "Activate service", "Pause service", "End service", "Assignment",
       "Price", "Billing", "every month on",
     ]) expect(html).not.toContain(forbidden);
   });
