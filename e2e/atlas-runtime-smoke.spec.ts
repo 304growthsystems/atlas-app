@@ -1,0 +1,92 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const OWNER_EMAIL = "owner@example.com";
+const OWNER_PASSWORD = "AtlasDev123!";
+const ROUTES = [
+  { path: "/dashboard", heading: "Operations Command Center", extraCheck: "What needs attention across your current work." },
+  { path: "/clients", heading: "Clients", extraCheck: "Client directory" },
+  { path: "/advertisers", heading: "Advertisers", extraCheck: "No advertisers yet." },
+  { path: "/campaigns", heading: "Campaigns", extraCheck: "No campaigns yet." },
+  { path: "/artwork", heading: "Artwork", extraCheck: "No placements are ready for artwork tracking in this organization yet." },
+  { path: "/payments", heading: "Payments", extraCheck: "Financial management overview" },
+  { path: "/tasks", heading: "Tasks", extraCheck: "Organization Work Queue" },
+  { path: "/reports", heading: "Reports", extraCheck: "Opportunities by status" },
+] as const;
+
+async function captureRuntimeFailures(page: Page, route: string) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(`pageerror:${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      errors.push(`console:${message.text()}`);
+    }
+  });
+
+  page.on("requestfailed", (request) => {
+    errors.push(`requestfailed:${request.failure()?.errorText ?? "unknown"}`);
+  });
+
+  const overlayIndicators = ["Console Error", "Runtime", "ApplicationQueryError", "APPLICATION_QUERY_FAILED"];
+  const bodyText = (await page.locator("body").innerText()).toLowerCase();
+  if (bodyText.includes("applicationqueryerror") || bodyText.includes("application_query_failed")) {
+    errors.push(`overlay:${route}`);
+  }
+
+  const overlay = page.locator("[data-next-error]").first();
+  if ((await overlay.count()) > 0) {
+    errors.push(`overlay:${route}`);
+  }
+
+  const bodyTextRaw = await page.locator("body").innerText();
+  if (["Application error", "Something went wrong", "An error occurred"].some((text) => bodyTextRaw.includes(text))) {
+    errors.push(`overlay:${route}`);
+  }
+
+  const errorDialog = page.locator("text=Runtime").first();
+  if ((await errorDialog.count()) > 0) {
+    errors.push(`overlay:${route}`);
+  }
+
+  const nextOverlay = page.locator("text=Console Error").first();
+  if ((await nextOverlay.count()) > 0) {
+    errors.push(`overlay:${route}`);
+  }
+
+  if (overlayIndicators.some((indicator) => bodyTextRaw.includes(indicator))) {
+    errors.push(`overlay:${route}`);
+  }
+
+  return errors;
+}
+
+test("authenticated owner can reach the core workspace routes", async ({ page }) => {
+  const runtimeErrors: string[] = [];
+
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign in to Atlas" })).toBeVisible();
+
+  await page.getByLabel("Email").fill(OWNER_EMAIL);
+  await page.getByLabel("Password").fill(OWNER_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.locator("header").getByRole("heading", { name: "Operations Command Center" })).toBeVisible();
+
+  const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });
+  await expect(primaryNav).toBeVisible();
+  for (const linkName of ["Dashboard", "Clients", "Advertisers", "Campaigns", "Artwork", "Payments", "Tasks", "Reports"]) {
+    await expect(primaryNav.getByRole("link", { name: linkName })).toBeVisible();
+  }
+
+  for (const route of ROUTES) {
+    const routeErrors = await captureRuntimeFailures(page, route.path);
+    await page.goto(route.path);
+    await expect(page.locator("header").getByRole("heading", { name: route.heading })).toBeVisible();
+    await expect(page.getByText(route.extraCheck)).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
+    runtimeErrors.push(...routeErrors);
+  }
+
+  const pageErrors = runtimeErrors.filter((message) => message.startsWith("pageerror") || message.startsWith("console") || message.startsWith("requestfailed") || message.startsWith("overlay"));
+  expect(pageErrors, pageErrors.join("\n")).toEqual([]);
+});

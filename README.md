@@ -41,6 +41,19 @@ npm.cmd run test:concurrency
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` may be supplied explicitly for a local stack; omitted values come from `supabase status`. The harness embeds and prints no credentials, uses the service role only for disposable local Auth-user administration, verifies committed authorization state before every race, and removes all Auth and database fixtures in `finally` after success or failure. It is excluded from `npm test`.
 
+## Runtime smoke gate
+
+For a local authenticated browser check of Atlas Core, start Supabase and the app, then run the smoke gate:
+
+```bash
+npx supabase start
+npm run dev:bootstrap-owner
+npm run dev -- --port 3001 --hostname 127.0.0.1
+npm run test:smoke
+```
+
+If the local database has been reset, rerun `npm run dev:bootstrap-owner` before the smoke gate. The smoke test uses the real `/login` UI with the local Owner account and verifies the authenticated shell plus the core routes listed above. No development pass should be considered accepted after R1 unless this browser gate passes.
+
 ## Quality checks
 
 ```bash
