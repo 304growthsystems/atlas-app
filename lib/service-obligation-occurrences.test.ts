@@ -15,6 +15,7 @@ import {
 const organizationId = "20000000-0000-4000-8000-000000000001";
 const obligationId = "30000000-0000-4000-8000-000000000001";
 const occurrenceId = "40000000-0000-4000-8000-000000000001";
+const taskId = "41000000-0000-4000-8000-000000000001";
 const membershipId = "50000000-0000-4000-8000-000000000001";
 const timestamp = "2028-01-02T12:00:00.000Z";
 
@@ -31,6 +32,11 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   created_at: timestamp,
   can_satisfy: true,
   can_waive: true,
+  has_active_task_handoff: false,
+  active_handoff_task_id: null,
+  active_handoff_task_status: null,
+  active_handoff_task_title: null,
+  active_handoff_assignee_display_name: null,
   ...overrides,
 });
 
@@ -62,6 +68,11 @@ describe("Service Obligation Occurrence server-only loader", () => {
         createdAt: timestamp,
         canSatisfy: true,
         canWaive: true,
+        hasActiveTaskHandoff: false,
+        activeHandoffTaskId: null,
+        activeHandoffTaskStatus: null,
+        activeHandoffTaskTitle: null,
+        activeHandoffAssigneeDisplayName: null,
       }]);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith(
@@ -110,6 +121,16 @@ describe("Service Obligation Occurrence server-only loader", () => {
     { is_overdue: "yes" },
     { created_at: "yesterday" },
     { can_satisfy: true, can_waive: false },
+    { has_active_task_handoff: "yes" },
+    { has_active_task_handoff: false, active_handoff_task_id: taskId },
+    { has_active_task_handoff: true },
+    { has_active_task_handoff: true, active_handoff_task_id: taskId,
+      active_handoff_task_status: "completed",
+      active_handoff_task_title: "Follow up" },
+    { has_active_task_handoff: true, active_handoff_task_id: taskId,
+      active_handoff_task_status: "open",
+      active_handoff_task_title: "Follow up",
+      active_handoff_assignee_display_name: membershipId },
     { status: "open", resolution_summary: "hidden" },
     { status: "satisfied", satisfied_at: null, is_overdue: false,
       can_satisfy: false, can_waive: false },
@@ -126,6 +147,24 @@ describe("Service Obligation Occurrence server-only loader", () => {
     })]);
     await expect(loadServiceObligationOccurrences(obligationId, "satisfied"))
       .resolves.toHaveLength(1);
+  });
+
+  it("accepts one bounded active Task handoff without a broad Task row", async () => {
+    context([row({
+      has_active_task_handoff: true,
+      active_handoff_task_id: taskId,
+      active_handoff_task_status: "in_progress",
+      active_handoff_task_title: "Coordinate the service review",
+      active_handoff_assignee_display_name: "Avery Administrator",
+    })]);
+    await expect(loadServiceObligationOccurrences(obligationId)).resolves
+      .toEqual([expect.objectContaining({
+        hasActiveTaskHandoff: true,
+        activeHandoffTaskId: taskId,
+        activeHandoffTaskStatus: "in_progress",
+        activeHandoffTaskTitle: "Coordinate the service review",
+        activeHandoffAssigneeDisplayName: "Avery Administrator",
+      })]);
   });
 
   it("rejects rows outside authoritative ordering", async () => {

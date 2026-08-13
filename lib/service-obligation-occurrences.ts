@@ -38,6 +38,11 @@ export type ServiceOccurrenceRow = {
   createdAt: string;
   canSatisfy: boolean;
   canWaive: boolean;
+  hasActiveTaskHandoff: boolean;
+  activeHandoffTaskId: string | null;
+  activeHandoffTaskStatus: "open" | "in_progress" | null;
+  activeHandoffTaskTitle: string | null;
+  activeHandoffAssigneeDisplayName: string | null;
 };
 
 export type ServiceOccurrenceMaterializationResult = {
@@ -67,6 +72,9 @@ const ROW_KEYS = [
   "service_obligation_occurrence_id", "obligation_code", "obligation_title",
   "scheduled_on", "status", "is_overdue", "satisfied_at", "waived_at",
   "resolution_summary", "created_at", "can_satisfy", "can_waive",
+  "has_active_task_handoff", "active_handoff_task_id",
+  "active_handoff_task_status", "active_handoff_task_title",
+  "active_handoff_assignee_display_name",
 ] as const;
 const MATERIALIZATION_KEYS = [
   "created_occurrence_ids", "created_count", "has_more", "replayed",
@@ -84,6 +92,9 @@ const SCOPES = new Set<ServiceOccurrenceScope>([
 const CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const UNSAFE_TEXT_PATTERN = /[<>\u0000-\u001f\u007f-\u009f]/u;
 const DATE = z.iso.date();
+const ACTIVE_TASK_STATUSES = new Set(["open", "in_progress"]);
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const INTERNAL_TOKEN = /(?:sqlstate|organization_id|membership_id|profile_id|user_id|operation_id|event_id|evidence_id)/i;
 
 function exactEnumerableDataObject(
   value: unknown,
@@ -106,6 +117,13 @@ function validNullableTimestamp(value: unknown): value is string | null {
   return value === null || isCanonicalIsoTimestamp(value);
 }
 
+function safeAssigneeDisplayName(value: unknown): value is string {
+  return safeCanonicalText(value, 200)
+    && !UUID_IN_TEXT.test(value)
+    && !INTERNAL_TOKEN.test(value)
+    && !value.includes("@");
+}
+
 function rowFromDatabase(value: unknown): ServiceOccurrenceRow {
   if (!exactEnumerableDataObject(value, ROW_KEYS)
     || !isCanonicalUuid(value.service_obligation_occurrence_id)
@@ -124,6 +142,7 @@ function rowFromDatabase(value: unknown): ServiceOccurrenceRow {
     || !isCanonicalIsoTimestamp(value.created_at)
     || typeof value.can_satisfy !== "boolean"
     || typeof value.can_waive !== "boolean"
+    || typeof value.has_active_task_handoff !== "boolean"
     || value.can_satisfy !== value.can_waive
     || (value.status === "open" && (
       value.satisfied_at !== null || value.waived_at !== null
@@ -137,7 +156,22 @@ function rowFromDatabase(value: unknown): ServiceOccurrenceRow {
       value.satisfied_at !== null || value.waived_at === null
       || value.is_overdue || value.can_satisfy
     ))
-    || (value.status !== "open" && value.is_overdue)) {
+    || (value.status !== "open" && value.is_overdue)
+    || (value.has_active_task_handoff ? (
+      !isCanonicalUuid(value.active_handoff_task_id)
+      || typeof value.active_handoff_task_status !== "string"
+      || !ACTIVE_TASK_STATUSES.has(value.active_handoff_task_status)
+      || !safeCanonicalText(value.active_handoff_task_title, 200)
+      || !(value.active_handoff_assignee_display_name === null
+        || safeAssigneeDisplayName(
+          value.active_handoff_assignee_display_name,
+        ))
+    ) : (
+      value.active_handoff_task_id !== null
+      || value.active_handoff_task_status !== null
+      || value.active_handoff_task_title !== null
+      || value.active_handoff_assignee_display_name !== null
+    ))) {
     throw new ApplicationQueryError("service obligation occurrences");
   }
   return {
@@ -154,6 +188,13 @@ function rowFromDatabase(value: unknown): ServiceOccurrenceRow {
     createdAt: value.created_at,
     canSatisfy: value.can_satisfy,
     canWaive: value.can_waive,
+    hasActiveTaskHandoff: value.has_active_task_handoff,
+    activeHandoffTaskId: value.active_handoff_task_id as string | null,
+    activeHandoffTaskStatus: value.active_handoff_task_status as
+      | "open" | "in_progress" | null,
+    activeHandoffTaskTitle: value.active_handoff_task_title as string | null,
+    activeHandoffAssigneeDisplayName:
+      value.active_handoff_assignee_display_name as string | null,
   };
 }
 
