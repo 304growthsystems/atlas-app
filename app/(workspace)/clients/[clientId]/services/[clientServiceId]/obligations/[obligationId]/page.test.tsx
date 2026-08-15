@@ -291,7 +291,9 @@ describe("Service Obligation detail workspace", () => {
 
   it("keeps the occurrence table responsive and labels its controls", async () => {
     const html = await renderPage();
-    expect(html).toContain("overflow-x-auto");
+    expect(html).toContain("overflow-hidden");
+    expect(html).toContain("lg:table-row");
+    expect(html).toContain("lg:hidden");
     expect(html).toContain('aria-labelledby="occurrences-heading"');
     expect(html).toContain('aria-label="Occurrence status"');
   });

@@ -5,16 +5,16 @@ type BreadcrumbItem = { label: string; href?: string };
 export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
   return (
     <nav aria-label="Breadcrumb">
-      <ol className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+      <ol className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-600">
         {items.map((item, index) => (
-          <li key={`${item.label}-${index}`} className="flex items-center gap-2">
+          <li key={`${item.label}-${index}`} className="flex min-w-0 items-center gap-2">
             {index > 0 ? <span aria-hidden="true">/</span> : null}
             {item.href ? (
-              <Link className="font-semibold text-red-700 hover:underline" href={item.href}>
+              <Link className="break-words font-semibold text-red-700 hover:underline [overflow-wrap:anywhere]" href={item.href}>
                 {item.label}
               </Link>
             ) : (
-              <span aria-current="page" className="font-semibold text-slate-900">
+              <span aria-current="page" className="break-words font-semibold text-slate-900 [overflow-wrap:anywhere]">
                 {item.label}
               </span>
             )}
@@ -32,7 +32,7 @@ export function StatusBadge({ value, warning = false }: {
   const label = value.replaceAll("_", " ");
   return (
     <span className={[
-      "inline-flex rounded-full px-2.5 py-1 text-xs font-bold capitalize",
+      "inline-flex max-w-full rounded-full px-2.5 py-1 text-xs font-bold capitalize",
       warning
         ? "bg-amber-100 text-amber-900"
         : "bg-slate-100 text-slate-700",

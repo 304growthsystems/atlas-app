@@ -77,9 +77,9 @@ export default async function ClientsPage({
         </section>
 
         {clients.length > 0 ? (
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <table className="w-full text-left text-sm">
+              <thead className="sr-only bg-slate-50 text-xs uppercase tracking-wide text-slate-600 md:not-sr-only md:table-header-group">
                 <tr>
                   <th scope="col" className="px-5 py-3">Client</th>
                   <th scope="col" className="px-5 py-3">Status</th>
@@ -88,18 +88,23 @@ export default async function ClientsPage({
                   <th scope="col" className="px-5 py-3"><span className="sr-only">Open Client</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="grid divide-y divide-slate-100 md:table-row-group">
                 {clients.map((client) => (
-                  <tr key={client.clientId}>
-                    <th scope="row" className="whitespace-nowrap px-5 py-4 font-bold text-slate-950">
+                  <tr key={client.clientId} className="grid min-w-0 gap-3 p-5 md:table-row md:p-0">
+                    <th scope="row" className="min-w-0 break-words font-bold text-slate-950 [overflow-wrap:anywhere] md:px-5 md:py-4">
                       {client.name}
                     </th>
-                    <td className="px-5 py-4"><StatusBadge value={client.status} /></td>
-                    <td className="px-5 py-4 text-slate-700">
+                    <td className="flex min-w-0 items-center gap-3 md:table-cell md:px-5 md:py-4">
+                      <span className="w-28 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-500 md:hidden">Status</span>
+                      <StatusBadge value={client.status} />
+                    </td>
+                    <td className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 break-words text-slate-700 [overflow-wrap:anywhere] md:table-cell md:px-5 md:py-4">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 md:hidden">Account owner</span>
                       {client.primaryAccountOwnerDisplayName
                         ?? (client.hasAccountOwner ? "Recorded owner" : "Unassigned")}
                     </td>
-                    <td className="px-5 py-4 text-slate-700">
+                    <td className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 text-slate-700 md:table-cell md:px-5 md:py-4">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 md:hidden">Advertiser</span>
                       {client.isAdvertiser ? (
                         <span className="flex flex-wrap items-center gap-2">
                           Yes
@@ -109,7 +114,7 @@ export default async function ClientsPage({
                         </span>
                       ) : "No"}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 text-right">
+                    <td className="md:px-5 md:py-4 md:text-right">
                       <Link
                         href={`/clients/${client.clientId}`}
                         aria-label={`Open ${client.name}`}

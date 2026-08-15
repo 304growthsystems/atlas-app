@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -50,7 +50,7 @@ type Result = ClientActionResult | ClientContactActionResult
   | ClientLocationActionResult | ClientServiceActionResult;
 type Attempt = { fingerprint: string; operationId: string };
 
-const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950";
+const inputClass = "min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 disabled:bg-slate-100 disabled:text-slate-600";
 const primaryButton = "rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50";
 const secondaryButton = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800 disabled:cursor-not-allowed disabled:opacity-50";
 const dangerButton = "rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-bold text-red-800 disabled:cursor-not-allowed disabled:opacity-50";
@@ -120,6 +120,15 @@ function useOperationCommand() {
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
 
+  useEffect(() => {
+    if (!success || !message) return;
+    const timeout = window.setTimeout(() => {
+      setMessage("");
+      setSuccess(false);
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [message, success]);
+
   async function run(
     fingerprint: string,
     invoke: (operationId: string) => Promise<Result>,
@@ -156,7 +165,7 @@ function useOperationCommand() {
 
 function ResultMessage({ message, success }: { message: string; success: boolean }) {
   return message ? (
-    <p role="status" aria-live="polite" className={`text-sm ${success ? "text-emerald-800" : "text-slate-700"}`}>
+    <p role="status" aria-live="polite" className={`break-words text-sm [overflow-wrap:anywhere] ${success ? "text-emerald-800" : "text-slate-700"}`}>
       {message}
     </p>
   ) : null;
@@ -262,11 +271,11 @@ export function ClientSummaryControls({ client, ownerOptions, canRestore = false
 }
 
 const CONTACT_PURPOSES: { value: ClientContactPurpose; label: string }[] = [
-  { value: "primary", label: "Primary" }, { value: "billing", label: "Billing" },
+  { value: "primary", label: "Primary Contact" }, { value: "billing", label: "Billing" },
   { value: "service", label: "Service" }, { value: "advertising", label: "Advertising" },
 ];
 const LOCATION_PURPOSES: { value: ClientLocationPurpose; label: string }[] = [
-  { value: "primary", label: "Primary" }, { value: "billing", label: "Billing" },
+  { value: "primary", label: "Primary Location" }, { value: "billing", label: "Billing" },
   { value: "mailing", label: "Mailing" }, { value: "service", label: "Service" },
 ];
 
@@ -411,6 +420,6 @@ export function ClientServiceControls({ service, ownerOptions }: { service: Clie
         <select className={inputClass} name="owner" defaultValue="choose" required disabled={owner.pending}><option value="choose" disabled>Choose an action</option>{service.status === "draft" ? <option value="unassigned">Unassign draft Service</option> : null}{ownerOptions.map((option, index) => <option key={index} value={index}>{option.displayName}</option>)}</select>
       </label><button className={primaryButton} disabled={owner.pending}>Update Service owner</button><ResultMessage message={owner.message} success={owner.success} />
     </form> : null}
-    {actions.length ? <div><p className="text-sm font-semibold">Lifecycle</p><div className="mt-2 flex flex-wrap gap-2">{actions.map((item) => <button key={item.label} className={item.style} disabled={lifecycle.pending} onClick={() => void lifecycle.run(item.label, (operationId) => item.action({ operationId, clientServiceId: service.clientServiceId }))}>{item.label}</button>)}</div><div className="mt-3"><ResultMessage message={lifecycle.message} success={lifecycle.success} /></div></div> : null}
+    {actions.length ? <div><p className="text-sm font-semibold">Lifecycle</p><p className="mt-1 text-sm text-slate-600">Pause is reversible. Ending a Service is permanent.</p><div className="mt-2 flex flex-wrap gap-2">{actions.map((item) => <button key={item.label} className={item.style} disabled={lifecycle.pending} onClick={() => void lifecycle.run(item.label, (operationId) => item.action({ operationId, clientServiceId: service.clientServiceId }))}>{item.label}</button>)}</div><div className="mt-3"><ResultMessage message={lifecycle.message} success={lifecycle.success} /></div></div> : null}
   </section>;
 }

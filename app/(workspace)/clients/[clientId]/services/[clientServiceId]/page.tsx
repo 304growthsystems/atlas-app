@@ -116,6 +116,11 @@ export default async function ClientServiceDetailPage({ params, searchParams }: 
             <Detail label="Started" value={formatDate(service.startedOn)} />
             {service.endedOn ? <Detail label="Ended" value={formatDate(service.endedOn)} /> : null}
           </dl>
+          {service.status === "ended" ? (
+            <p className="mt-4 text-sm font-semibold text-slate-700">
+              Ended is terminal. This Client Service cannot be reopened.
+            </p>
+          ) : null}
         </section>
 
         <ClientServiceControls service={service} ownerOptions={ownerOptions} />
@@ -161,7 +166,7 @@ export default async function ClientServiceDetailPage({ params, searchParams }: 
                     className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-red-400"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <h3 className="font-bold text-slate-950">{obligation.title}</h3>
+                      <h3 className="break-words font-bold text-slate-950 [overflow-wrap:anywhere]">{obligation.title}</h3>
                       <StatusBadge value={obligation.status} />
                     </div>
                     <dl className="mt-4 grid gap-3 sm:grid-cols-3">

@@ -132,16 +132,18 @@ export function CreateTaskFromServiceOccurrence({
       <button
         type="button"
         onClick={() => { void toggleForm(); }}
+        aria-expanded={expanded}
+        aria-controls={`${baseId}-form`}
         className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-slate-50"
       >
         {expanded ? "Hide Task Form" : "Create Task"}
       </button>
       {expanded ? (
-        <form onSubmit={onSubmit} className="mt-3 grid min-w-72 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3" noValidate>
+        <form id={`${baseId}-form`} onSubmit={onSubmit} className="mt-3 grid min-w-0 w-full max-w-xl gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3" noValidate>
           <label htmlFor={`${baseId}-title`} className="text-sm font-semibold text-slate-700">Title</label>
-          <input id={`${baseId}-title`} value={title} onChange={(event) => setTitle(event.target.value)} disabled={disabled} maxLength={200} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+          <input id={`${baseId}-title`} value={title} onChange={(event) => setTitle(event.target.value)} disabled={disabled} maxLength={200} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
           <label htmlFor={`${baseId}-description`} className="text-sm font-semibold text-slate-700">Description (optional)</label>
-          <textarea id={`${baseId}-description`} value={description} onChange={(event) => setDescription(event.target.value)} disabled={disabled} rows={2} maxLength={4000} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+          <textarea id={`${baseId}-description`} value={description} onChange={(event) => setDescription(event.target.value)} disabled={disabled} rows={2} maxLength={4000} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
           <div className="grid gap-2 sm:grid-cols-2">
             <label htmlFor={`${baseId}-priority`} className="text-sm font-semibold text-slate-700">Priority
               <select id={`${baseId}-priority`} value={priority} onChange={(event) => { if (isPriority(event.target.value)) setPriority(event.target.value); }} disabled={disabled} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
@@ -153,7 +155,7 @@ export function CreateTaskFromServiceOccurrence({
             </label>
           </div>
           <label htmlFor={`${baseId}-assignee`} className="text-sm font-semibold text-slate-700">Assignee (optional)</label>
-          <select id={`${baseId}-assignee`} value={assigneeMembershipId} onChange={(event) => setAssigneeMembershipId(event.target.value)} disabled={disabled || assigneeLoad !== "loaded"} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          <select id={`${baseId}-assignee`} value={assigneeMembershipId} onChange={(event) => setAssigneeMembershipId(event.target.value)} disabled={disabled || assigneeLoad !== "loaded"} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
             <option value="">{assigneeLoad === "loading" ? "Loading assignees..." : "Unassigned"}</option>
             {assignees.map((assignee) => <option key={assignee.membershipId} value={assignee.membershipId}>{assignee.displayName} ({assignee.role})</option>)}
           </select>

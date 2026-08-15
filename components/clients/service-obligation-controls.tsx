@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -58,6 +58,15 @@ function useObligationCommand() {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    if (!success || !message) return;
+    const timeout = window.setTimeout(() => {
+      setMessage("");
+      setSuccess(false);
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [message, success]);
 
   async function run(
     fingerprint: string,
@@ -212,6 +221,7 @@ export function ServiceObligationControls({ obligation }: {
       {obligation.canActivate || obligation.canRetire ? (
         <div>
           <h3 className="text-sm font-semibold">Lifecycle</h3>
+          <p className="mt-1 text-sm text-slate-600">Retiring an Obligation is permanent.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {obligation.canActivate ? (
               <button className={primaryButton} disabled={lifecycle.pending} onClick={() => {

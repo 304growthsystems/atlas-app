@@ -19,6 +19,10 @@ import {
   StatusBadge,
   formatDate,
 } from "@/components/clients/read-workspace";
+import {
+  orderContactsForPresentation,
+  orderLocationsForPresentation,
+} from "@/components/clients/presentation-order";
 import { getCurrentContext } from "@/lib/auth";
 import { loadClient, loadClientAccountOwnerOptions } from "@/lib/client-access";
 import {
@@ -39,13 +43,13 @@ import { isCanonicalUuid } from "@/lib/validation";
 export const metadata: Metadata = { title: "Client details" };
 
 const CONTACT_PURPOSE_LABELS: Record<ClientContactPurpose, string> = {
-  primary: "Primary",
+  primary: "Primary Contact",
   billing: "Billing",
   service: "Service",
   advertising: "Advertising",
 };
 const LOCATION_PURPOSE_LABELS: Record<ClientLocationPurpose, string> = {
-  primary: "Primary",
+  primary: "Primary Location",
   billing: "Billing",
   mailing: "Mailing",
   service: "Service",
@@ -85,6 +89,8 @@ export default async function ClientDetailPage({ params, searchParams }: {
   }
   const [client, contacts, locations, services, ownerOptions, serviceDefinitions] = result;
   if (!client) notFound();
+  const presentedContacts = orderContactsForPresentation(contacts);
+  const presentedLocations = orderLocationsForPresentation(locations);
 
   return (
     <>
@@ -124,11 +130,11 @@ export default async function ClientDetailPage({ params, searchParams }: {
             <h2 id="contacts-heading" className="text-xl font-bold">Contacts</h2>
             {canManageResources && client.status === "active" ? <CreateContactControl clientId={clientId} /> : null}
           </div>
-          {contacts.length > 0 ? (
+          {presentedContacts.length > 0 ? (
             <div className="grid gap-3 lg:grid-cols-2">
-              {contacts.map((contact) => (
-                <article key={contact.contactId} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <h3 className="font-bold">{contact.name}</h3>
+              {presentedContacts.map((contact) => (
+                <article key={contact.contactId} className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h3 className="break-words font-bold [overflow-wrap:anywhere]">{contact.name}</h3>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {contact.purposes.map((purpose) => (
                       <span key={purpose} className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-700">
@@ -138,9 +144,9 @@ export default async function ClientDetailPage({ params, searchParams }: {
                   </div>
                   <dl className="mt-4 grid gap-3 sm:grid-cols-2">
                     <Detail label="Email" value={contact.email
-                      ? <a className="text-red-700 hover:underline" href={`mailto:${contact.email}`}>{contact.email}</a>
+                      ? <a className="break-words text-red-700 hover:underline [overflow-wrap:anywhere]" href={`mailto:${contact.email}`}>{contact.email}</a>
                       : "Not recorded"} />
-                    <Detail label="Phone" value={contact.phone ?? "Not recorded"} />
+                    <Detail label="Phone" value={<span className="break-words [overflow-wrap:anywhere]">{contact.phone ?? "Not recorded"}</span>} />
                   </dl>
                   <ContactControls clientId={clientId} contact={contact} />
                 </article>
@@ -154,12 +160,12 @@ export default async function ClientDetailPage({ params, searchParams }: {
             <h2 id="locations-heading" className="text-xl font-bold">Locations</h2>
             {canManageResources && client.status === "active" ? <CreateLocationControl clientId={clientId} /> : null}
           </div>
-          {locations.length > 0 ? (
+          {presentedLocations.length > 0 ? (
             <div className="grid gap-3 lg:grid-cols-2">
-              {locations.map((location) => (
-                <article key={location.locationId} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <h3 className="font-bold">{location.addressLine1}</h3>
-                  <p className="mt-1 text-sm text-slate-700">
+              {presentedLocations.map((location) => (
+                <article key={location.locationId} className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h3 className="break-words font-bold [overflow-wrap:anywhere]">{location.addressLine1}</h3>
+                  <p className="mt-1 break-words text-sm text-slate-700 [overflow-wrap:anywhere]">
                     {location.addressLine2 ? <>{location.addressLine2}<br /></> : null}
                     {location.city}, {location.state} {location.postalCode}
                   </p>
@@ -206,7 +212,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
-                      <h3 className="font-bold text-slate-950">{service.serviceName}</h3>
+                      <h3 className="break-words font-bold text-slate-950 [overflow-wrap:anywhere]">{service.serviceName}</h3>
                       <p className="mt-1 text-sm text-slate-600">
                         Owner: {service.primaryOwnerDisplayName
                           ?? (service.hasPrimaryOwner ? "Recorded owner" : "Unassigned")}

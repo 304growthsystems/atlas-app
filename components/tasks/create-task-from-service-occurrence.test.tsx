@@ -52,6 +52,28 @@ afterEach(() => {
 });
 
 describe("service occurrence Task handoff", () => {
+  it("uses unique form IDs and exposes its expanded state when repeated", async () => {
+    render(
+      <>
+        <CreateTaskFromServiceOccurrence occurrenceId={occurrenceId} initialTitle="First task" />
+        <CreateTaskFromServiceOccurrence occurrenceId={occurrenceId} initialTitle="Second task" />
+      </>,
+    );
+    const toggles = screen.getAllByRole("button", { name: "Create Task" });
+    expect(toggles).toHaveLength(2);
+    expect(toggles[0].getAttribute("aria-controls"))
+      .not.toBe(toggles[1].getAttribute("aria-controls"));
+
+    fireEvent.click(toggles[0]);
+    fireEvent.click(toggles[1]);
+    await screen.findAllByRole("button", { name: "Create occurrence task" });
+
+    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(toggles.every((toggle) => toggle.getAttribute("aria-expanded") === "true"))
+      .toBe(true);
+  });
+
   it("loads only bounded assignee options when deliberately opened", async () => {
     renderControl();
     expect(mocks.loadAssignees).not.toHaveBeenCalled();

@@ -113,11 +113,21 @@ export default async function ServiceObligationDetailPage({ params, searchParams
           {obligation.description ? (
             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-700">{obligation.description}</p>
           ) : null}
-          <dl className="mt-5 grid gap-4 sm:grid-cols-3">
+          <dl className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Detail label="Code" value={<span className="break-words font-mono text-xs [overflow-wrap:anywhere]">{obligation.code}</span>} />
             <Detail label="Schedule" value={SCHEDULE_LABELS[obligation.scheduleType]} />
             <Detail label="Anchor date" value={formatDate(obligation.anchorOn)} />
             <Detail label="Next due date" value={formatDate(obligation.nextDueOn)} />
           </dl>
+          {obligation.status === "retired" ? (
+            <p className="mt-4 text-sm font-semibold text-slate-700">
+              Retired is terminal. This Obligation cannot be changed or reactivated.
+            </p>
+          ) : obligation.status === "active" ? (
+            <p className="mt-4 text-sm text-slate-600">
+              The schedule and anchor date are fixed after activation.
+            </p>
+          ) : null}
         </section>
 
         <ServiceObligationControls obligation={obligation} />
@@ -157,9 +167,9 @@ export default async function ServiceObligationDetailPage({ params, searchParams
           </div>
 
           {occurrences.length > 0 ? (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <table className="w-full text-left text-sm">
+                <thead className="sr-only bg-slate-50 text-xs uppercase tracking-wide text-slate-600 lg:not-sr-only lg:table-header-group">
                   <tr>
                     <th scope="col" className="px-5 py-3">Scheduled date</th>
                     <th scope="col" className="px-5 py-3">Status</th>
@@ -169,33 +179,40 @@ export default async function ServiceObligationDetailPage({ params, searchParams
                     <th scope="col" className="px-5 py-3">Occurrence actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="grid divide-y divide-slate-100 lg:table-row-group">
                   {occurrences.map((occurrence) => {
                     const resolvedAt = occurrence.satisfiedAt ?? occurrence.waivedAt;
                     return (
-                      <tr key={occurrence.serviceObligationOccurrenceId}>
-                        <th scope="row" className="whitespace-nowrap px-5 py-4 font-bold text-slate-950">
-                          {formatDate(occurrence.scheduledOn)}
+                      <tr key={occurrence.serviceObligationOccurrenceId} className="grid min-w-0 gap-4 p-5 lg:table-row lg:p-0">
+                        <th scope="row" className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 font-bold text-slate-950 lg:table-cell lg:px-5 lg:py-4">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 lg:hidden">Scheduled date</span>
+                          <span>{formatDate(occurrence.scheduledOn)}</span>
                         </th>
-                        <td className="px-5 py-4">
-                          <div className="flex flex-wrap gap-2">
+                        <td className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 lg:table-cell lg:px-5 lg:py-4">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 lg:hidden">Status</span>
+                          <div className="flex min-w-0 flex-wrap gap-2">
                             <StatusBadge value={occurrence.status} />
                             {occurrence.isOverdue ? <StatusBadge value="Overdue" warning /> : null}
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-5 py-4 text-slate-700">
-                          {resolvedAt ? formatDateTime(resolvedAt) : "Not resolved"}
+                        <td className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 text-slate-700 lg:table-cell lg:px-5 lg:py-4">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 lg:hidden">Resolved</span>
+                          <span>{resolvedAt ? formatDateTime(resolvedAt) : "Not resolved"}</span>
                         </td>
-                        <td className="min-w-64 px-5 py-4 text-slate-700">
-                          {occurrence.resolutionSummary ?? "Not recorded"}
+                        <td className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 break-words text-slate-700 [overflow-wrap:anywhere] lg:table-cell lg:px-5 lg:py-4">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 lg:hidden">Resolution</span>
+                          <span>{occurrence.resolutionSummary ?? "Not recorded"}</span>
                         </td>
-                        <td className="min-w-72 px-5 py-4 text-slate-700">
+                        <td className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 text-slate-700 lg:table-cell lg:px-5 lg:py-4">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 lg:hidden">Task handoff</span>
                           {occurrence.hasActiveTaskHandoff ? (
-                            <div className="space-y-2">
+                            <div className="min-w-0 space-y-2">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Active Task handoff</p>
                               <div className="flex flex-wrap items-center gap-2">
                                 <Link
                                   href={`/tasks/${occurrence.activeHandoffTaskId}`}
-                                  className="font-semibold text-slate-950 underline decoration-slate-300 underline-offset-2"
+                                  aria-label={`Open Task: ${occurrence.activeHandoffTaskTitle}`}
+                                  className="break-words font-semibold text-slate-950 underline decoration-slate-300 underline-offset-2 [overflow-wrap:anywhere]"
                                 >
                                   {occurrence.activeHandoffTaskTitle}
                                 </Link>
@@ -215,14 +232,15 @@ export default async function ServiceObligationDetailPage({ params, searchParams
                               <span className="text-sm text-slate-500">No active Task handoff</span>
                             )}
                         </td>
-                        <td className="min-w-72 px-5 py-4 text-slate-700">
+                        <td className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-3 text-slate-700 lg:table-cell lg:px-5 lg:py-4">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 lg:hidden">Actions</span>
                           {occurrence.status === "open"
                             && occurrence.canSatisfy
                             && occurrence.canWaive ? (
                               <ServiceOccurrenceResolutionControls
                                 occurrenceId={occurrence.serviceObligationOccurrenceId}
                               />
-                            ) : <span className="text-sm text-slate-500">No actions available</span>}
+                            ) : <span className="text-sm text-slate-500">Terminal occurrence — no actions available</span>}
                         </td>
                       </tr>
                     );

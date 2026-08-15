@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -44,6 +44,12 @@ export function MaterializeServiceOccurrencesControl({ serviceObligationId }: {
   const lock = useRef(false);
   const attempt = useRef<Attempt | null>(null);
   const [state, setState] = useState<State>(initialState);
+
+  useEffect(() => {
+    if (!state.success || state.terminal || !state.message) return;
+    const timeout = window.setTimeout(() => setState(initialState()), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [state.message, state.success, state.terminal]);
 
   async function materialize() {
     if (lock.current) return;
@@ -89,7 +95,10 @@ export function MaterializeServiceOccurrencesControl({ serviceObligationId }: {
   }
 
   return (
-    <div className="flex flex-col items-start gap-2 sm:items-end">
+    <div className="flex min-w-0 flex-col items-start gap-2 sm:items-end">
+      <p className="max-w-xl text-sm text-slate-600 sm:text-right">
+        Creates only currently eligible occurrences when you choose this action.
+      </p>
       <button className={secondaryButton} disabled={state.pending} onClick={() => { void materialize(); }}>
         {state.pending ? "Materializing..." : "Materialize due occurrences"}
       </button>
@@ -143,7 +152,7 @@ export function ServiceOccurrenceResolutionControls({ occurrenceId }: {
 
   const disabled = state.pending || state.terminal;
   return (
-    <div className="grid min-w-72 gap-2">
+    <div className="grid min-w-0 w-full max-w-xl gap-2">
       <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
         <summary className="cursor-pointer text-sm font-bold">Satisfy occurrence</summary>
         <form className="mt-3 grid gap-2" onSubmit={(event) => {

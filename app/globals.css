@@ -24,3 +24,12 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), sans-serif;
 }
+
+:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+
+summary:focus-visible {
+  border-radius: 0.25rem;
+}
