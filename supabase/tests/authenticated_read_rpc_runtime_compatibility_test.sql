@@ -29,7 +29,8 @@ select results_eq(
         'get_client_service_owner_options(uuid)',
         'get_service_obligations(uuid,uuid,text,integer)',
         'get_service_obligation(uuid,uuid,uuid)',
-        'get_service_obligation_occurrences(uuid,uuid,text,integer)'
+        'get_service_obligation_occurrences(uuid,uuid,text,integer)',
+        'get_service_operational_attention(uuid,integer)'
       ]::text[])
     order by 1
   $$,
