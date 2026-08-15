@@ -415,6 +415,53 @@ describe("dashboard command center page", () => {
     expect(html).not.toContain("Create occurrence task");
   });
 
+  it("derives one independent summary count and detailed item per attention domain", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        display: {
+          title: "Workflow-only inventory review",
+          detail: "Authoritative F1 workflow condition.",
+        },
+      }),
+    ]);
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([
+      serviceAttention({
+        display: {
+          title: "Service-only occurrence review is overdue",
+          detail: "Authoritative G5 Service Occurrence condition.",
+        },
+      }),
+    ]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([
+      followUp({ title: "Task-only elevated follow-up" }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toMatch(/Workflow Attention<\/p><p[^>]*>1<\/p>/);
+    expect(html).toMatch(/Service Operational Attention<\/p><p[^>]*>1<\/p>/);
+    expect(html).toMatch(/Task Follow-Up<\/p><p[^>]*>1<\/p>/);
+
+    const workflowStart = html.indexOf(">Workflow Attention</h2>");
+    const serviceStart = html.indexOf(">Service Operational Attention</h2>");
+    const taskStart = html.indexOf(">Task Follow-Up</h2>");
+    expect(workflowStart).toBeGreaterThan(-1);
+    expect(serviceStart).toBeGreaterThan(workflowStart);
+    expect(taskStart).toBeGreaterThan(serviceStart);
+
+    const workflowSection = html.slice(workflowStart, serviceStart);
+    const serviceSection = html.slice(serviceStart, taskStart);
+    const taskSection = html.slice(taskStart);
+    expect(workflowSection).toContain("Workflow-only inventory review");
+    expect(workflowSection).not.toContain("Service-only occurrence review");
+    expect(workflowSection).not.toContain("Task-only elevated follow-up");
+    expect(serviceSection).toContain("Service-only occurrence review");
+    expect(serviceSection).not.toContain("Workflow-only inventory review");
+    expect(serviceSection).not.toContain("Task-only elevated follow-up");
+    expect(taskSection).toContain("Task-only elevated follow-up");
+    expect(taskSection).not.toContain("Workflow-only inventory review");
+    expect(taskSection).not.toContain("Service-only occurrence review");
+  });
+
   it("uses only the accepted Service loader with no direct Service or Task query", async () => {
     const lookup = createSupabaseCampaignLookup([]);
     mocks.getCurrentContext.mockResolvedValueOnce({

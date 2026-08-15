@@ -256,6 +256,70 @@ select ok(pg_catalog.strpos(pg_catalog.pg_get_function_result('public.get_servic
 select ok(pg_catalog.strpos(pg_catalog.pg_get_function_result('public.get_service_operational_attention(uuid,integer)'::regprocedure),'artwork')=0,'DTO exposes no advertising or artwork evidence');
 select ok((select pg_catalog.string_agg(row_to_json(attention)::text,' ') not like '%b5900000-%' and pg_catalog.string_agg(row_to_json(attention)::text,' ') not like '%b5300000-%' from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') as attention),'display and DTO disclose neither Task nor Membership UUIDs');
 
+reset role;
+create temporary table g5c_attention_identity as
+select attention_key
+from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001')
+where subject_id='b5800000-0000-4000-8000-000000000001';
+grant select on g5c_attention_identity to authenticated;
+insert into public.tasks(
+  id,organization_id,title,status,priority,assignee_membership_id,
+  created_by_membership_id,completed_at,canceled_at,related_entity_type,
+  related_entity_id,origin
+) values (
+  'b5900000-0000-4000-8000-000000000010','b5200000-0000-4000-8000-000000000001',
+  'G5C active identity handoff','open','normal',null,
+  'b5300000-0000-4000-8000-000000000001',null,null,
+  'service_obligation_occurrence','b5800000-0000-4000-8000-000000000001',
+  'service_occurrence'
+);
+set local role authenticated;
+select is(
+  (select attention_key from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000001'),
+  (select attention_key from g5c_attention_identity),
+  'active Task handoff does not change occurrence attention identity'
+);
+select ok(
+  (select count(*)=1 and pg_catalog.bool_and(has_active_task_handoff) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000001'),
+  'active Task handoff retains exactly one occurrence attention row'
+);
+reset role;
+update public.tasks
+set status='completed', completed_at=now()
+where id='b5900000-0000-4000-8000-000000000010';
+set local role authenticated;
+select is(
+  (select attention_key from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000001'),
+  (select attention_key from g5c_attention_identity),
+  'Task completion does not change unresolved occurrence attention identity'
+);
+select ok(
+  (select count(*)=1 and not pg_catalog.bool_or(has_active_task_handoff) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000001'),
+  'Task completion retains one occurrence row without active handoff context'
+);
+reset role;
+insert into public.tasks(
+  id,organization_id,title,status,priority,assignee_membership_id,
+  created_by_membership_id,completed_at,canceled_at,related_entity_type,
+  related_entity_id,origin
+) values (
+  'b5900000-0000-4000-8000-000000000011','b5200000-0000-4000-8000-000000000001',
+  'G5C active identity re-handoff','in_progress','normal',null,
+  'b5300000-0000-4000-8000-000000000001',null,null,
+  'service_obligation_occurrence','b5800000-0000-4000-8000-000000000001',
+  'service_occurrence'
+);
+set local role authenticated;
+select is(
+  (select attention_key from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000001'),
+  (select attention_key from g5c_attention_identity),
+  're-handoff does not change unresolved occurrence attention identity'
+);
+select ok(
+  (select count(*)=1 and pg_catalog.bool_and(has_active_task_handoff) and pg_catalog.bool_and(active_task_handoff_title='G5C active identity re-handoff') from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000001'),
+  're-handoff retains exactly one occurrence row with current active context'
+);
+
 set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000002';
 select is((select count(*) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001')),9::bigint,'Administrator receives equivalent organization-wide attention');
 select ok((select pg_catalog.bool_and(can_act) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001')),'Administrator receives advisory direct occurrence action');

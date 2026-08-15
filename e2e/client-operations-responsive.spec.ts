@@ -25,6 +25,26 @@ async function expectNoHorizontalViewportOverflow(page: Page) {
 }
 
 test.describe("Client Operations responsive QA", () => {
+  test("Command Center keeps all three attention domains distinct at mobile width", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await signIn(page);
+
+    const summary = page.getByRole("heading", {
+      level: 1,
+      name: "Operations Command Center",
+    }).locator("..");
+    await expect(summary.locator("article")).toHaveCount(3);
+    await expect(summary.getByText("Workflow Attention", { exact: true })).toBeVisible();
+    await expect(summary.getByText("Service Operational Attention", { exact: true })).toBeVisible();
+    await expect(summary.getByText("Task Follow-Up", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Workflow Attention" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Service Operational Attention" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Task Follow-Up" })).toBeVisible();
+    await expect(page.getByText("No service work needs attention right now.")).toBeVisible();
+    await expectHealthyPage(page);
+    await expectNoHorizontalViewportOverflow(page);
+  });
+
   test("Client directory is stable and accessible on desktop", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
