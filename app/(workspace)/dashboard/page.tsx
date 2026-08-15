@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ServiceOperationalAttentionSection } from "@/components/dashboard/service-operational-attention-section";
 import { TaskFollowUpSection } from "@/components/dashboard/task-follow-up-section";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
@@ -18,10 +19,12 @@ import {
 } from "@/lib/operational-summary";
 import { ApplicationQueryError, requireQueryData } from "@/lib/query";
 import { canManageFirstSlice } from "@/lib/security";
+import { loadServiceOperationalAttention } from "@/lib/service-operational-attention";
 import { loadTaskOperationalFollowUp } from "@/lib/task-operational-follow-up";
 import { loadTaskAssignableMembersForCreation } from "@/lib/task-read-model";
 
 const ATTENTION_LIMIT = 100;
+const SERVICE_ATTENTION_LIMIT = 100;
 const TASK_FOLLOW_UP_LIMIT = 100;
 const AFFECTED_CAMPAIGN_LIMIT = 10;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -179,8 +182,15 @@ function partitionAttention(rows: OperationalAttention[]) {
 export default async function Dashboard() {
 	const { supabase, organizationId, membership } = await getCurrentContext();
 
-	const [attention, summary, taskFollowUp, assignableMembers] = await Promise.all([
+	const [
+		attention,
+		serviceAttention,
+		summary,
+		taskFollowUp,
+		assignableMembers,
+	] = await Promise.all([
 		loadOperationalAttention(ATTENTION_LIMIT),
+		loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT),
 		loadOperationalSummary(),
 		loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
 		loadTaskAssignableMembersForCreation(),
@@ -203,8 +213,13 @@ export default async function Dashboard() {
 	const campaignsAffected = groupAffectedCampaigns(attention, namesByCampaignId);
 	const isSalesperson = membership.role === "salesperson";
 	const isTruncated = attention.length === ATTENTION_LIMIT;
+	const isServiceAttentionTruncated =
+		serviceAttention.length === SERVICE_ATTENTION_LIMIT;
 	const isTaskFollowUpTruncated = taskFollowUp.length === TASK_FOLLOW_UP_LIMIT;
 	const attentionCountLabel = isTruncated ? "100+" : String(attention.length);
+	const serviceAttentionCountLabel = isServiceAttentionTruncated
+		? "100+"
+		: String(serviceAttention.length);
 	const taskFollowUpCountLabel = isTaskFollowUpTruncated ? "100+" : String(taskFollowUp.length);
 
 	return (
@@ -216,10 +231,14 @@ export default async function Dashboard() {
 					<p className="mt-2 text-sm text-slate-600">
 						What needs attention across your current work.
 					</p>
-					<div className="mt-4 grid gap-3 sm:grid-cols-2">
+					<div className="mt-4 grid gap-3 sm:grid-cols-3">
 						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
 							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Workflow Attention</p>
 							<p className="mt-2 text-2xl font-black tracking-tight">{attentionCountLabel}</p>
+						</article>
+						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Service Operational Attention</p>
+							<p className="mt-2 text-2xl font-black tracking-tight">{serviceAttentionCountLabel}</p>
 						</article>
 						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
 							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Task Follow-Up</p>
@@ -264,6 +283,11 @@ export default async function Dashboard() {
 						/>
 					) : null}
 				</section>
+
+				<ServiceOperationalAttentionSection
+					rows={serviceAttention}
+					isTruncated={isServiceAttentionTruncated}
+				/>
 
 				<TaskFollowUpSection
 					rows={taskFollowUp}

@@ -5,11 +5,13 @@ vi.mock("server-only", () => ({}));
 
 import type { OperationalAttention } from "@/lib/operational-attention";
 import type { OperationalSummary } from "@/lib/operational-summary";
+import type { ServiceOperationalAttention } from "@/lib/service-operational-attention";
 import type { TaskOperationalFollowUp } from "@/lib/task-operational-follow-up";
 
 const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadOperationalAttention: vi.fn(),
+  loadServiceOperationalAttention: vi.fn(),
   loadOperationalSummary: vi.fn(),
   loadTaskOperationalFollowUp: vi.fn(),
   loadTaskAssignableMembersForCreation: vi.fn(),
@@ -20,6 +22,9 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/operational-attention", () => ({
   loadOperationalAttention: mocks.loadOperationalAttention,
+}));
+vi.mock("@/lib/service-operational-attention", () => ({
+  loadServiceOperationalAttention: mocks.loadServiceOperationalAttention,
 }));
 vi.mock("@/lib/operational-summary", () => ({
   loadOperationalSummary: mocks.loadOperationalSummary,
@@ -48,6 +53,9 @@ import Dashboard from "./page";
 const organizationId = "00000000-0000-4000-8000-000000000001";
 const campaignA = "00000000-0000-4000-8000-000000000111";
 const campaignB = "00000000-0000-4000-8000-000000000112";
+const clientId = "20000000-0000-4000-8000-000000000001";
+const clientServiceId = "30000000-0000-4000-8000-000000000001";
+const obligationId = "40000000-0000-4000-8000-000000000001";
 
 function attention(
   overrides: Partial<OperationalAttention> = {},
@@ -87,6 +95,32 @@ function summary(
     displayLabel: "Active campaigns",
     count: "4",
     countNumber: 4,
+    ...overrides,
+  };
+}
+
+function serviceAttention(
+  overrides: Partial<ServiceOperationalAttention> = {},
+): ServiceOperationalAttention {
+  return {
+    attentionKey: `soa1_${"a".repeat(64)}`,
+    conditionCode: "service_occurrence_overdue",
+    severity: "action_required",
+    queueScope: "organization",
+    subject: {
+      type: "service_obligation_occurrence",
+      id: "50000000-0000-4000-8000-000000000001",
+    },
+    navigation: { clientId, clientServiceId, serviceObligationId: obligationId },
+    display: {
+      title: "Monthly Website Review is overdue",
+      detail: "Atlas Client · Website Care · scheduled 2026-08-12",
+    },
+    scheduledOn: "2026-08-12",
+    daysRelative: -2,
+    activeTaskHandoff: null,
+    actionCode: "service_obligation_review",
+    canAct: true,
     ...overrides,
   };
 }
@@ -198,6 +232,7 @@ beforeEach(() => {
       },
     }),
   ]);
+  mocks.loadServiceOperationalAttention.mockResolvedValue([serviceAttention()]);
 
   mocks.loadOperationalSummary.mockResolvedValue([
     summary(),
@@ -232,6 +267,8 @@ describe("dashboard command center page", () => {
 
     expect(mocks.loadOperationalAttention).toHaveBeenCalledTimes(1);
     expect(mocks.loadOperationalAttention).toHaveBeenCalledWith(100);
+    expect(mocks.loadServiceOperationalAttention).toHaveBeenCalledTimes(1);
+    expect(mocks.loadServiceOperationalAttention).toHaveBeenCalledWith(100);
     expect(mocks.loadOperationalSummary).toHaveBeenCalledTimes(1);
     expect(mocks.loadTaskOperationalFollowUp).toHaveBeenCalledTimes(1);
     expect(mocks.loadTaskOperationalFollowUp).toHaveBeenCalledWith(100);
@@ -336,10 +373,87 @@ describe("dashboard command center page", () => {
 
     const html = await renderPage();
     expect(html).toContain("Workflow Attention");
+    expect(html).toContain("Service Operational Attention");
     expect(html).toContain("Task Follow-Up");
     expect(html).toContain("Overdue task");
     expect(html).toContain("Inactive task");
     expect(html).not.toContain("Needs Attention =");
+  });
+
+  it("keeps Service Operational Attention separate from F1 and F6A", async () => {
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([
+      serviceAttention({
+        activeTaskHandoff: {
+          status: "in_progress",
+          title: "Coordinate the monthly review",
+          assigneeDisplayName: "Atlas Owner",
+        },
+      }),
+      serviceAttention({
+        attentionKey: `soa1_${"b".repeat(64)}`,
+        conditionCode: "service_occurrence_due_today",
+        subject: {
+          type: "service_obligation_occurrence",
+          id: "50000000-0000-4000-8000-000000000002",
+        },
+        display: {
+          title: "Weekly Website Check is due today",
+          detail: "Atlas Client · Website Care · scheduled 2026-08-14",
+        },
+        scheduledOn: "2026-08-14",
+        daysRelative: 0,
+      }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toContain("Workflow Attention");
+    expect(html).toContain("Service Operational Attention");
+    expect(html).toContain("Task Follow-Up");
+    expect(html).toContain("Monthly Website Review is overdue");
+    expect(html).toContain("Weekly Website Check is due today");
+    expect(html).toContain("Coordinate the monthly review");
+    expect(html).not.toContain("Create occurrence task");
+  });
+
+  it("uses only the accepted Service loader with no direct Service or Task query", async () => {
+    const lookup = createSupabaseCampaignLookup([]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000010",
+        role: "owner",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+    mocks.loadOperationalAttention.mockResolvedValueOnce([]);
+
+    await renderPage();
+
+    expect(mocks.loadServiceOperationalAttention).toHaveBeenCalledTimes(1);
+    expect(lookup.fromQuery).not.toHaveBeenCalled();
+  });
+
+  it("follows the existing safe dashboard failure behavior", async () => {
+    mocks.loadServiceOperationalAttention.mockRejectedValueOnce(
+      new Error("safe dashboard query failure"),
+    );
+    await expect(renderPage()).rejects.toThrow("safe dashboard query failure");
+  });
+
+  it("shows Service attention truncation independently", async () => {
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce(
+      Array.from({ length: 100 }, (_, index) => serviceAttention({
+        attentionKey: `soa1_${index.toString(16).padStart(64, "0")}`,
+        subject: {
+          type: "service_obligation_occurrence",
+          id: `50000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        },
+      })),
+    );
+
+    const html = await renderPage();
+    expect(html).toContain("Showing the first 100 Service attention items.");
   });
 
   it("shows the neutral task follow-up truncation state", async () => {
