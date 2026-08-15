@@ -26,6 +26,11 @@ vi.mock("@/components/clients/administration-controls", () => ({
   ClientServiceControls: ({ service }: { service: { canAssignOwner: boolean } }) => service.canAssignOwner
     ? <div>Service administration</div> : null,
 }));
+vi.mock("@/components/clients/service-obligation-controls", () => ({
+  CreateServiceObligationControl: ({ clientServiceId: id }: { clientServiceId: string }) => (
+    <button data-client-service-id={id}>New Obligation</button>
+  ),
+}));
 
 import ClientServiceDetailPage from "./page";
 
@@ -133,6 +138,29 @@ describe("Client Service detail workspace", () => {
     expect(html).not.toContain("No work");
   });
 
+  it.each(["draft", "active", "paused"])(
+    "offers Obligation creation under a %s Client Service",
+    async (status) => {
+      mocks.loadClientService.mockResolvedValue({ ...service, status });
+      const html = await renderPage();
+      expect(html).toContain("New Obligation");
+      expect(html).toContain(`data-client-service-id=\"${serviceId}\"`);
+    },
+  );
+
+  it("blocks Obligation creation under an ended Client Service", async () => {
+    mocks.loadClientService.mockResolvedValue({
+      ...service,
+      status: "ended",
+      canAssignOwner: false,
+      canPause: false,
+      canEnd: false,
+    });
+    const html = await renderPage();
+    expect(html).not.toContain("New Obligation");
+    expect(html).toContain("Ended Client Services cannot accept new Obligations.");
+  });
+
   it("gives Finance a two-read Service detail with no inaccessible operations section", async () => {
     mocks.getCurrentContext.mockResolvedValue({ membership: { role: "finance" } });
     const html = await renderPage();
@@ -168,6 +196,15 @@ describe("Client Service detail workspace", () => {
       const html = await renderPage();
       expect(html).not.toContain("Service administration");
       expect(mocks.loadClientServiceOwnerOptions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["salesperson", "finance"])(
+    "does not expose Obligation creation to %s",
+    async (role) => {
+      mocks.getCurrentContext.mockResolvedValue({ membership: { role } });
+      const html = await renderPage();
+      expect(html).not.toContain("New Obligation");
     },
   );
 

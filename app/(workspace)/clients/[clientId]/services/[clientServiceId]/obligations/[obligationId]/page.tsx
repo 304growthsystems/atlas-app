@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { ServiceObligationControls } from "@/components/clients/service-obligation-controls";
+import {
+  MaterializeServiceOccurrencesControl,
+  ServiceOccurrenceResolutionControls,
+} from "@/components/clients/service-occurrence-controls";
+import { CreateTaskFromServiceOccurrence } from "@/components/tasks/create-task-from-service-occurrence";
 import {
   Breadcrumbs,
   EmptyState,
@@ -82,6 +89,7 @@ export default async function ServiceObligationDetailPage({ params, searchParams
   }
   const [client, service, obligation, occurrences] = result;
   if (!client || !service || !obligation) notFound();
+  const canManageOccurrences = ["owner", "administrator"].includes(membership.role);
 
   return (
     <>
@@ -112,33 +120,40 @@ export default async function ServiceObligationDetailPage({ params, searchParams
           </dl>
         </section>
 
+        <ServiceObligationControls obligation={obligation} />
+
         <section aria-labelledby="occurrences-heading" className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 id="occurrences-heading" className="text-xl font-bold">Occurrences</h2>
               <p className="mt-1 text-sm text-slate-600">Materialized delivery dates in the selected status view.</p>
             </div>
-            <ScopeNavigation
-              label="Occurrence status"
-              selected={occurrenceScope}
-              options={[
-                {
-                  value: "open",
-                  label: "Open",
-                  href: `/clients/${clientId}/services/${clientServiceId}/obligations/${obligationId}`,
-                },
-                {
-                  value: "satisfied",
-                  label: "Satisfied",
-                  href: `/clients/${clientId}/services/${clientServiceId}/obligations/${obligationId}?occurrences=satisfied`,
-                },
-                {
-                  value: "waived",
-                  label: "Waived",
-                  href: `/clients/${clientId}/services/${clientServiceId}/obligations/${obligationId}?occurrences=waived`,
-                },
-              ]}
-            />
+            <div className="flex flex-col gap-3 sm:items-end">
+              <ScopeNavigation
+                label="Occurrence status"
+                selected={occurrenceScope}
+                options={[
+                  {
+                    value: "open",
+                    label: "Open",
+                    href: `/clients/${clientId}/services/${clientServiceId}/obligations/${obligationId}`,
+                  },
+                  {
+                    value: "satisfied",
+                    label: "Satisfied",
+                    href: `/clients/${clientId}/services/${clientServiceId}/obligations/${obligationId}?occurrences=satisfied`,
+                  },
+                  {
+                    value: "waived",
+                    label: "Waived",
+                    href: `/clients/${clientId}/services/${clientServiceId}/obligations/${obligationId}?occurrences=waived`,
+                  },
+                ]}
+              />
+              {canManageOccurrences ? (
+                <MaterializeServiceOccurrencesControl serviceObligationId={obligationId} />
+              ) : null}
+            </div>
           </div>
 
           {occurrences.length > 0 ? (
@@ -150,6 +165,8 @@ export default async function ServiceObligationDetailPage({ params, searchParams
                     <th scope="col" className="px-5 py-3">Status</th>
                     <th scope="col" className="px-5 py-3">Resolved</th>
                     <th scope="col" className="px-5 py-3">Resolution summary</th>
+                    <th scope="col" className="px-5 py-3">Task handoff</th>
+                    <th scope="col" className="px-5 py-3">Occurrence actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -171,6 +188,41 @@ export default async function ServiceObligationDetailPage({ params, searchParams
                         </td>
                         <td className="min-w-64 px-5 py-4 text-slate-700">
                           {occurrence.resolutionSummary ?? "Not recorded"}
+                        </td>
+                        <td className="min-w-72 px-5 py-4 text-slate-700">
+                          {occurrence.hasActiveTaskHandoff ? (
+                            <div className="space-y-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Link
+                                  href={`/tasks/${occurrence.activeHandoffTaskId}`}
+                                  className="font-semibold text-slate-950 underline decoration-slate-300 underline-offset-2"
+                                >
+                                  {occurrence.activeHandoffTaskTitle}
+                                </Link>
+                                <StatusBadge value={occurrence.activeHandoffTaskStatus ?? "open"} />
+                              </div>
+                              <p className="text-xs text-slate-600">
+                                Assignee: {occurrence.activeHandoffAssigneeDisplayName ?? "Unassigned"}
+                              </p>
+                            </div>
+                          ) : occurrence.status === "open"
+                            && ["owner", "administrator"].includes(membership.role) ? (
+                              <CreateTaskFromServiceOccurrence
+                                occurrenceId={occurrence.serviceObligationOccurrenceId}
+                                initialTitle={`${occurrence.obligationTitle} — ${formatDate(occurrence.scheduledOn)}`}
+                              />
+                            ) : (
+                              <span className="text-sm text-slate-500">No active Task handoff</span>
+                            )}
+                        </td>
+                        <td className="min-w-72 px-5 py-4 text-slate-700">
+                          {occurrence.status === "open"
+                            && occurrence.canSatisfy
+                            && occurrence.canWaive ? (
+                              <ServiceOccurrenceResolutionControls
+                                occurrenceId={occurrence.serviceObligationOccurrenceId}
+                              />
+                            ) : <span className="text-sm text-slate-500">No actions available</span>}
                         </td>
                       </tr>
                     );

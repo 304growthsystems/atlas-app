@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ClientServiceControls } from "@/components/clients/administration-controls";
+import { CreateServiceObligationControl } from "@/components/clients/service-obligation-controls";
 import {
   Breadcrumbs,
   EmptyState,
@@ -143,6 +144,13 @@ export default async function ClientServiceDetailPage({ params, searchParams }: 
                 ]}
               />
             </div>
+            {canAdministerService || membership.role === "sales_manager" ? (
+              service.status === "ended" ? (
+                <p className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                  Ended Client Services cannot accept new Obligations.
+                </p>
+              ) : <CreateServiceObligationControl clientServiceId={clientServiceId} />
+            ) : null}
             {obligations.length > 0 ? (
               <div className="grid gap-3">
                 {obligations.map((obligation) => (

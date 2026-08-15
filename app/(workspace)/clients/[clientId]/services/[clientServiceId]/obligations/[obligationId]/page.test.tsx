@@ -21,6 +21,25 @@ vi.mock("@/lib/service-obligations", () => ({
 vi.mock("@/lib/service-obligation-occurrences", () => ({
   loadServiceObligationOccurrences: mocks.loadServiceObligationOccurrences,
 }));
+vi.mock("@/components/tasks/create-task-from-service-occurrence", () => ({
+  CreateTaskFromServiceOccurrence: ({ occurrenceId: id }: { occurrenceId: string }) => (
+    <button data-occurrence-id={id}>Create Task</button>
+  ),
+}));
+vi.mock("@/components/clients/service-obligation-controls", () => ({
+  ServiceObligationControls: ({ obligation: value }: { obligation: typeof obligation }) => (
+    value.canEdit || value.canActivate || value.canRetire
+      ? <div>Obligation administration</div> : null
+  ),
+}));
+vi.mock("@/components/clients/service-occurrence-controls", () => ({
+  MaterializeServiceOccurrencesControl: ({ serviceObligationId: id }: { serviceObligationId: string }) => (
+    <button data-obligation-id={id}>Materialize due occurrences</button>
+  ),
+  ServiceOccurrenceResolutionControls: ({ occurrenceId: id }: { occurrenceId: string }) => (
+    <button data-resolution-occurrence-id={id}>Resolve occurrence</button>
+  ),
+}));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
 import ServiceObligationDetailPage from "./page";
@@ -60,6 +79,11 @@ const occurrence = {
   createdAt: "2028-01-01T00:00:00.000Z",
   canSatisfy: true,
   canWaive: true,
+  hasActiveTaskHandoff: false,
+  activeHandoffTaskId: null,
+  activeHandoffTaskStatus: null,
+  activeHandoffTaskTitle: null,
+  activeHandoffAssigneeDisplayName: null,
 };
 
 async function renderPage(options: {
@@ -185,16 +209,104 @@ describe("Service Obligation detail workspace", () => {
     expect(mocks.loadServiceObligationOccurrences).toHaveBeenCalledOnce();
   });
 
-  it("renders no internal Occurrence ID, Tasks, materialization, or mutation controls", async () => {
+  it("offers the dedicated handoff only for an open occurrence without an active Task", async () => {
+    const html = await renderPage();
+    expect(html).toContain("Create Task");
+    expect(html).toContain(`data-occurrence-id=\"${occurrenceId}\"`);
+
+    mocks.loadServiceObligationOccurrences.mockResolvedValue([{
+      ...occurrence,
+      hasActiveTaskHandoff: true,
+      activeHandoffTaskId: "47000000-0000-4000-8000-000000000001",
+      activeHandoffTaskStatus: "in_progress",
+      activeHandoffTaskTitle: "Review customer website",
+      activeHandoffAssigneeDisplayName: "Atlas Owner",
+    }]);
+    const activeHtml = await renderPage();
+    expect(activeHtml).not.toContain("Create Task");
+    expect(activeHtml).toContain("Review customer website");
+    expect(activeHtml).toContain("in progress");
+    expect(activeHtml).toContain("Atlas Owner");
+    expect(activeHtml).toContain("/tasks/47000000-0000-4000-8000-000000000001");
+  });
+
+  it("does not offer re-handoff for terminal occurrences or unauthorized roles", async () => {
+    mocks.loadServiceObligationOccurrences.mockResolvedValue([{
+      ...occurrence,
+      status: "satisfied",
+      isOverdue: false,
+      satisfiedAt: "2028-02-01T15:30:00.000Z",
+      resolutionSummary: "Done.",
+      canSatisfy: false,
+      canWaive: false,
+    }]);
+    expect(await renderPage({ occurrences: "satisfied" })).not.toContain("Create Task");
+
+    mocks.getCurrentContext.mockResolvedValue({ membership: { role: "sales_manager" } });
+    mocks.loadServiceObligationOccurrences.mockResolvedValue([occurrence]);
+    expect(await renderPage()).not.toContain("Create Task");
+  });
+
+  it("uses authoritative mutation capabilities and hides all controls from a Salesperson", async () => {
+    mocks.getCurrentContext.mockResolvedValue({ membership: { role: "salesperson" } });
+    mocks.loadServiceObligation.mockResolvedValue({
+      ...obligation,
+      canEdit: false,
+      canActivate: false,
+      canRetire: false,
+    });
+    mocks.loadServiceObligationOccurrences.mockResolvedValue([{
+      ...occurrence,
+      canSatisfy: false,
+      canWaive: false,
+    }]);
+    const html = await renderPage();
+    expect(html).not.toContain("Obligation administration");
+    expect(html).not.toContain("Materialize due occurrences");
+    expect(html).not.toContain("Resolve occurrence");
+    expect(html).not.toContain("Create Task");
+  });
+
+  it("shows an active Task independently on a terminal occurrence", async () => {
+    mocks.loadServiceObligationOccurrences.mockResolvedValue([{
+      ...occurrence,
+      status: "waived",
+      isOverdue: false,
+      waivedAt: "2028-02-01T15:30:00.000Z",
+      resolutionSummary: "No longer required.",
+      canSatisfy: false,
+      canWaive: false,
+      hasActiveTaskHandoff: true,
+      activeHandoffTaskId: "47000000-0000-4000-8000-000000000001",
+      activeHandoffTaskStatus: "open",
+      activeHandoffTaskTitle: "Follow up with customer",
+      activeHandoffAssigneeDisplayName: null,
+    }]);
+    const html = await renderPage({ occurrences: "waived" });
+    expect(html).toContain("Follow up with customer");
+    expect(html).toContain("Assignee: Unassigned");
+    expect(html).not.toContain("Create Task");
+    expect(html).not.toContain("Resolve occurrence");
+  });
+
+  it("keeps the occurrence table responsive and labels its controls", async () => {
+    const html = await renderPage();
+    expect(html).toContain("overflow-x-auto");
+    expect(html).toContain('aria-labelledby="occurrences-heading"');
+    expect(html).toContain('aria-label="Occurrence status"');
+  });
+
+  it("does not render internal parent or occurrence IDs as visible text", async () => {
     const html = await renderPage();
     const visibleText = html.replace(/<[^>]+>/g, "");
     for (const id of [clientId, serviceId, obligationId, occurrenceId]) {
       expect(visibleText).not.toContain(id);
     }
-    expect(html).not.toContain(occurrenceId);
     for (const forbidden of [
-      "Create Task", "Task handoff", ">Materialize<", "Satisfy occurrence",
+      ">Materialize<", "Satisfy occurrence",
       "Waive occurrence", "<button",
-    ]) expect(html).not.toContain(forbidden);
+    ]) {
+      if (forbidden !== "<button") expect(html).not.toContain(forbidden);
+    }
   });
 });
