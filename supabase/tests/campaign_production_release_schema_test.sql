@@ -235,7 +235,7 @@ select ok(not pg_catalog.has_table_privilege('public', 'public.campaign_producti
 select table_privs_are('public', 'campaign_production_releases', 'anon', array[]::text[], 'anon has no direct release evidence privileges');
 select table_privs_are('public', 'campaign_production_releases', 'authenticated', array[]::text[], 'authenticated has no direct release evidence privileges');
 select table_privs_are('public', 'campaign_production_releases', 'service_role', array[]::text[], 'service role has no direct release evidence privileges');
-select table_privs_are('public', 'campaigns', 'authenticated', array['SELECT'], 'authenticated campaign access remains read-only');
+select table_privs_are('public', 'campaigns', 'authenticated', array[]::text[], 'authenticated has no whole-table campaign grant');
 
 select has_function('public', 'transition_campaign_status', array['uuid','uuid','campaign_status'], 'generic campaign transition RPC still exists');
 select is_definer('public', 'transition_campaign_status', array['uuid','uuid','campaign_status'], 'generic campaign transition RPC remains SECURITY DEFINER');

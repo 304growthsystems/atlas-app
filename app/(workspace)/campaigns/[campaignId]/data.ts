@@ -5,9 +5,9 @@ import { notFound } from "next/navigation";
 import { getCurrentContext } from "@/lib/auth";
 import {
   loadCampaignAdvertiserOptions,
-  loadCampaignPlacementContext,
 } from "@/lib/legacy-advertising-read-models";
-import { requireQueryData } from "@/lib/query";
+import { ApplicationQueryError, requireQueryData } from "@/lib/query";
+import { isCanonicalUuid } from "@/lib/validation";
 
 export type CampaignDetailRecord = {
   id: string;
@@ -18,9 +18,9 @@ export type CampaignDetailRecord = {
   publication_date: string;
   mailing_quantity: number;
   configured_slot_count: number;
-  standard_slot_price_cents: number;
-  estimated_printing_cost_cents: number;
-  estimated_postage_cost_cents: number;
+  standard_slot_price_cents: number | null;
+  estimated_printing_cost_cents: number | null;
+  estimated_postage_cost_cents: number | null;
   category_exclusivity_enabled: boolean;
   sales_deadline: string;
   artwork_deadline: string;
@@ -34,7 +34,7 @@ export type CampaignSlotRecord = {
   identifier: string;
   side_or_section: string;
   status: string;
-  standard_price_cents: number;
+  standard_price_cents: number | null;
 };
 
 export type CampaignAdvertiserOption = {
@@ -49,6 +49,14 @@ export type CampaignPlacementRecord = {
   status: string;
   advertisers: { name: string } | Array<{ name: string }> | null;
   opportunities: { stage: string } | Array<{ stage: string }> | null;
+  confirmation_state:
+    | "eligible"
+    | "payment_required"
+    | "financial_review"
+    | "state_changed"
+    | "not_authorized"
+    | "confirmed"
+    | null;
 };
 
 export type CampaignDetailPageData = {
@@ -59,36 +67,153 @@ export type CampaignDetailPageData = {
   membershipRole: string;
 };
 
+type RpcClient = {
+  rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{
+    data: unknown;
+    error: unknown;
+  }>;
+};
+
+const campaignKeys = [
+  "id", "name", "territory", "status", "product_type", "publication_date",
+  "mailing_quantity", "configured_slot_count", "standard_slot_price_cents",
+  "estimated_printing_cost_cents", "estimated_postage_cost_cents",
+  "category_exclusivity_enabled", "sales_deadline", "artwork_deadline",
+  "proof_deadline", "print_deadline", "currency",
+] as const;
+const slotKeys = [
+  "id", "identifier", "side_or_section", "status", "standard_price_cents",
+] as const;
+const placementKeys = [
+  "id", "campaign_slot_id", "sale_price_cents", "status", "advertiser_name",
+  "opportunity_stage", "confirmation_state",
+] as const;
+const confirmationStates = new Set([
+  "eligible", "payment_required", "financial_review", "state_changed",
+  "not_authorized", "confirmed",
+]);
+
+function object(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function exact(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  const row = object(value);
+  return row !== null && Object.keys(row).length === keys.length
+    && keys.every((key) => Object.hasOwn(row, key));
+}
+
+function text(value: unknown, max = 200): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= max;
+}
+
+function nonnegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function nullableMoney(value: unknown): value is number | null {
+  return value === null || nonnegativeInteger(value);
+}
+
+function parseCampaignDetail(value: unknown, campaignId: string): {
+  campaign: CampaignDetailRecord;
+  slots: CampaignSlotRecord[];
+  placements: CampaignPlacementRecord[];
+} | null {
+  if (value === null) return null;
+  if (!exact(value, ["campaign", "slots", "placements"])) {
+    throw new ApplicationQueryError("campaign sale detail");
+  }
+  const campaign = value.campaign;
+  if (!exact(campaign, campaignKeys)
+    || campaign.id !== campaignId
+    || !text(campaign.name, 160)
+    || !text(campaign.territory, 160)
+    || !text(campaign.status, 40)
+    || !text(campaign.product_type, 100)
+    || !text(campaign.publication_date, 20)
+    || !nonnegativeInteger(campaign.mailing_quantity)
+    || !nonnegativeInteger(campaign.configured_slot_count)
+    || !nullableMoney(campaign.standard_slot_price_cents)
+    || !nullableMoney(campaign.estimated_printing_cost_cents)
+    || !nullableMoney(campaign.estimated_postage_cost_cents)
+    || typeof campaign.category_exclusivity_enabled !== "boolean"
+    || !text(campaign.sales_deadline, 20)
+    || !text(campaign.artwork_deadline, 20)
+    || !text(campaign.proof_deadline, 20)
+    || !text(campaign.print_deadline, 20)
+    || !text(campaign.currency, 3)
+    || !Array.isArray(value.slots)
+    || value.slots.length > 500
+    || !Array.isArray(value.placements)
+    || value.placements.length > 500) {
+    throw new ApplicationQueryError("campaign sale detail");
+  }
+
+  const slots = value.slots.map((candidate) => {
+    if (!exact(candidate, slotKeys)
+      || !isCanonicalUuid(String(candidate.id))
+      || !text(candidate.identifier, 100)
+      || !text(candidate.side_or_section, 100)
+      || !text(candidate.status, 40)
+      || !nullableMoney(candidate.standard_price_cents)) {
+      throw new ApplicationQueryError("campaign sale detail");
+    }
+    return candidate as CampaignSlotRecord;
+  });
+  const slotIds = new Set(slots.map((slot) => slot.id));
+  const placements = value.placements.map((candidate) => {
+    if (!exact(candidate, placementKeys)
+      || !isCanonicalUuid(String(candidate.id))
+      || !isCanonicalUuid(String(candidate.campaign_slot_id))
+      || !slotIds.has(String(candidate.campaign_slot_id))
+      || !nullableMoney(candidate.sale_price_cents)
+      || !text(candidate.status, 40)
+      || !text(candidate.advertiser_name, 160)
+      || !text(candidate.opportunity_stage, 40)
+      || !(candidate.confirmation_state === null
+        || confirmationStates.has(String(candidate.confirmation_state)))) {
+      throw new ApplicationQueryError("campaign sale detail");
+    }
+    return {
+      id: candidate.id as string,
+      campaign_slot_id: candidate.campaign_slot_id as string,
+      sale_price_cents: candidate.sale_price_cents as number | null,
+      status: candidate.status as string,
+      advertisers: { name: candidate.advertiser_name as string },
+      opportunities: { stage: candidate.opportunity_stage as string },
+      confirmation_state: candidate.confirmation_state as CampaignPlacementRecord["confirmation_state"],
+    };
+  });
+
+  return { campaign: campaign as CampaignDetailRecord, slots, placements };
+}
+
 export async function loadCampaignDetailPageData(
   campaignId: string,
 ): Promise<CampaignDetailPageData> {
+  if (!isCanonicalUuid(campaignId)) notFound();
   const { supabase, organizationId, membership } = await getCurrentContext();
-  const [campaignResponse, slotResponse, advertisers, placements] =
-    await Promise.all([
-      supabase
-        .from("campaigns")
-        .select("*")
-        .eq("organization_id", organizationId)
-        .eq("id", campaignId)
-        .maybeSingle(),
-      supabase
-        .from("campaign_slots")
-        .select("*")
-        .eq("organization_id", organizationId)
-        .eq("campaign_id", campaignId)
-        .order("identifier"),
-      loadCampaignAdvertiserOptions(),
-      loadCampaignPlacementContext(campaignId),
-    ]);
-
-  const campaign = requireQueryData("campaign detail", campaignResponse);
-  if (!campaign) notFound();
+  const [detailResponse, advertisers] = await Promise.all([
+    (supabase as unknown as RpcClient).rpc("get_campaign_sale_detail", {
+      p_org_id: organizationId,
+      p_campaign_id: campaignId,
+    }),
+    loadCampaignAdvertiserOptions(),
+  ]);
+  const detail = parseCampaignDetail(
+    requireQueryData("campaign sale detail", detailResponse),
+    campaignId,
+  );
+  if (!detail) notFound();
 
   return {
-    campaign: campaign as CampaignDetailRecord,
-    slots: requireQueryData("campaign slots", slotResponse) as CampaignSlotRecord[],
+    campaign: detail.campaign,
+    slots: detail.slots,
     advertisers,
-    placements,
+    placements: detail.placements,
     membershipRole: membership.role,
   };
 }

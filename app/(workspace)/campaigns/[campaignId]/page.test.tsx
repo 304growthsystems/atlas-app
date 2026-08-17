@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   campaignCancellationControl: vi.fn(),
   cancellationControl: vi.fn(),
   reserveForm: vi.fn(),
+  confirmSaleForm: vi.fn(),
 }));
 
 vi.mock("./data", () => ({
@@ -68,6 +69,12 @@ vi.mock("@/components/campaigns/reserve-form", () => ({
   ReserveForm: (props: unknown) => {
     mocks.reserveForm(props);
     return <div>Reserve slot control</div>;
+  },
+}));
+vi.mock("@/components/campaigns/confirm-sale-form", () => ({
+  ConfirmSaleForm: (props: unknown) => {
+    mocks.confirmSaleForm(props);
+    return <div>Confirm Sale control</div>;
   },
 }));
 
@@ -125,6 +132,7 @@ function detailData(
         status: "confirmed",
         advertisers: { name: "Atlas Dental" },
         opportunities: { stage: "closed_won" },
+        confirmation_state: "confirmed",
       },
     ],
     membershipRole: "owner",
@@ -396,6 +404,94 @@ describe("campaign detail page", () => {
     expect(html).toContain("Payment requirement not satisfied");
     expect(html).toContain("One or more payment requirements are not yet satisfied.");
     expect(html).not.toContain("USD 100.00");
+  });
+
+  it("renders no campaign, slot, placement, or derived financial values for Designer-safe data", async () => {
+    const safe = detailData({ membershipRole: "designer" });
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce({
+      ...safe,
+      campaign: {
+        ...safe.campaign,
+        standard_slot_price_cents: null,
+        estimated_printing_cost_cents: null,
+        estimated_postage_cost_cents: null,
+      },
+      slots: safe.slots.map((slot) => ({ ...slot, standard_price_cents: null })),
+      placements: safe.placements.map((placement) => ({
+        ...placement,
+        sale_price_cents: null,
+        confirmation_state: null,
+      })),
+    });
+
+    const html = await renderPage();
+
+    for (const label of [
+      "Standard slot price", "Printing cost", "Postage cost",
+      "Estimated gross revenue", "Reserved revenue",
+      "Remaining inventory value", "Gross margin estimate", "Sale price",
+    ]) expect(html).not.toContain(label);
+    expect(html).not.toContain("$250.00");
+    expect(mocks.confirmSaleForm).not.toHaveBeenCalled();
+  });
+
+  it("shows Confirm Sale only for an eligible reserved placement", async () => {
+    const page = detailData();
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce({
+      ...page,
+      campaign: { ...page.campaign, status: "selling" },
+      slots: [{ ...page.slots[0], status: "reserved" }],
+      placements: [{
+        ...page.placements[0],
+        status: "reserved",
+        opportunities: { stage: "reserved" },
+        confirmation_state: "eligible",
+      }],
+    });
+
+    const html = await renderPage();
+
+    expect(html).toContain("Confirm Sale control");
+    expect(mocks.confirmSaleForm).toHaveBeenCalledWith({
+      placementId: "41111111-1111-4111-8111-111111111111",
+      advertiserName: "Atlas Dental",
+      slotIdentifier: "A-01",
+    });
+  });
+
+  it("explains payment gating and renders the confirmed Sold/Won business result", async () => {
+    const page = detailData();
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce({
+      ...page,
+      campaign: { ...page.campaign, status: "selling" },
+      slots: [{ ...page.slots[0], status: "reserved" }],
+      placements: [{
+        ...page.placements[0],
+        status: "reserved",
+        opportunities: { stage: "reserved" },
+        confirmation_state: "payment_required",
+      }],
+    });
+    let html = await renderPage();
+    expect(html).toContain("Confirm Sale becomes available after the full payment requirement is satisfied.");
+    expect(html).toContain("Manage payment");
+    expect(mocks.confirmSaleForm).not.toHaveBeenCalled();
+
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce({
+      ...page,
+      placements: [{
+        ...page.placements[0],
+        opportunities: { stage: "won" },
+        confirmation_state: "confirmed",
+      }],
+    });
+    html = await renderPage();
+    expect(html).toContain("Sale confirmed.");
+    expect(html).toContain("Atlas Dental owns A-01.");
+    expect(html).toContain("Placement Confirmed");
+    expect(html).toContain("Slot Sold");
+    expect(html).toContain("Opportunity Won");
+    expect(html).toContain("obtain or complete artwork");
   });
 
   it("shows safe historical release timing even after the campaign advances later", async () => {

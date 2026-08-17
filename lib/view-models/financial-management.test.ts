@@ -386,6 +386,36 @@ describe("financial management loader", () => {
     expect(page.canWaivePaymentRequirements).toBe(false);
   });
 
+  it("normalizes safe PostgREST bigint numbers before strict validation", async () => {
+    const placement = basePlacementRow();
+    const { supabase } = createSupabaseStub({
+      list_placement_financial_statuses: {
+        data: [{
+          ...placement,
+          sale_price_cents: 10000,
+          gross_allocated_amount_cents: 0,
+          cleared_allocated_amount_cents: 0,
+          reversed_amount_cents: 0,
+          net_cleared_allocated_amount_cents: 0,
+        }],
+        error: null,
+      },
+      list_payment_receipt_summaries: { data: [], error: null },
+      list_payment_allocation_summaries: { data: [], error: null },
+      list_payment_advertiser_options: { data: [baseAdvertiserOptionRow()], error: null },
+    });
+    mockedGetCurrentContext.mockResolvedValue({
+      supabase,
+      organizationId,
+      membership: { id: "00000000-0000-4000-8000-000000000010", role: "owner", status: "active" },
+    } as never);
+
+    const page = await loadFinancialManagementPageData();
+
+    expect(page.placements[0]?.salePrice.cents).toBe("10000");
+    expect(page.placements[0]?.totals.netClearedCents).toBe("0");
+  });
+
   it.each([
     ["owner", true],
     ["administrator", true],

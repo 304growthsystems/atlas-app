@@ -1,9 +1,10 @@
 "use server";
 import { redirect } from "next/navigation"; import { revalidatePath } from "next/cache"; import { createClient } from "@/lib/supabase/server"; import { getCurrentContext } from "@/lib/auth";
-import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkPrintReadyReleaseResultSchema,artworkPrintReadyReleaseSchema,artworkRequestSchema,artworkReviewResultSchema,artworkReviewSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
+import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkPrintReadyReleaseResultSchema,artworkPrintReadyReleaseSchema,artworkRequestSchema,artworkReviewResultSchema,artworkReviewSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canConfirmReservedPlacement,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
 import {
   allocatePaymentReceiptSchema,
   clearPaymentReceiptSchema,
+  confirmReservedPlacementSchema,
   ensurePlacementPaymentRequirementSchema,
   pathKeyedValidationErrors,
   paymentAllocationResultSchema,
@@ -2242,6 +2243,24 @@ export type EnsurePlacementPaymentRequirementInput = {
   placementId: string;
 };
 
+export type ConfirmReservedPlacementInput = {
+  placementId: string;
+  operationId: string;
+};
+
+export type PlacementConfirmationActionResult =
+  | {
+      ok: true;
+      message: string;
+      replayed: boolean;
+      refreshRecommended: true;
+    }
+  | {
+      ok: false;
+      message: string;
+      refreshRecommended: boolean;
+    };
+
 export type RecordPaymentReceiptInput = {
   operationId: string;
   advertiserId: string;
@@ -2504,6 +2523,141 @@ const requirementResultFields = [
   "requirement_basis",
   "replayed",
 ] as const;
+
+const placementConfirmationResultFields = [
+  "placement_id",
+  "campaign_id",
+  "campaign_slot_id",
+  "previous_placement_status",
+  "current_placement_status",
+  "previous_slot_status",
+  "current_slot_status",
+  "placement_confirmation_id",
+  "confirmed_at",
+  "replayed",
+] as const;
+
+function placementConfirmationFailure(
+  message: string,
+  refreshRecommended = false,
+): PlacementConfirmationActionResult {
+  return { ok: false, message, refreshRecommended };
+}
+
+function mapPlacementConfirmationError(
+  error: unknown,
+): PlacementConfirmationActionResult {
+  const message = typeof error === "object" && error !== null && "message" in error
+    ? String(error.message)
+    : "";
+
+  if (message.includes("PLACEMENT_CONFIRMATION_PAYMENT_REQUIREMENT_MISSING")
+    || message.includes("PLACEMENT_CONFIRMATION_PAYMENT_NOT_SATISFIED")) {
+    return placementConfirmationFailure(
+      "Confirm Sale is available after the full payment requirement is satisfied.",
+      true,
+    );
+  }
+  if (message.includes("PLACEMENT_CONFIRMATION_FINANCIAL_EVIDENCE_CONFLICT")) {
+    return placementConfirmationFailure(
+      "Financial evidence needs administrative review before this sale can be confirmed.",
+      true,
+    );
+  }
+  if (message.includes("PLACEMENT_ALREADY_CONFIRMED")) {
+    return placementConfirmationFailure(
+      "This sale is already confirmed. Refresh to see the current result.",
+      true,
+    );
+  }
+  if (message.includes("PLACEMENT_CONFIRMATION_NOT_AUTHORIZED")
+    || message.includes("PLACEMENT_CONFIRMATION_TRUSTED_CONTEXT_INVALID")
+    || message.includes("AUTH_REQUIRED")) {
+    return placementConfirmationFailure(
+      "You are no longer authorized to confirm this sale.",
+      true,
+    );
+  }
+  if (message.includes("PLACEMENT_CONFIRMATION_CAMPAIGN_STATUS_INVALID")
+    || message.includes("PLACEMENT_CONFIRMATION_SOURCE_STATUS_INVALID")
+    || message.includes("PLACEMENT_CONFIRMATION_SLOT_STATUS_INVALID")
+    || message.includes("PLACEMENT_CONFIRMATION_RELATIONSHIP_CONFLICT")
+    || message.includes("PLACEMENT_CONFIRMATION_CONCURRENT_STATE_CHANGE")
+    || message.includes("PLACEMENT_NOT_FOUND")) {
+    return placementConfirmationFailure(
+      "The reservation changed and can no longer be confirmed from this view.",
+      true,
+    );
+  }
+  if (message.includes("PLACEMENT_CONFIRMATION_OPERATION_CONFLICT")) {
+    return placementConfirmationFailure(
+      "This confirmation attempt no longer matches the reservation. Try again.",
+      true,
+    );
+  }
+  return placementConfirmationFailure(
+    "The sale could not be confirmed safely. Refresh and try again.",
+    true,
+  );
+}
+
+export async function confirmReservedPlacement(
+  input: ConfirmReservedPlacementInput,
+): Promise<PlacementConfirmationActionResult> {
+  const parsed = confirmReservedPlacementSchema.safeParse(input);
+  if (!parsed.success) {
+    return placementConfirmationFailure("The sale confirmation request is invalid.");
+  }
+
+  try {
+    const { supabase, organizationId, membership } = await getCurrentContext();
+    if (!canConfirmReservedPlacement(membership.role)) {
+      return placementConfirmationFailure(
+        "You are not authorized to confirm this sale.",
+      );
+    }
+    const { data, error } = await supabase.rpc("confirm_reserved_placement", {
+      p_org_id: organizationId,
+      p_placement_id: parsed.data.placementId,
+      p_operation_id: parsed.data.operationId,
+    });
+    if (error) return mapPlacementConfirmationError(error);
+
+    const rows = Array.isArray(data) ? data : data ? [data] : [];
+    const row = rows[0];
+    if (rows.length !== 1
+      || !hasExactOwnDataKeys(row, placementConfirmationResultFields)
+      || Object.keys(row).length !== placementConfirmationResultFields.length
+      || row.placement_id !== parsed.data.placementId
+      || !isCanonicalUuid(String(row.campaign_id))
+      || !isCanonicalUuid(String(row.campaign_slot_id))
+      || row.previous_placement_status !== "reserved"
+      || row.current_placement_status !== "confirmed"
+      || row.previous_slot_status !== "reserved"
+      || row.current_slot_status !== "sold"
+      || !isCanonicalUuid(String(row.placement_confirmation_id))
+      || !isCanonicalIsoTimestamp(row.confirmed_at)
+      || typeof row.replayed !== "boolean") {
+      return placementConfirmationFailure(
+        "The sale changed but its authoritative result was unavailable.",
+        true,
+      );
+    }
+
+    revalidatePath(`/campaigns/${row.campaign_id}`);
+    revalidatePath("/campaigns");
+    revalidatePath("/payments");
+    revalidatePath("/dashboard");
+    return {
+      ok: true,
+      message: "Sale confirmed.",
+      replayed: row.replayed,
+      refreshRecommended: true,
+    };
+  } catch (error) {
+    return mapPlacementConfirmationError(error);
+  }
+}
 
 export async function ensurePlacementPaymentRequirement(
   input: EnsurePlacementPaymentRequirementInput,

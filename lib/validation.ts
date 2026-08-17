@@ -650,6 +650,13 @@ export const ensurePlacementPaymentRequirementSchema = z
   })
   .strict();
 
+export const confirmReservedPlacementSchema = z
+  .object({
+    placementId: z.uuid("Select a valid placement."),
+    operationId: z.uuid("The confirmation operation is invalid."),
+  })
+  .strict();
+
 export const recordPaymentReceiptSchema = z
   .object({
     operationId: z.uuid("The payment operation is invalid."),

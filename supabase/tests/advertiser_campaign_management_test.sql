@@ -105,7 +105,7 @@ select throws_ok($$select public.update_advertiser_with_details('21000000-0000-0
 -- This pre-G1B regression suite inspects authoritative rows while exercising
 -- authenticated commands. Recreate its historical read fixture transaction-
 -- locally; G1B cutover is asserted independently in its dedicated suite.
-grant select on public.advertisers,public.advertiser_contacts,public.advertiser_locations,public.opportunities,public.placements to authenticated;
+grant select on public.advertisers,public.advertiser_contacts,public.advertiser_locations,public.campaigns,public.campaign_slots,public.opportunities,public.placements to authenticated;
 create policy test_legacy_advertisers_read on public.advertisers for select to authenticated using(public.is_internal_org_member(organization_id));
 create policy test_legacy_contacts_read on public.advertiser_contacts for select to authenticated using(public.is_internal_org_member(organization_id));
 create policy test_legacy_locations_read on public.advertiser_locations for select to authenticated using(public.is_internal_org_member(organization_id));

@@ -216,6 +216,7 @@ export interface FinancialManagementEmptyState {
 
 export interface FinancialManagementPageData {
   canWaivePaymentRequirements: boolean;
+  canConfirmSales: boolean;
   placements: PlacementFinancialStatusViewModel[];
   receipts: ReceiptViewModel[];
   allocations: AllocationViewModel[];
@@ -719,6 +720,7 @@ export function buildFinancialManagementPageData(input: {
 
   return {
     canWaivePaymentRequirements: false,
+    canConfirmSales: false,
     placements,
     receipts,
     allocations,
@@ -735,11 +737,23 @@ async function loadStrictFinancialRows<T>(
   isRow: (value: unknown) => value is T,
   getId: (row: T) => string,
   organizationId: string,
+  bigintFields: readonly string[] = [],
 ): Promise<T[]> {
-  const rows = requireQueryArrayData(
+  const rawRows = requireQueryArrayData(
     operation,
     await supabase.rpc(rpcName, { p_org_id: organizationId }),
   );
+  const rows = rawRows.map((value) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+    const row = { ...(value as Record<string, unknown>) };
+    for (const field of bigintFields) {
+      const candidate = row[field];
+      if (typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0) {
+        row[field] = String(candidate);
+      }
+    }
+    return row;
+  });
 
   return validateRows(operation, rows, isRow, getId);
 }
@@ -758,6 +772,11 @@ export async function loadFinancialManagementPageData(): Promise<FinancialManage
     isPlacementFinancialStatusRow,
     (row) => row.placement_id,
     organizationId,
+    [
+      "sale_price_cents", "required_amount_cents",
+      "gross_allocated_amount_cents", "cleared_allocated_amount_cents",
+      "reversed_amount_cents", "net_cleared_allocated_amount_cents",
+    ],
   );
   const receipts = await loadStrictFinancialRows(
     supabase,
@@ -766,6 +785,10 @@ export async function loadFinancialManagementPageData(): Promise<FinancialManage
     isPaymentReceiptSummaryRow,
     (row) => row.receipt_id,
     organizationId,
+    [
+      "gross_amount_cents", "total_allocated_amount_cents",
+      "remaining_allocatable_amount_cents", "allocation_count",
+    ],
   );
   const allocations = await loadStrictFinancialRows(
     supabase,
@@ -774,6 +797,10 @@ export async function loadFinancialManagementPageData(): Promise<FinancialManage
     isPaymentAllocationSummaryRow,
     (row) => row.payment_allocation_id,
     organizationId,
+    [
+      "allocated_amount_cents", "reversed_amount_cents",
+      "remaining_reversible_amount_cents", "reversal_count",
+    ],
   );
   const advertiserOptions = await loadStrictFinancialRows(
     supabase,
@@ -787,6 +814,8 @@ export async function loadFinancialManagementPageData(): Promise<FinancialManage
   return {
     ...buildFinancialManagementPageData({ placements, receipts, allocations, advertiserOptions }),
     canWaivePaymentRequirements:
+      membership.role === "owner" || membership.role === "administrator",
+    canConfirmSales:
       membership.role === "owner" || membership.role === "administrator",
   };
 }

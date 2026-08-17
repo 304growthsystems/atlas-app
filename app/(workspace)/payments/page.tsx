@@ -7,6 +7,7 @@ import { EnsurePaymentRequirementForm } from "@/components/payments/ensure-payme
 import { RecordPaymentReceiptForm } from "@/components/payments/record-payment-receipt-form";
 import { RecordPaymentAllocationReversalForm } from "@/components/payments/record-payment-allocation-reversal-form";
 import { WaivePaymentRequirementForm } from "@/components/payments/waive-payment-requirement-form";
+import { ConfirmSaleForm } from "@/components/campaigns/confirm-sale-form";
 import {
   loadFinancialManagementPageData,
   type FinancialManagementSummary,
@@ -248,6 +249,17 @@ export default async function PaymentsPage() {
                           slotIdentifier={row.slotIdentifier}
                           formattedRequiredAmount={row.requirement.formattedRequiredAmount as string}
                           formattedNetClearedAmount={row.totals.formattedNetCleared}
+                        />
+                      )}
+                      {page.canConfirmSales
+                        && row.placementStatus === "reserved"
+                        && row.requirementSatisfied
+                        && !row.evidenceConflictDetected
+                        && isCanonicalUuid(row.placementId) && (
+                        <ConfirmSaleForm
+                          placementId={row.placementId}
+                          advertiserName={row.advertiserName}
+                          slotIdentifier={row.slotIdentifier}
                         />
                       )}
                     </article>

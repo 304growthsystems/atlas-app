@@ -1,6 +1,7 @@
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { CreateProductionPackageForm } from "@/components/campaigns/create-production-package-form";
+import { ConfirmSaleForm } from "@/components/campaigns/confirm-sale-form";
 import { CampaignCancellationControl, CancellationControl, StatusControl } from "@/components/campaigns/management-controls";
 import { ReleaseCampaignToReadyForPrintForm } from "@/components/campaigns/release-campaign-to-ready-for-print-form";
 import { ReserveForm } from "@/components/campaigns/reserve-form";
@@ -10,7 +11,7 @@ import {
   loadCampaignProductionPackage,
   loadCampaignProductionReadiness,
 } from "@/lib/query";
-import { canCancelCampaign, canManageFirstSlice, permittedCampaignTransitions } from "@/lib/security";
+import { canCancelCampaign, canConfirmReservedPlacement, canManageFirstSlice, permittedCampaignTransitions } from "@/lib/security";
 import { formatCurrency } from "@/lib/money";
 import type { CampaignProductionPackageViewModel } from "@/lib/view-models/campaign-production-package";
 import { loadCampaignDetailPageData, type CampaignPlacementRecord } from "./data";
@@ -49,6 +50,7 @@ export default async function CampaignDetail({
   ]);
 
   const canManage = canManageFirstSlice(membershipRole);
+  const canConfirmSale = canConfirmReservedPlacement(membershipRole);
   const canManageProductionPackage = PRODUCTION_PACKAGE_ROLES.has(membershipRole);
   const canSubmitCampaignToPrinter = canManageProductionPackage;
   const canReleaseCampaignToProduction = canManageProductionPackage;
@@ -76,13 +78,20 @@ export default async function CampaignDetail({
     (total, placement) => total + (placement.sale_price_cents ?? 0),
     0,
   );
-  const grossRevenue = campaign.standard_slot_price_cents * campaign.configured_slot_count;
-  const remaining = campaign.standard_slot_price_cents * available;
-  const margin = grossRevenue
-    - campaign.estimated_printing_cost_cents
-    - campaign.estimated_postage_cost_cents;
+  const hasCampaignFinancials = campaign.standard_slot_price_cents !== null
+    && campaign.estimated_printing_cost_cents !== null
+    && campaign.estimated_postage_cost_cents !== null;
+  const grossRevenue = hasCampaignFinancials
+    ? campaign.standard_slot_price_cents! * campaign.configured_slot_count
+    : null;
+  const remaining = hasCampaignFinancials
+    ? campaign.standard_slot_price_cents! * available
+    : null;
+  const margin = hasCampaignFinancials
+    ? grossRevenue! - campaign.estimated_printing_cost_cents! - campaign.estimated_postage_cost_cents!
+    : null;
 
-  const metrics = [
+  const metrics: Array<readonly [string, string]> = [
     ["Status", formatStatus(campaign.status)],
     ["Product type", campaign.product_type],
     ["Publication", campaign.publication_date],
@@ -91,15 +100,19 @@ export default async function CampaignDetail({
     ["Available", String(available)],
     ["Reserved", String(reserved)],
     ["Confirmed", String(confirmed)],
-    ["Standard slot price", formatCurrency(campaign.standard_slot_price_cents, campaign.currency)],
-    ["Printing cost", formatCurrency(campaign.estimated_printing_cost_cents, campaign.currency)],
-    ["Postage cost", formatCurrency(campaign.estimated_postage_cost_cents, campaign.currency)],
-    ["Estimated gross revenue", formatCurrency(grossRevenue, campaign.currency)],
-    ["Reserved revenue", canSeePlacementPrices ? formatCurrency(reservedRevenue, campaign.currency) : "Not available"],
-    ["Remaining inventory value", formatCurrency(remaining, campaign.currency)],
-    ["Gross margin estimate", formatCurrency(margin, campaign.currency)],
     ["Category exclusivity", campaign.category_exclusivity_enabled ? "Enabled" : "Disabled"],
-  ] as const;
+  ];
+  if (hasCampaignFinancials) {
+    metrics.push(
+      ["Standard slot price", formatCurrency(campaign.standard_slot_price_cents!, campaign.currency)],
+      ["Printing cost", formatCurrency(campaign.estimated_printing_cost_cents!, campaign.currency)],
+      ["Postage cost", formatCurrency(campaign.estimated_postage_cost_cents!, campaign.currency)],
+      ["Estimated gross revenue", formatCurrency(grossRevenue!, campaign.currency)],
+      ["Reserved revenue", formatCurrency(reservedRevenue, campaign.currency)],
+      ["Remaining inventory value", formatCurrency(remaining!, campaign.currency)],
+      ["Gross margin estimate", formatCurrency(margin!, campaign.currency)],
+    );
+  }
 
   const canShowReleaseForm = campaign.status === "proofing"
     && readiness.overallReady
@@ -421,13 +434,56 @@ export default async function CampaignDetail({
                         <p>Advertiser: <strong>{summary?.advertiserName}</strong></p>
                         <p>Placement: <strong className="capitalize">{placement.status}</strong></p>
                         <p>Opportunity: <strong className="capitalize">{summary?.opportunityStage}</strong></p>
-                        {placement.sale_price_cents !== null && <p>Sale price: <strong>{formatCurrency(placement.sale_price_cents, campaign.currency)}</strong></p>}
+                        {canSeePlacementPrices && placement.sale_price_cents !== null && <p>Sale price: <strong>{formatCurrency(placement.sale_price_cents, campaign.currency)}</strong></p>}
+                        {placement.status === "confirmed"
+                          && slot.status === "sold"
+                          && summary?.opportunityStage === "won" && (
+                          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+                            <p className="font-bold">Sale confirmed.</p>
+                            <p>{summary.advertiserName} owns {slot.identifier}.</p>
+                            <p className="mt-1">Placement Confirmed · Slot Sold · Opportunity Won</p>
+                            <p className="mt-2">Next: <a href="/artwork" className="font-semibold underline">obtain or complete artwork</a>.</p>
+                          </div>
+                        )}
+                        {placement.status === "reserved"
+                          && canConfirmSale
+                          && placement.confirmation_state === "eligible" && (
+                          <ConfirmSaleForm
+                            placementId={placement.id}
+                            advertiserName={summary?.advertiserName ?? "Advertiser"}
+                            slotIdentifier={slot.identifier}
+                          />
+                        )}
+                        {placement.status === "reserved"
+                          && canConfirmSale
+                          && placement.confirmation_state === "payment_required" && (
+                          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                            Confirm Sale becomes available after the full payment requirement is satisfied.
+                            {['owner', 'administrator'].includes(membershipRole)
+                              ? <> <a href="/payments" className="font-semibold underline">Manage payment</a>.</>
+                              : " Ask an Owner, Administrator, or Finance user to complete payment."}
+                          </p>
+                        )}
+                        {placement.status === "reserved"
+                          && canConfirmSale
+                          && placement.confirmation_state === "financial_review" && (
+                          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                            Confirm Sale is unavailable while the payment evidence is under review.
+                          </p>
+                        )}
+                        {placement.status === "reserved"
+                          && canConfirmSale
+                          && placement.confirmation_state === "state_changed" && (
+                          <p className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                            This reservation is not currently eligible for sale confirmation. Refresh after resolving its campaign, slot, or opportunity status.
+                          </p>
+                        )}
                         {canManage && !["mailed_or_published", "completed"].includes(campaign.status) && (
                           <CancellationControl placementId={placement.id} campaignId={campaignId} />
                         )}
                       </div>
                     )
-                    : canManage && campaign.status === "selling" && advertisers.length
+                    : canManage && campaign.status === "selling" && advertisers.length && slot.standard_price_cents !== null
                     ? (
                       <ReserveForm
                         campaignId={campaignId}

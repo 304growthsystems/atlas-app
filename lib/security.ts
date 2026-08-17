@@ -13,6 +13,7 @@ export const CAMPAIGN_TRANSITIONS:Record<string,Partial<Record<InternalRole,stri
 export function permittedCampaignTransitions(role:string,status:string):string[]{return isInternalRole(role)?CAMPAIGN_TRANSITIONS[status]?.[role]??[]:[]}
 export function canCancelCampaign(role:string,status:string):boolean{return ["owner","administrator"].includes(role)||role==="sales_manager"&&["draft","selling","artwork_collection"].includes(status)}
 export function canViewCampaignFinancials(role:string):boolean{return ["owner","administrator","finance"].includes(role)}
+export function canConfirmReservedPlacement(role:string):boolean{return ["owner","administrator","sales_manager","salesperson"].includes(role)}
 export const ARTWORK_TRANSITIONS:Record<string,Partial<Record<InternalRole,string[]>>> = {
   not_requested:{},
   requested:{},

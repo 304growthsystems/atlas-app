@@ -9,8 +9,8 @@ select plan(230);
 select policies_are('public','advertisers',array[]::text[],'advertisers have no broad browser policies');
 select policies_are('public','advertiser_contacts',array[]::text[],'contacts have no broad browser policies');
 select policies_are('public','advertiser_locations',array[]::text[],'locations have no broad browser policies');
-select policies_are('public','campaigns',array['campaigns_select_internal'],'campaigns read-only internal');
-select policies_are('public','campaign_slots',array['slots_select_internal'],'slots read-only internal');
+select policies_are('public','campaigns',array['campaigns_select_selected_internal'],'campaigns read-only in the selected workspace');
+select policies_are('public','campaign_slots',array['slots_select_selected_internal'],'slots read-only in the selected workspace');
 select policies_are('public','opportunities',array[]::text[],'opportunities have no broad browser policies');
 select policies_are('public','placements',array[]::text[],'placements have no broad browser policies');
 select policies_are('public','audit_events',array['audit_select_admin'],'audit append-only');
@@ -116,6 +116,10 @@ insert into public.organization_memberships(id,organization_id,user_id,role,stat
  ('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','owner','active'),
  ('30000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000003','advertiser','active'),
  ('30000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','owner','active');
+insert into public.profiles(id,display_name,normalized_email,active_organization_id,status) values
+ ('10000000-0000-0000-0000-000000000001','Owner','owner@example.test','20000000-0000-0000-0000-000000000001','active'),
+ ('10000000-0000-0000-0000-000000000002','Other owner','other@example.test','20000000-0000-0000-0000-000000000002','active'),
+ ('10000000-0000-0000-0000-000000000003','Portal user','portal@example.test','20000000-0000-0000-0000-000000000001','active');
 insert into public.advertisers(id,organization_id,name,normalized_name,category) values
  ('40000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','Tenant A Advertiser','tenant a advertiser','Dental'),
  ('40000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000002','Tenant B Advertiser','tenant b advertiser','Dental'),
@@ -137,7 +141,7 @@ select throws_ok($$insert into public.placements(organization_id,campaign_id,cam
 
 -- Preserve the original Phase A behavioral assertions as a transaction-local
 -- compatibility fixture; G1B separately proves these policies/grants are absent.
-grant select on public.advertisers,public.advertiser_contacts,public.advertiser_locations,public.opportunities,public.placements to authenticated;
+grant select on public.advertisers,public.advertiser_contacts,public.advertiser_locations,public.campaigns,public.campaign_slots,public.opportunities,public.placements to authenticated;
 create policy test_legacy_advertisers_read on public.advertisers for select to authenticated using(public.is_internal_org_member(organization_id));
 create policy test_legacy_contacts_read on public.advertiser_contacts for select to authenticated using(public.is_internal_org_member(organization_id));
 create policy test_legacy_locations_read on public.advertiser_locations for select to authenticated using(public.is_internal_org_member(organization_id));

@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -434,6 +434,109 @@ describe("transitionArtwork", () => {
     });
   });
 
+});
+
+describe("confirmReservedPlacement", () => {
+  const organizationId = "20000000-0000-4000-8000-000000000001";
+  const placementId = "80000000-0000-4000-8000-000000000001";
+  const campaignId = "50000000-0000-4000-8000-000000000001";
+  const slotId = "60000000-0000-4000-8000-000000000001";
+  const operationId = "90000000-0000-4000-8000-000000000001";
+  const resultRow = {
+    placement_id: placementId,
+    campaign_id: campaignId,
+    campaign_slot_id: slotId,
+    previous_placement_status: "reserved",
+    current_placement_status: "confirmed",
+    previous_slot_status: "reserved",
+    current_slot_status: "sold",
+    placement_confirmation_id: "70000000-0000-4000-8000-000000000001",
+    confirmed_at: "2026-08-17T12:00:00.000Z",
+    replayed: false,
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  function arrange(data: unknown = [resultRow], role = "owner") {
+    const rpc = vi.fn().mockResolvedValue({ data, error: null });
+    mocks.context.mockResolvedValue({
+      supabase: { rpc },
+      organizationId,
+      membership: { id: "30000000-0000-4000-8000-000000000001", role },
+    });
+    return rpc;
+  }
+
+  it("calls only the existing authoritative confirmation RPC and revalidates every affected view", async () => {
+    const rpc = arrange();
+
+    await expect(confirmReservedPlacement({ placementId, operationId })).resolves.toEqual({
+      ok: true,
+      message: "Sale confirmed.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("confirm_reserved_placement", {
+      p_org_id: organizationId,
+      p_placement_id: placementId,
+      p_operation_id: operationId,
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([
+      [`/campaigns/${campaignId}`],
+      ["/campaigns"],
+      ["/payments"],
+      ["/dashboard"],
+    ]);
+  });
+
+  it("rejects invalid input and unauthorized UI roles without calling the database", async () => {
+    let rpc = arrange();
+    await expect(confirmReservedPlacement({ placementId: "bad", operationId })).resolves.toMatchObject({
+      ok: false,
+      refreshRecommended: false,
+    });
+    expect(rpc).not.toHaveBeenCalled();
+
+    rpc = arrange([resultRow], "finance");
+    await expect(confirmReservedPlacement({ placementId, operationId })).resolves.toEqual({
+      ok: false,
+      message: "You are not authorized to confirm this sale.",
+      refreshRecommended: false,
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PLACEMENT_CONFIRMATION_PAYMENT_NOT_SATISFIED", "Confirm Sale is available after the full payment requirement is satisfied."],
+    ["PLACEMENT_CONFIRMATION_FINANCIAL_EVIDENCE_CONFLICT", "Financial evidence needs administrative review before this sale can be confirmed."],
+    ["PLACEMENT_CONFIRMATION_NOT_AUTHORIZED", "You are no longer authorized to confirm this sale."],
+    ["PLACEMENT_CONFIRMATION_RELATIONSHIP_CONFLICT", "The reservation changed and can no longer be confirmed from this view."],
+  ])("maps %s to safe business guidance", async (token, safeMessage) => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "55000", message: token, details: "secret constraint" },
+    });
+    mocks.context.mockResolvedValue({
+      supabase: { rpc }, organizationId, membership: { role: "owner" },
+    });
+
+    const result = await confirmReservedPlacement({ placementId, operationId });
+
+    expect(result).toEqual({ ok: false, message: safeMessage, refreshRecommended: true });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on malformed or extra authoritative result fields", async () => {
+    arrange([{ ...resultRow, internal_state: "secret" }]);
+    await expect(confirmReservedPlacement({ placementId, operationId })).resolves.toEqual({
+      ok: false,
+      message: "The sale changed but its authoritative result was unavailable.",
+      refreshRecommended: true,
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
 });
 
 describe("controlled financial actions", () => {

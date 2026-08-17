@@ -62,6 +62,16 @@ export type AdvertisingReportMetrics = {
   opportunityStages: Record<string, number>;
 };
 
+export type CampaignReportMetrics = {
+  activeCampaigns: number;
+  sellingCampaigns: number;
+  totalSlots: number;
+  availableSlots: number;
+  reservedSlots: number;
+  estimatedRevenueCents: number | null;
+  estimatedCostCents: number | null;
+};
+
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
@@ -296,3 +306,35 @@ export async function loadAdvertisingReportMetrics(): Promise<AdvertisingReportM
   };
 }
 
+export async function loadCampaignReportMetrics(): Promise<CampaignReportMetrics> {
+  const value = await rpc("get_campaign_report_metrics", {}, "campaign reports");
+  const keys = [
+    "active_campaigns", "selling_campaigns", "total_slots", "available_slots",
+    "reserved_slots", "estimated_revenue_cents", "estimated_cost_cents",
+  ] as const;
+  const count = (candidate: unknown): candidate is number => typeof candidate === "number"
+    && Number.isSafeInteger(candidate) && candidate >= 0;
+  const money = (candidate: unknown): candidate is number | null => candidate === null || count(candidate);
+  if (!exact(value, keys)
+    || !count(value.active_campaigns)
+    || !count(value.selling_campaigns)
+    || !count(value.total_slots)
+    || !count(value.available_slots)
+    || !count(value.reserved_slots)
+    || !money(value.estimated_revenue_cents)
+    || !money(value.estimated_cost_cents)
+    || value.selling_campaigns > value.active_campaigns
+    || value.available_slots > value.total_slots
+    || value.reserved_slots > value.total_slots) {
+    throw new ApplicationQueryError("campaign reports");
+  }
+  return {
+    activeCampaigns: value.active_campaigns,
+    sellingCampaigns: value.selling_campaigns,
+    totalSlots: value.total_slots,
+    availableSlots: value.available_slots,
+    reservedSlots: value.reserved_slots,
+    estimatedRevenueCents: value.estimated_revenue_cents as number | null,
+    estimatedCostCents: value.estimated_cost_cents as number | null,
+  };
+}

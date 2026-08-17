@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   allocateForm: vi.fn(),
   reversalForm: vi.fn(),
   waiverForm: vi.fn(),
+  confirmSaleForm: vi.fn(),
 }));
 
 vi.mock("@/lib/view-models/financial-management", () => ({
@@ -66,6 +67,13 @@ vi.mock("@/components/payments/waive-payment-requirement-form", () => ({
   WaivePaymentRequirementForm: (props: unknown) => {
     mocks.waiverForm(props);
     return <div>Full waiver control</div>;
+  },
+}));
+
+vi.mock("@/components/campaigns/confirm-sale-form", () => ({
+  ConfirmSaleForm: (props: unknown) => {
+    mocks.confirmSaleForm(props);
+    return <div>Confirm Sale control</div>;
   },
 }));
 
@@ -188,6 +196,7 @@ function pageData(overrides: Partial<FinancialManagementPageData> = {}): Financi
 
   return {
     canWaivePaymentRequirements: overrides.canWaivePaymentRequirements ?? false,
+    canConfirmSales: overrides.canConfirmSales ?? false,
     placements,
     receipts,
     allocations,
@@ -438,6 +447,49 @@ describe("payments page", () => {
     renderToStaticMarkup(await PaymentsPage());
 
     expect(mocks.ensureForm).not.toHaveBeenCalled();
+  });
+
+  it("offers Confirm Sale only to a confirmation-capable user with a satisfied reserved placement", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      canConfirmSales: true,
+      placements: [placement({
+        placementStatus: "reserved",
+        requirementSatisfied: true,
+        evidenceConflictDetected: false,
+      })],
+    }));
+
+    const html = renderToStaticMarkup(await PaymentsPage());
+
+    expect(html).toContain("Confirm Sale control");
+    expect(mocks.confirmSaleForm).toHaveBeenCalledWith({
+      placementId: "00000000-0000-4000-8000-000000000101",
+      advertiserName: "Atlas Dental",
+      slotIdentifier: "A-01",
+    });
+  });
+
+  it("does not offer Confirm Sale to Finance, unpaid, conflicted, or non-reserved rows", async () => {
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      canConfirmSales: false,
+      placements: [placement()],
+    }));
+    renderToStaticMarkup(await PaymentsPage());
+    expect(mocks.confirmSaleForm).not.toHaveBeenCalled();
+
+    for (const row of [
+      placement({ requirementSatisfied: false }),
+      placement({ evidenceConflictDetected: true }),
+      placement({ placementStatus: "confirmed" }),
+    ]) {
+      vi.clearAllMocks();
+      mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+        canConfirmSales: true,
+        placements: [row],
+      }));
+      renderToStaticMarkup(await PaymentsPage());
+      expect(mocks.confirmSaleForm).not.toHaveBeenCalled();
+    }
   });
 
   it.each(["Owner", "Administrator"])("renders the waiver form for an eligible %s capability", async () => {
