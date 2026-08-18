@@ -162,7 +162,7 @@ describe("mounted artwork review rendering", () => {
     expect(within(group).getByRole("button", { name: "Request revision" })).toBeTruthy();
     expect(within(group).queryByRole("button", { name: "Approve current version" })).toBeNull();
     expect(within(group).getByRole("textbox", { name: "Review notes" })).toBeTruthy();
-    expect(within(group).getByText(/The server applies a separate 2,000-character limit after normalization\./)).toBeTruthy();
+    expect(within(group).getByText(/The server applies a 2,000-code-point limit after normalization\./)).toBeTruthy();
     expectIdentifiersAbsent(document.body);
   });
 
@@ -499,17 +499,17 @@ describe("mounted artwork review failures", () => {
 
 describe("mounted artwork review code-point ceiling", () => {
   it.each([
-    ["10,000 BMP characters", "a".repeat(10_000), false],
-    ["10,001 BMP characters", "a".repeat(10_001), true],
-    ["10,000 astral characters", "😀".repeat(10_000), false],
-    ["10,001 astral characters", "😀".repeat(10_001), true],
+    ["2,000 BMP characters", "a".repeat(2_000), false],
+    ["2,001 BMP characters", "a".repeat(2_001), true],
+    ["2,000 astral characters", "😀".repeat(2_000), false],
+    ["2,001 astral characters", "😀".repeat(2_001), true],
   ])("counts %s with Unicode code points", (_label, value, disabled) => {
     mocks.review.mockResolvedValue(success("request_revision"));
     renderForm();
 
     setNotes(value);
 
-    expect(screen.getByText(`${Array.from(value).length} out of 10,000 characters`)).toBeTruthy();
+    expect(screen.getByText(`${Array.from(value).length} out of 2,000 characters`)).toBeTruthy();
     expect(revisionButton().disabled).toBe(disabled);
     expect(approvalButton().disabled).toBe(disabled);
     fireEvent.click(revisionButton());
@@ -520,16 +520,39 @@ describe("mounted artwork review code-point ceiling", () => {
     renderForm();
     const combiningSequence = "e\u0301";
 
-    setNotes(combiningSequence.repeat(5_001));
-    expect(screen.getByText("10002 out of 10,000 characters")).toBeTruthy();
+    setNotes(combiningSequence.repeat(1_001));
+    expect(screen.getByText("2002 out of 2,000 characters")).toBeTruthy();
     expect(revisionButton().disabled).toBe(true);
     expect(approvalButton().disabled).toBe(true);
     expect(notesBox().disabled).toBe(false);
     expect(mocks.review).not.toHaveBeenCalled();
 
-    setNotes(combiningSequence.repeat(5_000));
-    expect(screen.getByText("10000 out of 10,000 characters")).toBeTruthy();
+    setNotes(combiningSequence.repeat(1_000));
+    expect(screen.getByText("2000 out of 2,000 characters")).toBeTruthy();
     expect(revisionButton().disabled).toBe(false);
     expect(approvalButton().disabled).toBe(false);
+  });
+
+  it("applies the ceiling after server-equivalent whitespace normalization without rewriting notes", () => {
+    mocks.review.mockResolvedValue(success("request_revision"));
+    renderForm();
+    const normalizedNotes = "a".repeat(2_000);
+    const rawNotes = `\uFEFF ${normalizedNotes}\u3000`;
+
+    setNotes(`\uFEFF${normalizedNotes}a\u3000`);
+
+    expect(screen.getByText("2001 out of 2,000 characters")).toBeTruthy();
+    expect(revisionButton().disabled).toBe(true);
+    expect(approvalButton().disabled).toBe(true);
+    expect(mocks.review).not.toHaveBeenCalled();
+
+    setNotes(rawNotes);
+
+    expect(screen.getByText("2000 out of 2,000 characters")).toBeTruthy();
+    expect(revisionButton().disabled).toBe(false);
+    fireEvent.click(revisionButton());
+    expect(mocks.review).toHaveBeenCalledWith(expect.objectContaining({
+      notes: rawNotes,
+    }));
   });
 });

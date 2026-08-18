@@ -348,7 +348,7 @@ describe("artwork page action integrity", () => {
     ["Designer", true, false],
     ["placement-assigned Salesperson", true, false],
     ["opportunity-assigned Salesperson", true, false],
-  ])("passes %s review eligibility to the current-version review component", async (_label, canRequestRevision, canApprove) => {
+  ])("renders %s review controls as primary actions, outside history", async (_label, canRequestRevision, canApprove) => {
     const row = reviewPlacement({
       canRequestCurrentArtworkRevision: canRequestRevision,
       canApproveCurrentArtwork: canApprove,
@@ -361,6 +361,10 @@ describe("artwork page action integrity", () => {
     const html = renderToStaticMarkup(await ArtworkPage());
 
     expect(html).toContain('aria-label="Mock artwork review"');
+    expect(html.indexOf('aria-label="Mock artwork review"')).toBeLessThan(
+      html.indexOf("Inspect package and version history"),
+    );
+    expect(html).not.toContain("No artwork action available");
     expect(mocks.artworkReviewForm).toHaveBeenCalledTimes(1);
     expect(mocks.artworkReviewForm).toHaveBeenCalledWith({
       placementId: row.id,
@@ -410,6 +414,9 @@ describe("artwork page action integrity", () => {
     const html = renderToStaticMarkup(await ArtworkPage());
 
     expect(html.match(/aria-label="Mock artwork review"/g)).toHaveLength(1);
+    expect(html.slice(html.indexOf("Inspect package and version history"))).not.toContain(
+      'aria-label="Mock artwork review"',
+    );
     expect(mocks.artworkReviewForm).toHaveBeenCalledTimes(1);
   });
 
@@ -417,7 +424,7 @@ describe("artwork page action integrity", () => {
     ["Owner", true],
     ["Administrator", true],
     ["Designer", true],
-  ])("passes %s print-ready release eligibility to the current-version component", async (_label, canReleaseForPrint) => {
+  ])("renders %s print-ready release as a primary action, outside history", async (_label, canReleaseForPrint) => {
     const current = immutableVersion(2, [immutableAsset(2)], true);
     const historical = immutableVersion(1, [immutableAsset(1)], false);
     const row = reviewPlacement({
@@ -442,6 +449,10 @@ describe("artwork page action integrity", () => {
 
     expect(html).toContain('aria-label="Mock print-ready release"');
     expect(html.match(/aria-label="Mock print-ready release"/g)).toHaveLength(1);
+    expect(html.indexOf('aria-label="Mock print-ready release"')).toBeLessThan(
+      html.indexOf("Inspect package and version history"),
+    );
+    expect(html).not.toContain("No artwork action available");
     expect(html).toContain("Download asset-2.png securely");
     expect(html).not.toContain("Action available: Mark print ready");
     expect(mocks.artworkPrintReadyForm).toHaveBeenCalledTimes(1);
@@ -518,6 +529,9 @@ describe("artwork page action integrity", () => {
     const html = renderToStaticMarkup(await ArtworkPage());
 
     expect(html.match(/aria-label="Mock print-ready release"/g)).toHaveLength(1);
+    expect(html.slice(html.indexOf("Inspect package and version history"))).not.toContain(
+      'aria-label="Mock print-ready release"',
+    );
     expect(mocks.artworkPrintReadyForm).toHaveBeenCalledWith({
       placementId: row.id,
       expectedVersionId: current.id,
@@ -566,6 +580,36 @@ describe("artwork page action integrity", () => {
     expect(html).toContain("View asset-2.png securely");
     expect(html).toContain("Download asset-2.png securely");
     expect(html).not.toContain('aria-label="Mock artwork review"');
+  });
+
+  it("communicates revision-required and print-ready states without exposing workflow mutations", async () => {
+    const revisionRequired = reviewPlacement({
+      artworkStatus: "revision_required",
+      artworkStatusLabel: "Revision required",
+      canRequestCurrentArtworkRevision: false,
+      canApproveCurrentArtwork: false,
+    });
+    const printReady = reviewPlacement({
+      artworkStatus: "print_ready",
+      artworkStatusLabel: "Print ready",
+      canRequestCurrentArtworkRevision: false,
+      canApproveCurrentArtwork: false,
+      canReleaseCurrentArtworkForPrint: false,
+    });
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [revisionRequired, printReady],
+      groups: [
+        group("revision_required", [revisionRequired]),
+        group("print_ready", [printReady]),
+      ],
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage());
+
+    expect(html).toContain("Revised artwork is required before review can continue.");
+    expect(html).toContain("Artwork is print ready.");
+    expect(html).not.toContain('aria-label="Mock artwork review"');
+    expect(html).not.toContain('aria-label="Mock print-ready release"');
   });
 
   it("keeps canceled placement history read-only while preserving secure asset access", async () => {

@@ -60,6 +60,9 @@ function ArtworkPlacementCard({
 }) {
   const canRequestArtwork = canRenderRequestArtworkForm(placement);
   const canUploadArtworkAsset = canRenderArtworkAssetUploadForm(placement);
+  const canReviewArtwork = canRenderArtworkReviewForm(placement);
+  const canMarkArtworkPrintReady = canRenderArtworkPrintReadyForm(placement);
+  const currentVersion = placement.package?.currentVersion ?? null;
   const uploadedIntakes = intakeRecovery.filter(
     (row) => row.status === "uploaded",
   );
@@ -74,6 +77,8 @@ function ArtworkPlacementCard({
     (action) =>
       action.label !== "Request artwork"
       && action.label !== workingConsumptionAction
+      && (!canReviewArtwork
+        || (action.label !== "Request revision" && action.label !== "Approve artwork"))
       && action.label !== "Mark print ready",
   );
   const intakeRowsOutsideConsumption = canConsumeArtworkIntakes
@@ -105,11 +110,16 @@ function ArtworkPlacementCard({
     <div className="mt-4 flex flex-wrap items-center gap-3">
       {canRequestArtwork && <RequestArtworkForm placementId={placement.id} campaignName={placement.campaignName} advertiserName={placement.advertiserName} artworkStatus={placement.artworkStatusLabel} />}
       {canUploadArtworkAsset && placement.package && <ArtworkAssetUploadForm placementId={placement.id} campaignName={placement.campaignName} advertiserName={placement.advertiserName} artworkStatus={placement.artworkStatusLabel} requirementSummary={placement.package.requirementSummary} requiredAssetCount={placement.package.requiredAssetCount} />}
-      {disabledActions.length ? disabledActions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : !canRequestArtwork && !canConsumeArtworkIntakes && <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
+      {canReviewArtwork && currentVersion && <ArtworkReviewForm key={`${placement.id}:review:${currentVersion.id}`} placementId={placement.id} expectedVersionId={currentVersion.id} canRequestRevision={placement.canRequestCurrentArtworkRevision} canApprove={placement.canApproveCurrentArtwork} currentVersionLabel={`Version ${currentVersion.versionNumber}`} />}
+      {canMarkArtworkPrintReady && currentVersion && <ArtworkPrintReadyForm key={`${placement.id}:print:${currentVersion.id}`} placementId={placement.id} expectedVersionId={currentVersion.id} canReleaseForPrint={placement.canReleaseCurrentArtworkForPrint} currentVersionLabel={`Version ${currentVersion.versionNumber}`} />}
+      {disabledActions.length ? disabledActions.map((action) => <button key={action.label} type="button" disabled className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600">Action available: {action.label}</button>) : !canRequestArtwork && !canConsumeArtworkIntakes && !canReviewArtwork && !canMarkArtworkPrintReady && <span className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500">No artwork action available</span>}
       <span className="text-xs text-slate-500">{canConsumeArtworkIntakes ? "Trusted intake version workflow available" : canUploadArtworkAsset ? "Version workflow remains read-only" : "Read-only workspace"}</span>
     </div>
+    {!placement.isCanceled && placement.warnings.length === 0 && placement.artworkStatus === "revision_required" && <p className="mt-3 text-sm font-semibold text-slate-700">Revised artwork is required before review can continue.</p>}
+    {!placement.isCanceled && placement.warnings.length === 0 && placement.artworkStatus === "print_ready" && <p className="mt-3 text-sm font-semibold text-slate-700">Artwork is print ready.</p>}
     {canConsumeArtworkIntakes && placement.package && (
       <ArtworkIntakeConsumptionForm
+        key={`${placement.id}:${placement.artworkStatus}:${uploadedIntakes.map((row) => row.intakeId).join(",")}`}
         placementId={placement.id}
         campaignName={placement.campaignName}
         advertiserName={placement.advertiserName}
@@ -215,10 +225,8 @@ function ArtworkAssetIntakeSection({
 
 function CurrentVersion({ placement }: { placement: ArtworkPlacementViewModel }) {
   const version = placement.package?.currentVersion ?? null;
-  const canRenderReview = canRenderArtworkReviewForm(placement);
-  const canRenderPrintReadyRelease = canRenderArtworkPrintReadyForm(placement);
 
-  return <section aria-label="Current version" className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="font-bold">Current version</h4>{version ? <><div className="mt-3 grid gap-3 md:grid-cols-2"><SummaryItem label="Version" value={`Version ${version.versionNumber}`} /><SummaryItem label="Submission source" value={version.submissionSource} /><SummaryItem label="Submitted" value={version.submittedAtLabel} /><SummaryItem label="Submitted by" value={version.submitter} /><SummaryItem label="Notes" value={version.notes ?? "No notes"} /><SummaryItem label="Asset count" value={String(version.assets.length)} /></div><AssetSummary version={version} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} />{canRenderReview && <ArtworkReviewForm placementId={placement.id} expectedVersionId={version.id} canRequestRevision={placement.canRequestCurrentArtworkRevision} canApprove={placement.canApproveCurrentArtwork} currentVersionLabel={`Version ${version.versionNumber}`} />}{canRenderPrintReadyRelease && <ArtworkPrintReadyForm placementId={placement.id} expectedVersionId={version.id} canReleaseForPrint={placement.canReleaseCurrentArtworkForPrint} currentVersionLabel={`Version ${version.versionNumber}`} />}</> : <p className="mt-2 text-sm text-slate-500">No current version is available.</p>}</section>;
+  return <section aria-label="Current version" className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="font-bold">Current version</h4>{version ? <><div className="mt-3 grid gap-3 md:grid-cols-2"><SummaryItem label="Version" value={`Version ${version.versionNumber}`} /><SummaryItem label="Submission source" value={version.submissionSource} /><SummaryItem label="Submitted" value={version.submittedAtLabel} /><SummaryItem label="Submitted by" value={version.submitter} /><SummaryItem label="Notes" value={version.notes ?? "No notes"} /><SummaryItem label="Asset count" value={String(version.assets.length)} /></div><AssetSummary version={version} placementId={placement.id} canAccessAssets={placement.canAccessArtworkAssets} /></> : <p className="mt-2 text-sm text-slate-500">No current version is available.</p>}</section>;
 }
 
 function VersionHistory({ versions, placementId, canAccessAssets }: { versions: ArtworkVersionViewModel[]; placementId: string; canAccessAssets: boolean }) {

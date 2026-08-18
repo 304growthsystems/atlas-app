@@ -150,8 +150,8 @@ select table_privs_are(
   'authenticated retains no release-evidence table privilege'
 );
 select table_privs_are(
-  'public', 'artwork_assets', 'authenticated', array['SELECT'],
-  'artwork asset table privileges remain unchanged'
+  'public', 'artwork_assets', 'authenticated', array[]::text[],
+  'authenticated retains no whole-table artwork asset privilege'
 );
 select table_privs_are(
   'public', 'placement_payment_requirements', 'authenticated',

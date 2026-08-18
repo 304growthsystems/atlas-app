@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap;
 
-select plan(100);
+select plan(106);
 
 -- Schema shape, keys, indexes, triggers, grants, and policies.
 select has_table('public', 'artwork_packages', 'artwork packages table exists');
@@ -350,16 +350,38 @@ select is(
   array['SELECT'],
   'authenticated receives only version select privilege'
 );
+select table_privs_are(
+  'public',
+  'artwork_assets',
+  'authenticated',
+  array[]::text[],
+  'authenticated receives no whole-table artwork asset privileges'
+);
 select is(
   (
-    select array_agg(grant_record.privilege_type::text order by grant_record.privilege_type)
-    from information_schema.role_table_grants as grant_record
-    where grant_record.table_schema = 'public'
-      and grant_record.table_name = 'artwork_assets'
-      and grant_record.grantee = 'authenticated'
+    select array_agg(attribute.attname::text order by attribute.attnum)
+    from pg_catalog.pg_attribute as attribute
+    where attribute.attrelid = 'public.artwork_assets'::regclass
+      and attribute.attnum > 0
+      and not attribute.attisdropped
+      and has_column_privilege(
+        'authenticated',
+        'public.artwork_assets',
+        attribute.attname,
+        'SELECT'
+      )
   ),
-  array['SELECT'],
-  'authenticated receives only asset select privilege'
+  array[
+    'id',
+    'organization_id',
+    'artwork_version_id',
+    'asset_role',
+    'original_filename',
+    'mime_type',
+    'byte_size',
+    'metadata'
+  ],
+  'authenticated receives exactly the Artwork presentation query columns'
 );
 select is(
   (
@@ -502,7 +524,7 @@ insert into public.artwork_assets(
   storage_object_path, original_filename, mime_type, byte_size,
   sha256_checksum, metadata
 ) values
-  ('b3000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000001', 'a3000000-0000-0000-0000-000000000001', 'front', 'artwork', 'org-a/package-1/front.pdf', 'front.pdf', 'application/pdf', 1024, repeat('a', 64), '{"page_count":1,"color_space":"CMYK"}'),
+  ('b3000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000001', 'a3000000-0000-0000-0000-000000000001', 'front', 'artwork-assets', 'org-a/package-1/front.pdf', 'front.pdf', 'application/pdf', 1024, repeat('a', 64), '{"page_count":1,"color_space":"CMYK"}'),
   ('b3000000-0000-0000-0000-000000000002', '23000000-0000-0000-0000-000000000001', 'a3000000-0000-0000-0000-000000000002', 'logo', 'artwork', 'org-a/package-2/logo.png', 'logo.png', 'image/png', 2048, null, '{"width_px":100,"height_px":100}'),
   ('b3000000-0000-0000-0000-000000000003', '23000000-0000-0000-0000-000000000001', 'a3000000-0000-0000-0000-000000000003', 'proof', 'artwork', 'org-a/package-3/proof.webp', 'proof.webp', 'image/webp', 4096, repeat('b', 64), '{}'),
   ('b3000000-0000-0000-0000-000000000004', '23000000-0000-0000-0000-000000000002', 'a3000000-0000-0000-0000-000000000004', 'front', 'artwork', 'org-b/package-4/front.jpg', 'front.jpg', 'image/jpeg', 1024, null, '{}');
@@ -514,6 +536,20 @@ set current_version_id = case id
   when '93000000-0000-0000-0000-000000000003' then 'a3000000-0000-0000-0000-000000000003'::uuid
   when '93000000-0000-0000-0000-000000000004' then 'a3000000-0000-0000-0000-000000000004'::uuid
 end;
+
+insert into storage.objects(bucket_id, name, metadata) values (
+  'artwork-assets',
+  'org-a/package-1/front.pdf',
+  '{"size":"1024","mimetype":"application/pdf"}'
+);
+
+set local role service_role;
+select results_eq(
+  $$select storage_bucket,storage_object_path,original_filename from public.resolve_artwork_asset_access('13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000001','83000000-0000-0000-0000-000000000001','b3000000-0000-0000-0000-000000000001','download')$$,
+  $$values ('artwork-assets'::text,'org-a/package-1/front.pdf'::text,'front.pdf'::text)$$,
+  'service role can use the authoritative SECURITY DEFINER locator workflow'
+);
+reset role;
 
 -- Constraint validation.
 select throws_ok(
@@ -667,11 +703,26 @@ select ok(
 );
 
 -- Authenticated users receive no direct mutation privileges.
-grant select on public.placements,public.opportunities to authenticated;
-create policy test_legacy_placements_read on public.placements for select to authenticated using(public.is_internal_org_member(organization_id));
-create policy test_legacy_opportunities_read on public.opportunities for select to authenticated using(public.is_internal_org_member(organization_id));
 set local role authenticated;
 set local "request.jwt.claim.sub" = '13000000-0000-0000-0000-000000000001';
+
+select results_eq(
+  $$select id,organization_id,artwork_version_id,asset_role,original_filename,mime_type,byte_size,metadata from public.artwork_assets where organization_id='23000000-0000-0000-0000-000000000001' and artwork_version_id='a3000000-0000-0000-0000-000000000001' order by asset_role$$,
+  $$values ('b3000000-0000-0000-0000-000000000001'::uuid,'23000000-0000-0000-0000-000000000001'::uuid,'a3000000-0000-0000-0000-000000000001'::uuid,'front'::text,'front.pdf'::text,'application/pdf'::text,1024::bigint,'{"page_count":1,"color_space":"CMYK"}'::jsonb)$$,
+  'authorized authenticated query can select every required Artwork presentation column'
+);
+select throws_ok(
+  $$select storage_bucket from public.artwork_assets where id='b3000000-0000-0000-0000-000000000001'$$,
+  '42501', null, 'authenticated cannot select artwork asset storage bucket'
+);
+select throws_ok(
+  $$select storage_object_path from public.artwork_assets where id='b3000000-0000-0000-0000-000000000001'$$,
+  '42501', null, 'authenticated cannot select artwork asset storage object path'
+);
+select throws_ok(
+  $$select sha256_checksum from public.artwork_assets where id='b3000000-0000-0000-0000-000000000001'$$,
+  '42501', null, 'authenticated cannot select artwork asset SHA-256 checksum'
+);
 
 select throws_ok(
   $$insert into public.artwork_packages(organization_id,placement_id,requirement_summary,required_asset_count,due_at,requested_by_membership_id) values('23000000-0000-0000-0000-000000000001','83000000-0000-0000-0000-000000000004','Direct',1,now(),'33000000-0000-0000-0000-000000000001')$$,

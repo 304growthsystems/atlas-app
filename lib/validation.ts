@@ -444,7 +444,7 @@ export const artworkReviewSchema = z
           error: "Review notes must be text.",
         })
         .refine(
-          (value) => codePointLength(value) <= 10_000,
+          (value) => codePointLength(value.trim()) <= 2_000,
           "Review notes are too long.",
         ),
       z.null(),

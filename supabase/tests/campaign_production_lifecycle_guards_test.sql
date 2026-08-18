@@ -283,15 +283,23 @@ select trigger_is(
   'campaign transition evidence guard remains installed'
 );
 select is(
-  pg_catalog.md5(pg_catalog.pg_get_functiondef(
-    'public.release_campaign_to_ready_for_print(uuid,uuid,uuid)'::regprocedure
+  pg_catalog.md5(pg_catalog.replace(
+    pg_catalog.pg_get_functiondef(
+      'public.release_campaign_to_ready_for_print(uuid,uuid,uuid)'::regprocedure
+    ),
+    pg_catalog.chr(13) || pg_catalog.chr(10),
+    pg_catalog.chr(10)
   )),
   '2d89a4d2171013e65735745da1fd456d',
   'atomic release RPC definition remains unchanged'
 );
 select is(
-  pg_catalog.md5(pg_catalog.pg_get_functiondef(
-    'public.calculate_campaign_production_readiness(uuid,uuid)'::regprocedure
+  pg_catalog.md5(pg_catalog.replace(
+    pg_catalog.pg_get_functiondef(
+      'public.calculate_campaign_production_readiness(uuid,uuid)'::regprocedure
+    ),
+    pg_catalog.chr(13) || pg_catalog.chr(10),
+    pg_catalog.chr(10)
   )),
   '9a77426aeea038d60fc8b8be6b9b13bc',
   'authoritative readiness definition remains unchanged'

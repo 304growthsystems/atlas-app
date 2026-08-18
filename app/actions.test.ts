@@ -2057,8 +2057,9 @@ describe("reviewCurrentArtworkVersion", () => {
     expect(mocks.revalidatePath.mock.calls).toEqual([["/artwork"]]);
   });
 
-  it("accepts exactly 10,000 raw Unicode/newline characters without rewriting notes", async () => {
-    const notes = "😀\n".repeat(5_000);
+  it("accepts exactly 2,000 normalized Unicode code points without rewriting raw notes", async () => {
+    const normalizedNotes = `${"😀\n".repeat(999)}😀a`;
+    const notes = `\uFEFF ${normalizedNotes}\u3000`;
     const { rpc } = arrangeReview();
 
     const result = await reviewCurrentArtworkVersion({
@@ -2066,8 +2067,8 @@ describe("reviewCurrentArtworkVersion", () => {
       notes,
     });
 
-    expect(Array.from(notes)).toHaveLength(10_000);
-    expect(notes).toHaveLength(15_000);
+    expect(Array.from(normalizedNotes)).toHaveLength(2_000);
+    expect(Array.from(notes)).toHaveLength(2_003);
     expect(rpc).toHaveBeenCalledWith("review_current_artwork_version", {
       p_org_id: organizationId,
       p_placement_id: placementId,
@@ -2222,7 +2223,7 @@ describe("reviewCurrentArtworkVersion", () => {
     ["whitespace-padded decision", { decision: " approve " }],
     ["missing notes", { notes: undefined }],
     ["notes of the wrong type", { notes: 123 }],
-    ["excessive raw notes", { notes: "😀".repeat(10_001) }],
+    ["2,001 normalized code points", { notes: `\uFEFF${"😀".repeat(2_001)}\u3000` }],
   ])("rejects %s before loading trusted context", async (_label, override) => {
     const input: Record<string, unknown> = {
       ...validRevisionInput,

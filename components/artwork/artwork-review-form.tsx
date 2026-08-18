@@ -32,7 +32,7 @@ type ReviewState = {
 type ReviewOperationLock = { current: boolean };
 type ReviewFunction = typeof reviewCurrentArtworkVersion;
 
-const MAX_NOTES_CODE_POINTS = 10_000;
+const MAX_NOTES_CODE_POINTS = 2_000;
 const GENERIC_REVIEW_FAILURE = "The artwork review could not be completed.";
 const successResultKeys = [
   "artworkStatus",
@@ -223,7 +223,7 @@ export function ArtworkReviewForm({
   const helperId = `${baseId}-helper`;
   const countId = `${baseId}-count`;
   const statusId = `${baseId}-status`;
-  const notesCodePoints = Array.from(notes).length;
+  const notesCodePoints = Array.from(notes.trim()).length;
   const notesTooLong = notesCodePoints > MAX_NOTES_CODE_POINTS;
   const isPending =
     state.lifecycle === "submitting_revision"
@@ -282,7 +282,7 @@ export function ArtworkReviewForm({
         </label>
         <p id={helperId} className="mt-1 text-sm text-slate-600">
           Revision requests require an explanation. Approval notes are optional.
-          The server applies a separate 2,000-character limit after normalization.
+          The server applies a 2,000-code-point limit after normalization.
         </p>
         <textarea
           id={notesId}
@@ -301,7 +301,7 @@ export function ArtworkReviewForm({
               : "mt-1 text-sm text-slate-500"
           }
         >
-          {notesCodePoints} out of 10,000 characters
+          {notesCodePoints} out of 2,000 characters
         </p>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
