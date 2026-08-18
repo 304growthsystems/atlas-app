@@ -29,18 +29,20 @@ test.describe("Client Operations responsive QA", () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await signIn(page);
 
-    const summary = page.getByRole("heading", {
+    const summaryHeading = page.getByRole("heading", {
       level: 1,
-      name: "Operations Command Center",
-    }).locator("..");
-    await expect(summary.locator("article")).toHaveCount(3);
-    await expect(summary.getByText("Workflow Attention", { exact: true })).toBeVisible();
-    await expect(summary.getByText("Service Operational Attention", { exact: true })).toBeVisible();
-    await expect(summary.getByText("Task Follow-Up", { exact: true })).toBeVisible();
+      name: "Needs Attention",
+    });
+    await expect(summaryHeading).toBeVisible();
+    const operatorBrief = page.locator("main section").first();
+    await expect(operatorBrief.locator("article")).toHaveCount(3);
+    await expect(operatorBrief.getByText("Workflow Attention", { exact: true })).toBeVisible();
+    await expect(operatorBrief.getByText("Service Operational Attention", { exact: true })).toBeVisible();
+    await expect(operatorBrief.getByText("Task Follow-Up", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Workflow Attention" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Service Operational Attention" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Task Follow-Up" })).toBeVisible();
-    await expect(page.getByText("No service work needs attention right now.")).toBeVisible();
+    await expect(page.getByText("No service attention items are visible for your role right now.")).toBeVisible();
     await expectHealthyPage(page);
     await expectNoHorizontalViewportOverflow(page);
   });

@@ -108,6 +108,21 @@ export function TaskFollowUpCard({
           <p className="mt-1 text-sm text-slate-600">Priority: {row.priority}</p>
           {dueLabel ? <p className="mt-1 text-sm font-semibold text-slate-700">{dueLabel}</p> : null}
 
+          <p className="mt-2 text-sm font-semibold text-slate-800">
+            Next action: {row.capabilities.canComplete && row.capabilities.canReassign
+              ? "Complete or reassign this Task"
+              : row.capabilities.canComplete
+                ? "Complete this Task"
+                : row.capabilities.canReassign
+                  ? "Reassign this Task"
+                  : "Coordinate with an authorized operator"}
+          </p>
+          {!row.capabilities.canComplete && !row.capabilities.canReassign ? (
+            <p className="mt-1 text-sm font-semibold text-rose-700">
+              Blocked here: your role cannot update this Task.
+            </p>
+          ) : null}
+
           {row.assigneeInactive ? (
             <p className="mt-2 text-sm text-rose-700">
               Assigned member is inactive and this task needs reassigned.
@@ -186,8 +201,8 @@ export function TaskFollowUpCard({
           </div>
         </div>
       ) : row.capabilities.canReassign ? (
-        <p className="mt-4 text-sm text-slate-600">
-          Open Tasks for reassignment.
+        <p className="mt-4 text-sm font-semibold text-rose-700">
+          Blocked here: no active assignee is available.
         </p>
       ) : null}
 

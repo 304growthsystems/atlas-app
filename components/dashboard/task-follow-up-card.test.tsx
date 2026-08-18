@@ -42,11 +42,14 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderCard(overrides: Record<string, unknown> = {}) {
+function renderCard(
+  overrides: Record<string, unknown> = {},
+  assignableMembers = [{ membershipId: memberId, displayName: "Atlas Owner", role: "owner" as const }],
+) {
   return render(
     <TaskFollowUpCard
       row={row(overrides) as never}
-      assignableMembers={[{ membershipId: memberId, displayName: "Atlas Owner", role: "owner" }]}
+      assignableMembers={assignableMembers}
     />,
   );
 }
@@ -139,6 +142,24 @@ describe("task follow-up card", () => {
 
   it("prevents inline reassignment controls when the capability is absent", () => {
     renderCard({ capabilities: { canReassign: false, canComplete: true } });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText("Next action: Complete this Task")).not.toBeNull();
+  });
+
+  it("explains the blocker when the current role has no valid task action", () => {
+    renderCard({ capabilities: { canReassign: false, canComplete: false } });
+
+    expect(screen.getByText("Next action: Coordinate with an authorized operator")).not.toBeNull();
+    expect(screen.getByText("Blocked here: your role cannot update this Task.")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Complete" })).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("explains reassignment is blocked when no active assignee exists", () => {
+    renderCard({ capabilities: { canReassign: true, canComplete: false } }, []);
+
+    expect(screen.getByText("Next action: Reassign this Task")).not.toBeNull();
+    expect(screen.getByText("Blocked here: no active assignee is available.")).not.toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 

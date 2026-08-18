@@ -93,7 +93,7 @@ export function TaskFollowUpSection({
 
       {rows.length === 0 ? (
         <p className="mt-4 text-sm text-slate-600">
-          No active Tasks currently require elevated follow-up.
+          No Task follow-up items are visible for your role right now.
         </p>
       ) : (
         <div className="mt-4 space-y-5">

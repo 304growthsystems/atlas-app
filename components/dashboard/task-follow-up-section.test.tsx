@@ -80,7 +80,7 @@ describe("task follow-up section", () => {
 
   it("shows a safe empty state", () => {
     const html = renderSection([]);
-    expect(html).toContain("No active Tasks currently require elevated follow-up.");
+    expect(html).toContain("No Task follow-up items are visible for your role right now.");
     expect(html).not.toContain("Create Task");
   });
 

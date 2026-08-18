@@ -175,6 +175,22 @@ describe("Task operational follow-up", () => {
   });
 
   it.each([
+    ["UUID", `Escalate ${taskId}`],
+    ["internal token", "Investigate SQLSTATE failure"],
+    ["attention key", `Escalate oa1_${"a".repeat(64)}`],
+    ["hash", `Checksum ${"b".repeat(64)}`],
+    ["bare SQLSTATE code", "Investigate database error 23505"],
+    ["Storage locator", "Review artwork-assets/organizations/private"],
+    ["email", "Contact owner@example.com"],
+  ])("redacts a %s in an otherwise valid Task title", async (_label, title) => {
+    mocks.rpc.mockResolvedValue({ data: [row({ title })], error: null });
+
+    await expect(loadTaskOperationalFollowUp()).resolves.toEqual([
+      expect.objectContaining({ title: "Restricted Task follow-up" }),
+    ]);
+  });
+
+  it.each([
     ["extra", () => ({ ...row(), organization_id: organizationId })],
     ["inherited", () => Object.assign(Object.create({ organization_id: organizationId }), row())],
     ["accessor", () => {

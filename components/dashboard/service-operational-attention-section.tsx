@@ -64,6 +64,16 @@ function AttentionCard({ row }: { row: ServiceOperationalAttention }) {
             {schedule ? (
               <p className="mt-2 text-xs font-semibold text-slate-700">{schedule}</p>
             ) : null}
+            <p className="mt-2 text-sm font-semibold text-slate-800">
+              Next action: {row.actionCode === "service_configuration_review"
+                ? "Correct the service attention configuration"
+                : "Review the service obligation"}
+            </p>
+            {!row.canAct ? (
+              <p className="mt-1 text-sm font-semibold text-rose-700">
+                Blocked here: your role cannot perform this action.
+              </p>
+            ) : null}
           </div>
 
           {route ? (
@@ -74,9 +84,9 @@ function AttentionCard({ row }: { row: ServiceOperationalAttention }) {
             >
               {route.label}
             </Link>
-          ) : row.actionCode === "service_configuration_review" ? (
+          ) : row.canAct ? (
             <p className="shrink-0 text-sm font-semibold text-slate-600">
-              Configuration review unavailable here
+              Blocked here: no in-app destination is available.
             </p>
           ) : null}
         </div>
@@ -137,7 +147,7 @@ export function ServiceOperationalAttentionSection({
       ) : null}
 
       {rows.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-600">No service work needs attention right now.</p>
+        <p className="mt-4 text-sm text-slate-600">No service attention items are visible for your role right now.</p>
       ) : (
         <div className="mt-5 min-w-0 space-y-5">
           {groups.map((group) => group.rows.length > 0 ? (

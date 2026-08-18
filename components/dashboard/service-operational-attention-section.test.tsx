@@ -88,12 +88,13 @@ describe("Service Operational Attention section", () => {
     expect(html).toContain("Critical service configuration");
     expect(html).toContain("2 days overdue · 2026-08-12");
     expect(html).toContain("Due today · 2026-08-14");
-    expect(html).toContain("Configuration review unavailable here");
+    expect(html).toContain("Next action: Correct the service attention configuration");
+    expect(html).toContain("Blocked here: no in-app destination is available.");
   });
 
   it("shows the healthy empty state without client-side role guessing", () => {
     const html = render([]);
-    expect(html).toContain("No service work needs attention right now.");
+    expect(html).toContain("No service attention items are visible for your role right now.");
     expect(html).not.toContain("owner");
     expect(html).not.toContain("salesperson");
   });
@@ -156,7 +157,10 @@ describe("Service Operational Attention section", () => {
   });
 
   it("renders read-only and unknown actions without an action link", () => {
-    expect(render([row({ canAct: false })])).not.toContain("Review Obligation");
+    const readOnlyHtml = render([row({ canAct: false })]);
+    expect(readOnlyHtml).not.toContain("Review Obligation");
+    expect(readOnlyHtml).toContain("Next action: Review the service obligation");
+    expect(readOnlyHtml).toContain("Blocked here: your role cannot perform this action.");
     expect(render([row({
       actionCode: "unknown" as ServiceOperationalAttention["actionCode"],
     })])).not.toContain("Review Obligation");

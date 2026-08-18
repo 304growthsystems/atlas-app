@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 const OWNER_EMAIL = "owner@example.com";
 const OWNER_PASSWORD = "AtlasDev123!";
 const ROUTES = [
-  { path: "/dashboard", heading: "Operations Command Center", extraCheck: "What needs attention across your current work." },
+  { path: "/dashboard", heading: "Operations Command Center", extraCheck: "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now." },
   { path: "/clients", heading: "Clients", extraCheck: "Client directory" },
   { path: "/advertisers", heading: "Advertisers", extraCheck: "No advertisers yet." },
   { path: "/campaigns", heading: "Campaigns", extraCheck: "No campaigns yet." },

@@ -22,42 +22,46 @@ import { canManageFirstSlice } from "@/lib/security";
 import { loadServiceOperationalAttention } from "@/lib/service-operational-attention";
 import { loadTaskOperationalFollowUp } from "@/lib/task-operational-follow-up";
 import { loadTaskAssignableMembersForCreation } from "@/lib/task-read-model";
+import { hasUnsafeDisplayIdentifier } from "@/lib/validation";
 
 const ATTENTION_LIMIT = 100;
 const SERVICE_ATTENTION_LIMIT = 100;
 const TASK_FOLLOW_UP_LIMIT = 100;
-const AFFECTED_CAMPAIGN_LIMIT = 10;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UNSAFE_CAMPAIGN_NAME = /[<>\u0000-\u001f\u007f-\u009f]|(?:https?:\/\/|www\.)|(?:sqlstate|organization_id|membership_id|storage_object|receipt_id|allocation_id|waiver_id)/iu;
 
 type CampaignNameRow = {
 	id: string;
 	name: string;
 };
 
-type AffectedCampaign = {
-	id: string;
-	name: string;
-	criticalOrOverdueCount: number;
-	totalCount: number;
-};
-
-function isCampaignNameRow(value: unknown): value is CampaignNameRow {
+function isCampaignNameCandidate(value: unknown): value is CampaignNameRow {
 	if (!value || typeof value !== "object") return false;
 	const row = value as Record<string, unknown>;
 	return typeof row.id === "string"
 		&& UUID_PATTERN.test(row.id)
-		&& typeof row.name === "string"
-		&& row.name.length >= 1
-		&& row.name.length <= 160
-		&& row.name.trim() === row.name;
+		&& typeof row.name === "string";
+}
+
+function isSafeCampaignName(value: string): boolean {
+	return [...value].length >= 1
+		&& [...value].length <= 160
+		&& value.trim() === value
+		&& !/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu.test(value)
+		&& !UNSAFE_CAMPAIGN_NAME.test(value)
+		&& !hasUnsafeDisplayIdentifier(value);
 }
 
 function isOverdue(row: OperationalAttention): boolean {
-	return row.deadline.daysUntilDue !== null && row.deadline.daysUntilDue < 0;
+	return row.conditionCode.endsWith("_overdue");
 }
 
 function formatDueLabel(row: OperationalAttention): string | null {
-	if (isOverdue(row)) return "Overdue";
+	if (isOverdue(row)) {
+		const days = Math.abs(row.deadline.daysUntilDue ?? 0);
+		if (days === 0) return "Overdue today";
+		return `${days} day${days === 1 ? "" : "s"} overdue`;
+	}
 	if (row.deadline.daysUntilDue === 0) return "Due today";
 
 	if (row.deadline.dueAt) {
@@ -73,6 +77,35 @@ function formatDueLabel(row: OperationalAttention): string | null {
 	}
 
 	return null;
+}
+
+function formatUrgencyLabel(row: OperationalAttention): string {
+	return formatDueLabel(row)
+		?? (row.severity === "critical" ? "Critical" : "Action required");
+}
+
+function formatNextAction(row: OperationalAttention): string {
+	if (row.conditionCode === "organization_timezone_invalid") {
+		return "Correct the organization timezone configuration";
+	}
+	switch (row.actionCode) {
+		case "campaign_fill_inventory": return "Finalize campaign inventory";
+		case "placement_confirm": return "Confirm the placement";
+		case "artwork_request": return "Request artwork";
+		case "artwork_version_record": return "Record the artwork version";
+		case "artwork_review": return "Review the current artwork";
+		case "artwork_release_for_print": return "Release approved artwork for print";
+		case "financial_requirement_create": return "Create the payment requirement";
+		case "financial_receipt_clear": return "Clear the payment receipt";
+		case "financial_receipt_allocate": return "Allocate the payment receipt";
+		case "financial_resolve": return "Resolve the payment blocker";
+		case "campaign_production_review": return "Review production blockers";
+		case "campaign_release": return "Release the campaign";
+		case "production_package_create": return "Prepare the production package";
+		case "printer_submit": return "Record the printer handoff";
+		case "campaign_record_mailing": return "Record mailing or publication";
+		case "system_investigate": return "Investigate the workflow conflict";
+	}
 }
 
 function formatCount(value: OperationalSummary): string {
@@ -108,57 +141,14 @@ async function loadCampaignNamesByAttention(
 
 	const names = new Map<string, string>();
 	for (const candidate of data) {
-		if (!isCampaignNameRow(candidate) || names.has(candidate.id)) {
+		if (!isCampaignNameCandidate(candidate) || names.has(candidate.id)) {
 			throw new ApplicationQueryError("dashboard campaign names");
 		}
+		if (!isSafeCampaignName(candidate.name)) continue;
 		names.set(candidate.id, candidate.name);
 	}
 
 	return names;
-}
-
-function groupAffectedCampaigns(
-	attention: OperationalAttention[],
-	namesById: Map<string, string>,
-) {
-	const grouped = new Map<string, AffectedCampaign>();
-
-	for (const row of attention) {
-		const campaignId = row.subject.campaignId;
-		if (!campaignId || !UUID_PATTERN.test(campaignId)) continue;
-
-		const campaignName = namesById.get(campaignId);
-		if (!campaignName) continue;
-
-		const item = grouped.get(campaignId) ?? {
-			id: campaignId,
-			name: campaignName,
-			criticalOrOverdueCount: 0,
-			totalCount: 0,
-		};
-		item.totalCount += 1;
-		if (row.severity === "critical" || isOverdue(row)) {
-			item.criticalOrOverdueCount += 1;
-		}
-		grouped.set(campaignId, item);
-	}
-
-	const sorted = [...grouped.values()].sort((left, right) => {
-		if (right.criticalOrOverdueCount !== left.criticalOrOverdueCount) {
-			return right.criticalOrOverdueCount - left.criticalOrOverdueCount;
-		}
-		if (right.totalCount !== left.totalCount) {
-			return right.totalCount - left.totalCount;
-		}
-		const byName = left.name.localeCompare(right.name);
-		if (byName !== 0) return byName;
-		return left.id.localeCompare(right.id);
-	});
-
-	return {
-		visible: sorted.slice(0, AFFECTED_CAMPAIGN_LIMIT),
-		hiddenCount: Math.max(0, sorted.length - AFFECTED_CAMPAIGN_LIMIT),
-	};
 }
 
 function partitionAttention(rows: OperationalAttention[]) {
@@ -210,8 +200,6 @@ export default async function Dashboard() {
 		: [];
 
 	const { criticalOrOverdue, actionRequired } = partitionAttention(attention);
-	const campaignsAffected = groupAffectedCampaigns(attention, namesByCampaignId);
-	const isSalesperson = membership.role === "salesperson";
 	const isTruncated = attention.length === ATTENTION_LIMIT;
 	const isServiceAttentionTruncated =
 		serviceAttention.length === SERVICE_ATTENTION_LIMIT;
@@ -221,28 +209,51 @@ export default async function Dashboard() {
 		? "100+"
 		: String(serviceAttention.length);
 	const taskFollowUpCountLabel = isTaskFollowUpTruncated ? "100+" : String(taskFollowUp.length);
+	const totalAttention = attention.length + serviceAttention.length + taskFollowUp.length;
+	const hasTruncatedQueue = isTruncated || isServiceAttentionTruncated || isTaskFollowUpTruncated;
+	const totalAttentionLabel = hasTruncatedQueue
+		? `${totalAttention}+`
+		: String(totalAttention);
+	const urgentAttentionCount = criticalOrOverdue.length
+		+ serviceAttention.filter((row) => row.severity === "critical" || (row.daysRelative ?? 0) < 0).length
+		+ taskFollowUp.filter((row) => row.isOverdue || row.priority === "urgent").length;
 
 	return (
 		<>
 			<ApplicationHeader title="Operations Command Center" actions={actions} />
 			<PageContainer>
-				<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-					<h1 className="text-2xl font-black tracking-tight">Operations Command Center</h1>
-					<p className="mt-2 text-sm text-slate-600">
-						What needs attention across your current work.
-					</p>
-					<div className="mt-4 grid gap-3 sm:grid-cols-3">
-						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Workflow Attention</p>
-							<p className="mt-2 text-2xl font-black tracking-tight">{attentionCountLabel}</p>
+				<section className="overflow-hidden rounded-2xl border border-slate-900 bg-slate-950 text-white shadow-sm">
+					<div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1fr_auto] lg:items-end">
+						<div>
+							<p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Today&apos;s operator brief</p>
+							<h1 className="mt-2 text-3xl font-black tracking-tight">Needs Attention</h1>
+							<p className="mt-2 max-w-2xl text-sm text-slate-300">
+								Authoritative workflow exceptions, service obligations, and Tasks that need intervention now.
+							</p>
+						</div>
+						<div className="flex gap-6 lg:text-right">
+							<div>
+								<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Attention signals</p>
+								<p className="mt-1 text-3xl font-black tracking-tight">{totalAttentionLabel}</p>
+							</div>
+							<div>
+								<p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-300">Urgent signals</p>
+								<p className="mt-1 text-3xl font-black tracking-tight">{urgentAttentionCount}{hasTruncatedQueue ? "+" : ""}</p>
+							</div>
+						</div>
+					</div>
+					<div className="grid border-t border-slate-800 sm:grid-cols-3">
+						<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
+							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Workflow Attention</p>
+							<p className="mt-1 text-xl font-black tracking-tight">{attentionCountLabel}</p>
 						</article>
-						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Service Operational Attention</p>
-							<p className="mt-2 text-2xl font-black tracking-tight">{serviceAttentionCountLabel}</p>
+						<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
+							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Service Operational Attention</p>
+							<p className="mt-1 text-xl font-black tracking-tight">{serviceAttentionCountLabel}</p>
 						</article>
-						<article className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Task Follow-Up</p>
-							<p className="mt-2 text-2xl font-black tracking-tight">{taskFollowUpCountLabel}</p>
+						<article className="p-4">
+							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Task Follow-Up</p>
+							<p className="mt-1 text-xl font-black tracking-tight">{taskFollowUpCountLabel}</p>
 						</article>
 					</div>
 				</section>
@@ -263,7 +274,7 @@ export default async function Dashboard() {
 
 					{attention.length === 0 ? (
 						<p className="mt-4 text-sm text-slate-600">
-							No current items require your attention based on Atlas&apos;s authoritative workflow state.
+							No workflow attention items are visible for your role right now.
 						</p>
 					) : null}
 
@@ -271,6 +282,7 @@ export default async function Dashboard() {
 						<AttentionSection
 							title="Critical / Overdue"
 							rows={criticalOrOverdue}
+							namesByCampaignId={namesByCampaignId}
 							assignableMembers={assignableMembers}
 						/>
 					) : null}
@@ -279,6 +291,7 @@ export default async function Dashboard() {
 						<AttentionSection
 							title="Action Required"
 							rows={actionRequired}
+							namesByCampaignId={namesByCampaignId}
 							assignableMembers={assignableMembers}
 						/>
 					) : null}
@@ -295,31 +308,10 @@ export default async function Dashboard() {
 					isTruncated={isTaskFollowUpTruncated}
 				/>
 
-				{!isSalesperson && campaignsAffected.visible.length > 0 ? (
-					<section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-						<h2 className="text-xl font-bold">Campaigns Affected</h2>
-						<ul className="mt-4 divide-y divide-slate-100">
-							{campaignsAffected.visible.map((campaign) => (
-								<li key={campaign.id} className="flex items-center justify-between gap-3 py-3">
-									<p className="font-semibold text-slate-900">{campaign.name}</p>
-									<p className="text-sm text-slate-600">
-										{campaign.criticalOrOverdueCount} critical/overdue · {campaign.totalCount} total
-									</p>
-								</li>
-							))}
-						</ul>
-						{campaignsAffected.hiddenCount > 0 ? (
-							<p className="mt-3 text-sm text-slate-600">
-								{campaignsAffected.hiddenCount} additional Campaigns are also affected.
-							</p>
-						) : null}
-					</section>
-				) : null}
-
 				{summary.length > 0 ? (
-					<section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-						<h2 className="text-xl font-bold">Operational Summary</h2>
-						<p className="mt-1 text-sm text-slate-600">Current healthy evidence and handled workflow state.</p>
+					<section className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+						<h2 className="text-xl font-bold">Progress / Handled Evidence</h2>
+						<p className="mt-1 text-sm text-slate-600">Positive workflow evidence, not a guarantee that work has no other attention.</p>
 						<div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 							{summary.map((item) => (
 								<article key={item.summaryCode} className="rounded-xl border border-slate-200 p-4">
@@ -339,10 +331,12 @@ export default async function Dashboard() {
 function AttentionSection({
 	title,
 	rows,
+	namesByCampaignId,
 	assignableMembers,
 }: {
 	title: string;
 	rows: OperationalAttention[];
+	namesByCampaignId: Map<string, string>;
 	assignableMembers: Array<{
 		membershipId: string;
 		displayName: string;
@@ -355,30 +349,45 @@ function AttentionSection({
 			<ul className="mt-3 space-y-3">
 				{rows.map((row) => {
 					const route = getOperationalAttentionRoute(row);
-					const dueLabel = formatDueLabel(row);
+					const urgencyLabel = formatUrgencyLabel(row);
+					const campaignName = row.subject.campaignId
+						? namesByCampaignId.get(row.subject.campaignId)
+						: null;
 
 					return (
-						<li key={row.attentionKey} className="rounded-xl border border-slate-200 p-4">
-							<div className="flex items-start justify-between gap-4">
-								<div>
-									<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
-										{row.kind}
-									</p>
-									<p className="mt-1 font-bold text-slate-900">{row.display.title}</p>
-									<p className="mt-1 text-sm text-slate-600">{row.display.detail}</p>
-									{dueLabel ? (
-										<p className="mt-2 text-xs font-semibold text-slate-700">{dueLabel}</p>
+						<li key={row.attentionKey} className="min-w-0 rounded-xl border border-slate-200 p-4">
+							<div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+								<div className="min-w-0">
+									<div className="flex flex-wrap items-center gap-2">
+										<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">{row.kind}</p>
+										<span className={`rounded-full px-2 py-0.5 text-xs font-bold ${isOverdue(row) || row.severity === "critical" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>
+											{urgencyLabel}
+										</span>
+									</div>
+									<p className="mt-1 break-words font-bold text-slate-900 [overflow-wrap:anywhere]">{row.display.title}</p>
+									{campaignName ? (
+										<p className="mt-1 break-words text-sm font-semibold text-slate-700 [overflow-wrap:anywhere]">Campaign: {campaignName}</p>
+									) : null}
+									<p className="mt-1 break-words text-sm text-slate-600 [overflow-wrap:anywhere]">{row.display.detail}</p>
+									<p className="mt-2 text-sm font-semibold text-slate-800">Next action: {formatNextAction(row)}</p>
+									{!row.canAct ? (
+										<p className="mt-1 text-sm font-semibold text-rose-700">Blocked here: your role cannot perform this action.</p>
 									) : null}
 								</div>
 								{route ? (
 									<div className="flex shrink-0 flex-col items-end gap-2">
 										<Link
 											href={route.href}
+											aria-label={`${route.label}: ${row.display.title}`}
 											className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-slate-50"
 										>
 											{route.label}
 										</Link>
 									</div>
+								) : row.canAct ? (
+									<p className="max-w-48 shrink-0 text-right text-sm font-semibold text-slate-600">
+										Blocked here: no in-app destination is available.
+									</p>
 								) : null}
 							</div>
 							<CreateTaskFromAttention

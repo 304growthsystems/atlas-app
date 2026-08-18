@@ -9,6 +9,7 @@ import {
   type TaskPriority,
   type TaskRelatedEntityType,
 } from "@/lib/task-read-model";
+import { hasUnsafeDisplayIdentifier } from "@/lib/validation";
 
 export const TASK_OPERATIONAL_FOLLOW_UP_STATUSES = [
   "open",
@@ -138,7 +139,8 @@ function isSafeDisplayText(value: unknown, maximum: number): value is string {
     && !UUID_IN_TEXT.test(value)
     && !INTERNAL_TOKEN.test(value)
     && !EMAILISH.test(value)
-    && !/(?:https?:\/\/|www\.)/i.test(value);
+    && !/(?:https?:\/\/|www\.)/i.test(value)
+    && !hasUnsafeDisplayIdentifier(value);
 }
 
 function isKnown<T extends string>(
@@ -169,6 +171,10 @@ function validateRow(
     || typeof value.can_complete !== "boolean") {
     return null;
   }
+
+  const safeTitle = isSafeDisplayText(value.title, 200)
+    ? value.title
+    : "Restricted Task follow-up";
 
   if ((value.related_entity_type === null) !== (value.related_display_label === null)) {
     return null;
@@ -209,7 +215,7 @@ function validateRow(
 
   return {
     taskId: value.task_id,
-    title: value.title,
+    title: safeTitle,
     status: value.status,
     priority: value.priority,
     dueAt: value.due_at === null ? null : new Date(value.due_at).toISOString(),

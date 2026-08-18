@@ -37,6 +37,12 @@ export function codePointLength(value: string): number {
   return Array.from(value).length;
 }
 
+const UNSAFE_DISPLAY_IDENTIFIER = /(?:\b(?:oa1|soa1)_[0-9a-f]{64}\b|\b[0-9a-f]{64}\b|\b(?:22|23|42|P0)[0-9A-Z]{3}\b|(?:artwork-assets|artwork-intakes|storage)\/)/iu;
+
+export function hasUnsafeDisplayIdentifier(value: string): boolean {
+  return UNSAFE_DISPLAY_IDENTIFIER.test(value);
+}
+
 export function isValidAdvertiserEmail(value: string): boolean {
   const email = value.trim();
 

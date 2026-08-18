@@ -279,9 +279,12 @@ describe("dashboard command center page", () => {
     const html = await renderPage();
 
     expect(html).toContain("Operations Command Center");
+    expect(html).toContain("Needs Attention");
+    expect(html).toContain("Today&#x27;s operator brief");
     expect(html).toContain("Workflow Attention");
     expect(html).toContain("Critical / Overdue");
     expect(html).toContain("Action Required");
+    expect(html).toContain("Progress / Handled Evidence");
     expect(html).not.toContain("Coming Soon");
   });
 
@@ -289,6 +292,7 @@ describe("dashboard command center page", () => {
     mocks.loadOperationalAttention.mockResolvedValueOnce([
       attention({
         attentionKey: `oa1_${"4".repeat(64)}`,
+        conditionCode: "sales_inventory_overdue",
         display: {
           title: "Overdue inventory",
           detail: "Past-due inventory action is required.",
@@ -298,6 +302,7 @@ describe("dashboard command center page", () => {
       }),
       attention({
         attentionKey: `oa1_${"5".repeat(64)}`,
+        conditionCode: "sales_inventory_due_today",
         display: {
           title: "Due today inventory",
           detail: "Inventory action is due today.",
@@ -310,6 +315,7 @@ describe("dashboard command center page", () => {
     const html = await renderPage();
 
     expect(html).toContain("Due today");
+    expect(html).toContain("2 days overdue");
 
     const criticalSection = html.split("Critical / Overdue")[1] ?? "";
     const actionSection = html.split("Action Required")[1] ?? "";
@@ -346,13 +352,80 @@ describe("dashboard command center page", () => {
       }),
     ]);
 
-    await renderPage();
+    const html = await renderPage();
 
     expect(lookup.fromQuery).toHaveBeenCalledTimes(1);
     expect(lookup.fromQuery).toHaveBeenCalledWith("campaigns");
+    expect(lookup.eqQuery).toHaveBeenCalledWith("organization_id", organizationId);
     expect(lookup.inQuery).toHaveBeenCalledTimes(1);
     expect(lookup.inQuery.mock.calls[0][0]).toBe("id");
     expect(lookup.inQuery.mock.calls[0][1]).toEqual([campaignA, campaignB]);
+    expect(html).toContain("Campaign: Atlas Spring Mailer");
+    expect(html).toContain("Campaign: Atlas Summer Mailer");
+    expect(html).toContain("[overflow-wrap:anywhere]");
+    expect(html).toContain('aria-label="View Campaign: Campaign release required"');
+  });
+
+  it("does not render a campaign name returned outside the requested attention ids", async () => {
+    const foreignCampaignId = "00000000-0000-4000-8000-000000000999";
+    const lookup = createSupabaseCampaignLookup([
+      { id: foreignCampaignId, name: "Foreign Organization Campaign" },
+    ]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000010",
+        role: "owner",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+    mocks.loadOperationalAttention.mockResolvedValueOnce([attention()]);
+
+    const html = await renderPage();
+
+    expect(lookup.eqQuery).toHaveBeenCalledWith("organization_id", organizationId);
+    expect(html).not.toContain("Foreign Organization Campaign");
+  });
+
+  it("omits unsafe campaign context without hiding the attention item", async () => {
+    const lookup = createSupabaseCampaignLookup([
+      { id: campaignA, name: `Campaign ${campaignB}` },
+    ]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000010",
+        role: "owner",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+    mocks.loadOperationalAttention.mockResolvedValueOnce([attention()]);
+
+    const html = await renderPage();
+    expect(html).toContain("Campaign release required");
+    expect(html).not.toContain(`Campaign ${campaignB}`);
+  });
+
+  it("accepts a valid decomposed-Unicode campaign name", async () => {
+    const decomposedName = "Cafe\u0301 Mailer";
+    const lookup = createSupabaseCampaignLookup([
+      { id: campaignA, name: decomposedName },
+    ]);
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: {
+        id: "00000000-0000-4000-8000-000000000010",
+        role: "owner",
+        status: "active",
+      },
+      supabase: lookup.client,
+    });
+    mocks.loadOperationalAttention.mockResolvedValueOnce([attention()]);
+
+    const html = await renderPage();
+    expect(html).toContain(`Campaign: ${decomposedName}`);
   });
 
   it("renders a separate task follow-up section without merging counts", async () => {
@@ -561,6 +634,85 @@ describe("dashboard command center page", () => {
     const html = await renderPage();
     expect(html).not.toContain("Open Payments");
     expect(html).not.toContain("View Campaign");
+    expect(html).toContain("Next action: Resolve the payment blocker");
+    expect(html).toContain("Blocked here: your role cannot perform this action.");
+  });
+
+  it("updates the operator action when authoritative workflow attention transitions", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        kind: "financial",
+        actionCode: "financial_resolve",
+        canAct: false,
+        display: {
+          title: "Payment coordination required",
+          detail: "Payment action is required before this reservation can progress.",
+        },
+      }),
+    ]);
+
+    const awaitingPaymentCoordination = await renderPage();
+    expect(awaitingPaymentCoordination).toContain("Payment coordination required");
+    expect(awaitingPaymentCoordination).toContain("Next action: Resolve the payment blocker");
+    expect(awaitingPaymentCoordination).not.toContain("Open Artwork");
+
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        kind: "artwork",
+        actionCode: "artwork_review",
+        display: {
+          title: "Artwork review required",
+          detail: "The current immutable artwork version is ready for review.",
+        },
+      }),
+    ]);
+
+    const awaitingArtworkReview = await renderPage();
+    expect(awaitingArtworkReview).toContain("Artwork review required");
+    expect(awaitingArtworkReview).toContain("Next action: Review the current artwork");
+    expect(awaitingArtworkReview).toContain('href="/artwork"');
+    expect(awaitingArtworkReview).not.toContain("Payment coordination required");
+  });
+
+  it("treats a same-day timestamp overdue condition as urgent", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        conditionCode: "artwork_submission_overdue",
+        kind: "artwork",
+        actionCode: "artwork_version_record",
+        deadline: {
+          dueOn: null,
+          dueAt: "2026-08-18T01:00:00.000Z",
+          daysUntilDue: 0,
+        },
+      }),
+    ]);
+
+    const html = await renderPage();
+    const criticalSection = html.split("Critical / Overdue")[1] ?? "";
+    expect(criticalSection).toContain("Overdue today");
+    expect(criticalSection).toContain("Record the artwork version");
+  });
+
+  it("shows a destination blocker for an actionable system condition without a route", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        conditionCode: "organization_timezone_invalid",
+        kind: "system",
+        severity: "critical",
+        actionCode: "system_investigate",
+        canAct: true,
+        subject: {
+          type: "organization_configuration",
+          id: organizationId,
+          campaignId: null,
+        },
+      }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toContain("Next action: Correct the organization timezone configuration");
+    expect(html).toContain("Blocked here: no in-app destination is available.");
   });
 
   it("shows a safe truncation banner at the attention limit", async () => {
@@ -578,7 +730,7 @@ describe("dashboard command center page", () => {
     mocks.loadOperationalAttention.mockResolvedValueOnce([]);
 
     const html = await renderPage();
-    expect(html).toContain("No current items require your attention based on Atlas&#x27;s authoritative workflow state.");
+    expect(html).toContain("No workflow attention items are visible for your role right now.");
   });
 
   it("keeps salesperson scope personal and hides campaigns-affected section", async () => {

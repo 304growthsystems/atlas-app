@@ -271,8 +271,26 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await expect(
       satisfiedPlacement.getByText("Satisfied", { exact: true }),
     ).toBeVisible();
-    await satisfiedPlacement.getByRole("button", { name: "Confirm Sale" }).click();
+
+    await page.goto("/dashboard");
+    const confirmationAttention = page
+      .getByText("Placement confirmation required", { exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(confirmationAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+    await expect(confirmationAttention.getByText("Next action: Confirm the placement")).toBeVisible();
+    await expect(confirmationAttention.getByRole("link", { name: "View Campaign" })).toBeVisible();
+
+    await page.goto("/payments");
+    const confirmablePlacement = page
+      .getByRole("heading", {
+        name: new RegExp(`${advertiserName}.*${campaignName}.*Slot 1`),
+      })
+      .locator("../..");
+    await confirmablePlacement.getByRole("button", { name: "Confirm Sale" }).click();
     await expect(page.getByText("Sale confirmed.", { exact: true })).toBeVisible();
+
+    await page.goto("/dashboard");
+    await expect(page.getByText("Placement confirmation required", { exact: true })).toHaveCount(0);
   });
 
   await test.step(
@@ -341,6 +359,16 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       }).first(),
     ).toBeVisible();
     await expect(history.getByText(firstFilename).first()).toBeVisible();
+
+    await page.goto("/dashboard");
+    const reviewAttention = page
+      .getByText("Artwork review required", { exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(reviewAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+    await expect(reviewAttention.getByText("Next action: Review the current artwork")).toBeVisible();
+    await expect(reviewAttention.getByRole("link", { name: "Open Artwork" })).toBeVisible();
+
+    await page.goto("/artwork");
   });
 
   await test.step("request a revision and record immutable Version 2", async () => {
@@ -354,6 +382,10 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       .fill("Replace the first offer with the approved summer offer.");
     await review.getByRole("button", { name: "Request revision" }).click();
     await expectArtworkStatus(page, campaignName, "Revision required");
+
+    await page.goto("/dashboard");
+    await expect(page.getByText("Artwork review required", { exact: true })).toHaveCount(0);
+    await page.goto("/artwork");
 
     await uploadArtworkAsset({
       page,
@@ -389,6 +421,13 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     ).toBeVisible();
     await expect(secondVersion.getByText("Current", { exact: true })).toBeVisible();
     await expect(secondVersion.getByText(revisedFilename).first()).toBeVisible();
+
+    await page.goto("/dashboard");
+    const revisedReviewAttention = page
+      .getByText("Artwork review required", { exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(revisedReviewAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+    await page.goto("/artwork");
   });
 
   await test.step("enter proofing, approve Version 2, and release it print ready", async () => {
@@ -412,6 +451,16 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await review.getByRole("button", { name: "Approve current version" }).click();
     await expectArtworkStatus(page, campaignName, "Approved");
 
+    await page.goto("/dashboard");
+    const releaseAttention = page
+      .getByText("Artwork print release required", { exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(releaseAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+    await expect(releaseAttention.getByText("Next action: Release approved artwork for print")).toBeVisible();
+    await expect(releaseAttention.getByRole("link", { name: "Open Artwork" })).toBeVisible();
+    await expect(page.getByText("Artwork review required", { exact: true })).toHaveCount(0);
+
+    await page.goto("/artwork");
     card = artworkCard(page, campaignName);
     const release = await primaryActionGroupOutsideHistory(
       card,
@@ -421,6 +470,13 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       .getByRole("button", { name: "Mark current version print ready" })
       .click();
     await expectArtworkStatus(page, campaignName, "Print ready");
+
+    await page.goto("/dashboard");
+    await expect(page.getByText("Artwork print release required", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Progress / Handled Evidence" })).toBeVisible();
+    await expect(page.getByText("Artwork print-ready placements", { exact: true })).toBeVisible();
+
+    await page.goto("/artwork");
   });
 
   await test.step("retain immutable history and redact every private locator", async () => {
