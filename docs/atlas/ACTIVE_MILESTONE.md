@@ -1,51 +1,46 @@
-# Active Milestone: Production Handoff V1
+# Active Milestone: Production Closeout V1
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Complete the operator journey from validated Artwork through production release,
-immutable production package creation, secure handoff downloads, and recorded printer
-submission without introducing a parallel production model. The accepted baseline is
-`87cb925 feat: add command center resolution paths`.
+Complete the accepted production lifecycle with explicit real-world mailing or publication
+evidence and an authoritative final closeout command. Preserve all immutable release,
+package, and printer-submission evidence; do not infer fulfillment from planned dates or
+introduce a parallel lifecycle state.
 
 ## Delivered contract
 
-- The existing PostgreSQL production-readiness, release, package, and printer-submission
-  workflows remain authoritative. Campaign, readiness, and package projections must agree
-  before the application exposes any production command.
-- Package operation replay now compares the complete ordered preflight payload in addition
-  to the manifest and fingerprints. Same-state replay re-downloads and rehashes current
-  source evidence; changed evidence conflicts without duplicate package or audit rows, while
-  replay after later lifecycle progression remains historical.
-- The authenticated package projection is hash-free and includes structured manufacturing
-  specifications, current integrity state, and safe immutable printer-submission readback.
-  Full manifest hashes remain available only through a service-role resolver used by the
-  download route, which verifies the digest before returning a hash-free manifest file.
-- First printer submission revalidates the exact package child, current print-ready Artwork,
-  and current Storage object identity, version, MIME, and byte evidence. Stale evidence
-  leaves the Campaign, submission table, and audit log unchanged.
-- The Campaign page presents production stage, deadlines, Placement Artwork state,
-  manufacturing specifications, integrity blockers, downloads, and printer evidence.
-  Salespeople retain their permitted Campaign page without invoking restricted production
-  reads.
-- Command Center package and printer actions deep-link to the exact Campaign sections. The
-  stale-package state is instead a non-actionable production-review blocker. The
-  full browser acceptance journey completes release, package creation, and printer handoff
-  through real application routes and authoritative commands.
+- `Sent to Printer -> Mailed or Published` is reserved for a dedicated replay-safe RPC that
+  records immutable fulfillment kind, actual occurrence time, optional actual quantity,
+  confirmation source, evidence reference, variance note, actor, and exact printer lineage.
+- `Mailed or Published -> Completed` is reserved for a second replay-safe RPC that atomically
+  completes fulfilled Confirmed Placements and the Campaign while preserving open invoices.
+- Both commands derive authority from the authenticated user's active selected Organization,
+  permit only Owners and Administrators, serialize with cancellation, and fail closed when
+  the submitted package is stale or its evidence lineage is inconsistent.
+- The role-safe closeout projection omits evidence IDs, operation IDs, hashes, and Storage
+  locators. Designer and Finance readers may inspect safe immutable evidence but cannot act.
+- The Campaign page presents closeout state and evidence at `#production-closeout`, removes
+  the two generic status actions, preserves cancellation before terminal completion, and
+  routes stale submitted packages to investigation rather than silent replacement.
+- Planned publication dates remain Organization-timezone-relative attention deadlines, not
+  proof. Fulfillment removes mailing attention; an immediate completion attention then
+  resolves to the same focused closeout destination and disappears after completion.
+- Exact replay returns historical success without duplicate evidence, audit, Placement, or
+  Campaign effects. Changed operation reuse conflicts safely.
 
 ## Acceptance
 
-PostgreSQL coverage proves exact and changed replay, selected-Organization and role denial,
-hash-free projection, service-only manifest resolution, safe submission readback, stale
-Storage rollback, immutable evidence, and existing submission replay. Application coverage
-proves strict DTO validation, redaction, state reconciliation, integrity blocking, safe
-errors, restricted-role behavior, and exact Command Center anchors. Existing production
-concurrency harnesses remain the authority for same-operation replay, changed-operation
-conflict, release/package races, and one-submission outcomes.
+PostgreSQL coverage proves selected-Organization and role authority, normalization,
+immutable evidence, exact and changed replay, stale-package denial, protected generic edges,
+atomic Placement completion, safe projection, and completion-attention resolution.
+Application coverage proves code-point validation, retry identity, synchronous submit locks,
+strict DTO validation, safe error redaction, focused destinations, stale blockers, and the
+browser journey from printer handoff through completion.
 
 ## Out of scope
 
-No printer API integration, ZIP export, delivery/mail evidence, production closeout,
-renewals, CRM redesign, onboarding redesign, reporting expansion, or Sites Studio integration
+No printer, carrier, USPS, or publication API integration; package rebuilding/versioning;
+attachment storage; renewal automation; broader Task closeout policy; or reporting redesign
 was introduced.

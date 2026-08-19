@@ -7,8 +7,8 @@ export const CAMPAIGN_TRANSITIONS:Record<string,Partial<Record<InternalRole,stri
   artwork_collection:{owner:["proofing"],administrator:["proofing"],sales_manager:["proofing"]},
   proofing:{owner:[],administrator:[],designer:[]},
   ready_for_print:{owner:[],administrator:[],designer:[]},
-  sent_to_printer:{owner:["mailed_or_published"],administrator:["mailed_or_published"]},
-  mailed_or_published:{owner:["completed"],administrator:["completed"]},
+  sent_to_printer:{owner:[],administrator:[]},
+  mailed_or_published:{owner:[],administrator:[]},
 };
 export function permittedCampaignTransitions(role:string,status:string):string[]{return isInternalRole(role)?CAMPAIGN_TRANSITIONS[status]?.[role]??[]:[]}
 export function canCancelCampaign(role:string,status:string):boolean{return ["owner","administrator"].includes(role)||role==="sales_manager"&&["draft","selling","artwork_collection"].includes(status)}

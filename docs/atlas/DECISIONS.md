@@ -76,3 +76,14 @@ same-state exact package replay must re-download and rehash the complete ordered
 payload. Later-state replay remains historical. Stale package evidence is a non-actionable
 Command Center blocker rather than a printer action. Physical delivery,
 mailing/publication proof, completion, and renewal require a later closeout contract.
+
+## 2026-08-19: Fulfillment evidence, not schedule, closes production
+
+The existing `Mailed or Published` state is the authoritative real-world fulfillment point;
+printer completion does not justify a new Campaign state. Planned publication dates and
+mailing quantities drive operator attention but never prove occurrence. Owners and
+Administrators must record immutable actual mailing/publication evidence against the exact
+submitted package before a separate atomic command can complete its fulfilled Placements and
+Campaign. Open invoices remain collectible and do not block completion. Submitted package
+drift fails closed and requires investigation or cancellation; silent rebuild would rewrite
+historical handoff evidence and therefore requires a future explicit versioning contract.

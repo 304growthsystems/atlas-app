@@ -520,6 +520,7 @@ select results_eq(pg_catalog.format(
 
 -- Exact replay, changed-request conflicts, and one-submission semantics.
 create temporary table e4_replay_operation as select pg_catalog.gen_random_uuid() operation_id;
+grant select on e4_replay_operation to authenticated;
 select lives_ok(pg_catalog.format(
   'select public.submit_campaign_to_printer(%L::uuid,%L::uuid,%L::uuid,''email'',''Replay Printer'',''R-1'')',
   'e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress'),(select operation_id from e4_replay_operation)
@@ -555,16 +556,27 @@ select throws_ok(pg_catalog.format(
 ), '55000', 'CAMPAIGN_ALREADY_SUBMITTED_TO_PRINTER', 'different operation cannot resubmit one package');
 
 -- Historical replay survives all later progression.
-select public.transition_campaign_status('e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress'),'mailed_or_published');
+reset role;
+set local session_replication_role = replica;
+update public.campaigns set status='mailed_or_published'
+where id=(select campaign_id from e4_cases where label='replay_progress');
+set local session_replication_role = origin;
+set local role authenticated;
 select results_eq(pg_catalog.format(
   'select current_status::text||''|''||replayed from public.submit_campaign_to_printer(%L::uuid,%L::uuid,%L::uuid,''email'',''Replay Printer'',''R-1'')',
   'e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress'),(select operation_id from e4_replay_operation)
 ), array['sent_to_printer|true']::text[], 'replay after mailed_or_published returns historical sent status');
-select public.transition_campaign_status('e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress'),'completed');
+reset role;
+set local session_replication_role = replica;
+update public.campaigns set status='completed'
+where id=(select campaign_id from e4_cases where label='replay_progress');
+set local session_replication_role = origin;
+set local role authenticated;
 select results_eq(pg_catalog.format(
   'select previous_status::text||''|''||current_status||''|''||replayed from public.submit_campaign_to_printer(%L::uuid,%L::uuid,%L::uuid,''email'',''Replay Printer'',''R-1'')',
   'e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='replay_progress'),(select operation_id from e4_replay_operation)
 ), array['ready_for_print|sent_to_printer|true']::text[], 'replay after completed returns exact historical operation result');
+reset role;
 select is((select count(*) from public.campaign_printer_submissions where campaign_id = (select campaign_id from e4_cases where label='replay_progress')), 1::bigint, 'replay and conflicts retain one immutable submission');
 select is((select count(*) from public.audit_events where event_type='campaign.printer_submitted' and entity_id = (select campaign_id from e4_cases where label='replay_progress')), 1::bigint, 'replay and conflicts retain one printer audit');
 
@@ -692,8 +704,8 @@ select pg_catalog.set_config('request.jwt.claim.sub','e4100000-0000-0000-0000-00
 select lives_ok(pg_catalog.format('select public.transition_campaign_status(%L::uuid,%L::uuid,''selling'')','e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='generic_draft')), 'draft to selling remains generic');
 select lives_ok(pg_catalog.format('select public.transition_campaign_status(%L::uuid,%L::uuid,''artwork_collection'')','e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='generic_selling')), 'selling to artwork_collection remains generic');
 select lives_ok(pg_catalog.format('select public.transition_campaign_status(%L::uuid,%L::uuid,''proofing'')','e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='generic_artwork')), 'artwork_collection to proofing remains generic');
-select lives_ok(pg_catalog.format('select public.transition_campaign_status(%L::uuid,%L::uuid,''mailed_or_published'')','e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='generic_sent')), 'sent_to_printer to mailed_or_published remains generic');
-select lives_ok(pg_catalog.format('select public.transition_campaign_status(%L::uuid,%L::uuid,''completed'')','e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='generic_mailed')), 'mailed_or_published to completed remains generic');
+select throws_ok(pg_catalog.format('select public.transition_campaign_status(%L::uuid,%L::uuid,''mailed_or_published'')','e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='generic_sent')), '55000', 'CAMPAIGN_FULFILLMENT_RPC_REQUIRED', 'sent_to_printer to mailed_or_published requires fulfillment RPC');
+select throws_ok(pg_catalog.format('select public.transition_campaign_status(%L::uuid,%L::uuid,''completed'')','e4000000-0000-0000-0000-000000000001',(select campaign_id from e4_cases where label='generic_mailed')), '55000', 'CAMPAIGN_CLOSEOUT_RPC_REQUIRED', 'mailed_or_published to completed requires closeout RPC');
 
 select * from finish();
 rollback;

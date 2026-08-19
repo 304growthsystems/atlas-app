@@ -726,4 +726,51 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     ).toHaveCount(0);
     await expect(page.getByText("Printer handoffs recorded", { exact: true })).toBeVisible();
   });
+
+  await test.step("record real-world fulfillment and complete the campaign", async () => {
+    const campaignPath = new URL(campaignUrl).pathname;
+    await page.goto(`${campaignPath}#production-closeout`);
+    const fulfillmentForm = page
+      .getByRole("heading", { level: 3, name: "Record mailing or publication" })
+      .locator("xpath=ancestor::section[1]");
+    await fulfillmentForm.getByLabel("Fulfillment type").selectOption("mailed");
+    const localNow = await page.evaluate(() => {
+      const date = new Date(Date.now() - 60_000);
+      const pad = (value: number) => String(value).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    });
+    await fulfillmentForm.getByLabel("Actual fulfillment date and time").fill(localNow);
+    await fulfillmentForm.getByLabel("Actual quantity (optional)").fill("1000");
+    await fulfillmentForm.getByLabel("Confirmation source").fill("Mail-house manifest");
+    await fulfillmentForm.getByLabel("Evidence reference").fill("ATLAS-DROP-42");
+    await fulfillmentForm.getByLabel("Schedule or quantity discrepancy note").fill(
+      "Acceptance test records the actual mail drop before the planned publication date.",
+    );
+    await fulfillmentForm.getByRole("button", { name: "Record fulfillment evidence" }).click();
+
+    await expect(
+      page.getByRole("heading", { level: 3, name: /mailed evidence recorded/i }),
+    ).toBeVisible();
+    await expect(page.getByText("ATLAS-DROP-42", { exact: true })).toBeVisible();
+    await expect(page.getByText("mailed or published", { exact: true })).toBeVisible();
+
+    await page.goto("/dashboard");
+    const completionAttention = page
+      .getByText("Campaign closeout required", { exact: true })
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: campaignName });
+    const completionLink = completionAttention.getByRole("link", { name: "View Campaign" });
+    await expect(completionLink).toHaveAttribute("href", `${campaignPath}#production-closeout`);
+    await completionLink.click();
+
+    await page.getByRole("button", { name: "Complete campaign" }).click();
+    await expect(page.getByRole("heading", { level: 3, name: "Campaign closeout complete" })).toBeVisible();
+    await expect(page.getByText("completed", { exact: true })).toBeVisible();
+    await page.goto("/dashboard");
+    await expect(
+      page.getByText("Campaign closeout required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: campaignName }),
+    ).toHaveCount(0);
+  });
 });

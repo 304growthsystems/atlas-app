@@ -6,14 +6,19 @@ import { CampaignCancellationControl, CancellationControl, StatusControl } from 
 import { ReleaseCampaignToReadyForPrintForm } from "@/components/campaigns/release-campaign-to-ready-for-print-form";
 import { ReserveForm } from "@/components/campaigns/reserve-form";
 import { SubmitCampaignToPrinterForm } from "@/components/campaigns/submit-campaign-to-printer-form";
+import { RecordCampaignFulfillmentForm } from "@/components/campaigns/record-campaign-fulfillment-form";
+import { CompleteCampaignCloseoutForm } from "@/components/campaigns/complete-campaign-closeout-form";
 import {
+  CampaignProductionCloseoutQueryError,
   CampaignProductionPackageQueryError,
+  loadCampaignProductionCloseout,
   loadCampaignProductionPackage,
   loadCampaignProductionReadiness,
 } from "@/lib/query";
 import { canCancelCampaign, canConfirmReservedPlacement, canManageFirstSlice, permittedCampaignTransitions } from "@/lib/security";
 import { formatCurrency } from "@/lib/money";
 import type { CampaignProductionPackageViewModel } from "@/lib/view-models/campaign-production-package";
+import type { CampaignProductionCloseoutViewModel } from "@/lib/view-models/campaign-production-closeout";
 import { loadCampaignDetailPageData, type CampaignPlacementRecord } from "./data";
 
 const PRODUCTION_PACKAGE_ROLES = new Set(["owner", "administrator", "designer"]);
@@ -32,6 +37,7 @@ const PRE_READY_FOR_PRINT_STATUSES = new Set([
   "artwork_collection",
   "proofing",
 ]);
+const CLOSEOUT_ROLES = new Set(["owner", "administrator", "designer", "finance"]);
 
 function formatStatus(status: string): string {
   return status.replaceAll("_", " ");
@@ -58,6 +64,7 @@ export default async function CampaignDetail({
   const canManageProductionPackage = PRODUCTION_PACKAGE_ROLES.has(membershipRole);
   const canSubmitCampaignToPrinter = canManageProductionPackage;
   const canReleaseCampaignToProduction = canManageProductionPackage;
+  const canManageCloseout = ["owner", "administrator"].includes(membershipRole);
 
   const shouldLoadProductionPackage =
     canManageProductionPackage && PACKAGE_LOADABLE_STATUSES.has(campaign.status);
@@ -72,6 +79,18 @@ export default async function CampaignDetail({
         throw error;
       }
       productionPackageLoadFailed = true;
+    }
+  }
+
+  let productionCloseout: CampaignProductionCloseoutViewModel | null = null;
+  let productionCloseoutLoadFailed = false;
+  if (CLOSEOUT_ROLES.has(membershipRole)
+    && ["sent_to_printer", "mailed_or_published", "completed"].includes(campaign.status)) {
+    try {
+      productionCloseout = await loadCampaignProductionCloseout(campaignId);
+    } catch (error) {
+      if (!(error instanceof CampaignProductionCloseoutQueryError)) throw error;
+      productionCloseoutLoadFailed = true;
     }
   }
 
@@ -480,6 +499,83 @@ export default async function CampaignDetail({
                   )}
                 </div>
               )}
+          </section>
+        )}
+
+        {CLOSEOUT_ROLES.has(membershipRole)
+          && ["sent_to_printer", "mailed_or_published", "completed"].includes(campaign.status) && (
+          <section id="production-closeout" className="scroll-mt-24 rounded-2xl border bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Fulfillment evidence</p>
+                <h2 className="mt-1 text-xl font-bold">Production Closeout</h2>
+              </div>
+              <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold capitalize text-slate-700">
+                {formatStatus(campaign.status)}
+              </span>
+            </div>
+
+            {productionCloseoutLoadFailed && (
+              <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                Closeout evidence could not be verified safely. Refresh before taking action.
+              </p>
+            )}
+
+            {productionCloseout && !productionCloseout.packageIntegrityVerified && (
+              <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-950">
+                <p className="font-bold">Production evidence needs investigation</p>
+                <p className="mt-1 text-sm">
+                  The submitted package no longer matches its authoritative evidence. Mailing and completion are blocked; do not rebuild or replace submitted history. An Owner or Administrator may cancel the Campaign with a reason while the evidence is investigated.
+                </p>
+              </div>
+            )}
+
+            {productionCloseout?.fulfillment.present && (
+              <article className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+                <h3 className="font-bold capitalize">{productionCloseout.fulfillment.kind} evidence recorded</h3>
+                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                  <div><dt>Occurred</dt><dd className="font-semibold">{productionCloseout.fulfillment.occurredAtDisplay}</dd></div>
+                  <div><dt>Recorded by</dt><dd className="font-semibold">{productionCloseout.fulfillment.recordedByDisplayName}</dd></div>
+                  <div><dt>Confirmation source</dt><dd className="font-semibold">{productionCloseout.fulfillment.confirmationSource}</dd></div>
+                  <div><dt>Evidence reference</dt><dd className="font-semibold">{productionCloseout.fulfillment.evidenceReference}</dd></div>
+                  <div><dt>Actual quantity</dt><dd className="font-semibold">{productionCloseout.fulfillment.actualQuantity ?? "Not recorded"}</dd></div>
+                  {productionCloseout.fulfillment.discrepancyNote && <div className="sm:col-span-2"><dt>Schedule or quantity note</dt><dd className="font-semibold">{productionCloseout.fulfillment.discrepancyNote}</dd></div>}
+                </dl>
+              </article>
+            )}
+
+            {productionCloseout?.completion.present && (
+              <article className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sky-950">
+                <h3 className="font-bold">Campaign closeout complete</h3>
+                <p className="mt-1 text-sm">
+                  Completed {productionCloseout.completion.completedAtDisplay} by {productionCloseout.completion.completedByDisplayName}. All fulfilled Confirmed Placements were closed atomically.
+                </p>
+              </article>
+            )}
+
+            {productionCloseout && productionCloseout.packageIntegrityVerified
+              && campaign.status === "sent_to_printer" && canManageCloseout && (
+              <div className="mt-4">
+                <RecordCampaignFulfillmentForm
+                  campaignId={campaignId}
+                  plannedPublicationDate={campaign.publication_date}
+                  plannedQuantity={campaign.mailing_quantity}
+                />
+              </div>
+            )}
+
+            {productionCloseout && productionCloseout.packageIntegrityVerified
+              && campaign.status === "mailed_or_published" && canManageCloseout && (
+              <div className="mt-4">
+                <CompleteCampaignCloseoutForm
+                  campaignId={campaignId}
+                  confirmedPlacementCount={productionCloseout.placementCounts.confirmed}
+                />
+                <p className="mt-3 text-sm text-slate-600">
+                  Open invoices may remain collectible after completion. Review unresolved work in <a className="font-semibold underline" href="/tasks">Tasks</a> and balances in <a className="font-semibold underline" href="/payments">Payments</a>.
+                </p>
+              </div>
+            )}
           </section>
         )}
 

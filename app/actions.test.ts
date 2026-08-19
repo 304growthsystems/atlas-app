@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -4770,5 +4770,75 @@ describe("submitCampaignToPrinter", () => {
     expect(randomUuid).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     randomUuid.mockRestore();
+  });
+});
+
+describe("production closeout actions", () => {
+  const campaignId = "51000000-0000-4000-8000-000000000001";
+  const operationId = "61000000-0000-4000-8000-000000000001";
+  const organizationId = "21000000-0000-4000-8000-000000000001";
+  const fulfillmentInput = {
+    campaignId, operationId, fulfillmentKind: "mailed" as const,
+    occurredAt: "2026-08-19T14:00:00Z", actualQuantity: 1000,
+    confirmationSource: "  Mail house manifest  ", evidenceReference: " DROP-42 ",
+    discrepancyNote: null,
+  };
+  const fulfillmentRow = {
+    campaign_id: campaignId, previous_status: "sent_to_printer",
+    current_status: "mailed_or_published", fulfillment_kind: "mailed",
+    occurred_at: "2026-08-19T14:00:00.000Z", actual_quantity: 1000,
+    confirmation_source: "Mail house manifest", evidence_reference: "DROP-42",
+    discrepancy_note: null, replayed: false,
+  };
+
+  function arrange(data: unknown, error: unknown = null) {
+    const rpc = vi.fn().mockResolvedValue({ data, error });
+    mocks.context.mockResolvedValue({
+      supabase: { rpc }, organizationId,
+      membership: { id: "31000000-0000-4000-8000-000000000001", role: "owner" },
+    });
+    return rpc;
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("normalizes fulfillment evidence and calls only the dedicated RPC", async () => {
+    const rpc = arrange([fulfillmentRow]);
+    expect(await recordCampaignFulfillment(fulfillmentInput)).toMatchObject({ ok: true, replayed: false });
+    expect(rpc).toHaveBeenCalledWith("record_campaign_fulfillment", {
+      p_org_id: organizationId, p_campaign_id: campaignId, p_operation_id: operationId,
+      p_fulfillment_kind: "mailed", p_occurred_at: "2026-08-19T14:00:00.000Z",
+      p_actual_quantity: 1000, p_confirmation_source: "Mail house manifest",
+      p_evidence_reference: "DROP-42", p_discrepancy_note: null,
+    });
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain("transition_campaign_status");
+  });
+
+  it("preserves exact replay and redacts stale/internal errors", async () => {
+    arrange([{ ...fulfillmentRow, replayed: true }]);
+    expect(await recordCampaignFulfillment(fulfillmentInput)).toMatchObject({ ok: true, replayed: true });
+    arrange(null, { code: "55000", message: "CAMPAIGN_PRODUCTION_PACKAGE_STALE", details: "storage/private" });
+    const result = await recordCampaignFulfillment(fulfillmentInput);
+    expect(result).toEqual({ ok: false, message: "The submitted production package needs investigation before closeout can continue.", refreshRecommended: false });
+    expect(JSON.stringify(result)).not.toContain("storage/private");
+  });
+
+  it("rejects malformed evidence before resolving trusted context", async () => {
+    const result = await recordCampaignFulfillment({ ...fulfillmentInput, evidenceReference: "<secret>" });
+    expect(result.ok).toBe(false);
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it("completes through the dedicated atomic RPC and validates its exact result", async () => {
+    const rpc = arrange([{
+      campaign_id: campaignId, previous_status: "mailed_or_published",
+      current_status: "completed", completed_at: "2026-08-19T15:00:00Z",
+      completed_placement_count: 2, replayed: false,
+    }]);
+    expect(await completeCampaignCloseout({ campaignId, operationId })).toMatchObject({ ok: true, replayed: false });
+    expect(rpc).toHaveBeenCalledWith("complete_campaign_closeout", {
+      p_org_id: organizationId, p_campaign_id: campaignId, p_operation_id: operationId,
+    });
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain("transition_campaign_status");
   });
 });

@@ -18,13 +18,13 @@
 - Production Handoff V1 with reconciled operator status, immutable release/package evidence,
   hash-free browser reads, integrity-gated downloads and submission, safe submission readback,
   and exact Command Center destinations.
+- Production Closeout V1 with immutable actual mailing/publication evidence, evidence-gated
+  lifecycle transitions, atomic Placement and Campaign completion, and focused attention.
 
 ## Recommended next
 
-Add authoritative production closeout evidence for mailing/publication and completion.
-Preserve the accepted package and printer evidence, require explicit real-world delivery or
-publication proof before advancing lifecycle state, and define renewal behavior without
-turning closeout into generic document storage.
+Define renewal-candidate behavior from completed Campaigns without turning closeout evidence
+into generic document storage or treating outstanding receivables as unfinished production.
 
 ## Later, not implied by the active milestone
 

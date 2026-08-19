@@ -118,8 +118,10 @@ describe("operational attention taxonomy", () => {
   it("keeps action and condition code validation closed", () => {
     expect(isOperationalAttentionActionCode("printer_submit")).toBe(true);
     expect(isOperationalAttentionActionCode("system_investigate")).toBe(true);
+    expect(isOperationalAttentionActionCode("campaign_complete_closeout")).toBe(true);
     expect(isOperationalAttentionConditionCode("campaign_release_required")).toBe(true);
     expect(isOperationalAttentionConditionCode("campaign_mailing_record_due_today")).toBe(true);
+    expect(isOperationalAttentionConditionCode("campaign_completion_required")).toBe(true);
   });
 });
 
@@ -233,6 +235,41 @@ describe("operational attention exact row validation", () => {
     })],
   ])("accepts canonical %s deadline semantics", (_label, row) => {
     expect(isOperationalAttentionRow(row)).toBe(true);
+  });
+
+  it("accepts the exact immediate Campaign completion contract", () => {
+    expect(isOperationalAttentionRow(baseRow({
+      condition_code: "campaign_completion_required",
+      kind: "production",
+      subject_type: "campaign",
+      subject_id: campaignId,
+      campaign_id: campaignId,
+      display_title: "Campaign completion required",
+      display_detail: "Production closeout evidence is ready for final completion.",
+      action_code: "campaign_complete_closeout",
+    }))).toBe(true);
+  });
+
+  it.each([
+    ["wrong action", { action_code: "campaign_record_mailing" }],
+    ["wrong kind", { kind: "sales" }],
+    ["wrong subject", { subject_type: "placement", subject_id: placementId }],
+    ["wrong severity", { severity: "critical" }],
+    ["wrong urgency", { urgency_window: "upcoming" }],
+    ["unexpected date", { due_on: "2026-08-08", days_until_due: 0 }],
+    ["unexpected timestamp", { due_at: "2026-08-08T12:00:00Z", days_until_due: 0 }],
+  ] as const)("rejects Campaign completion with %s", (_label, overrides) => {
+    expect(isOperationalAttentionRow(baseRow({
+      condition_code: "campaign_completion_required",
+      kind: "production",
+      subject_type: "campaign",
+      subject_id: campaignId,
+      campaign_id: campaignId,
+      display_title: "Campaign completion required",
+      display_detail: "Production closeout evidence is ready for final completion.",
+      action_code: "campaign_complete_closeout",
+      ...overrides,
+    } as Partial<OperationalAttentionRawRow>))).toBe(false);
   });
 
   it.each([

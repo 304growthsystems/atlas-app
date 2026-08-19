@@ -105,6 +105,7 @@ function formatNextAction(row: OperationalAttention): string {
 		case "production_package_create": return "Prepare the production package";
 		case "printer_submit": return "Record the printer handoff";
 		case "campaign_record_mailing": return "Record mailing or publication";
+		case "campaign_complete_closeout": return "Complete campaign closeout";
 		case "system_investigate": return "Investigate the workflow conflict";
 	}
 }

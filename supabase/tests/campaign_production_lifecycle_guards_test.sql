@@ -1460,20 +1460,29 @@ where fixture.label = 'forward' and campaign.id = fixture.campaign_id;
 set local session_replication_role = origin;
 set local request.jwt.claim.sub = 'd3b40000-0000-0000-0000-000000000001';
 set local role authenticated;
-select lives_ok(
+select throws_ok(
   pg_catalog.format(
     'select public.transition_campaign_status(%L::uuid,%L::uuid,''mailed_or_published'')',
     'd3b41000-0000-0000-0000-000000000001', fixture.campaign_id
   ),
-  'Owner retains sent_to_printer to mailed_or_published transition'
+  '55000', 'CAMPAIGN_FULFILLMENT_RPC_REQUIRED',
+  'generic sent_to_printer to mailed_or_published transition is reserved'
 )
 from d3b4_cases as fixture where fixture.label = 'forward';
-select lives_ok(
+reset role;
+set local session_replication_role = replica;
+update public.campaigns as campaign set status='mailed_or_published'
+from d3b4_cases as fixture where fixture.label='forward'
+  and campaign.id=fixture.campaign_id;
+set local session_replication_role = origin;
+set local role authenticated;
+select throws_ok(
   pg_catalog.format(
     'select public.transition_campaign_status(%L::uuid,%L::uuid,''completed'')',
     'd3b41000-0000-0000-0000-000000000001', fixture.campaign_id
   ),
-  'Owner retains mailed_or_published to completed transition'
+  '55000', 'CAMPAIGN_CLOSEOUT_RPC_REQUIRED',
+  'generic mailed_or_published to completed transition is reserved'
 )
 from d3b4_cases as fixture where fixture.label = 'forward';
 reset role;

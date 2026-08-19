@@ -2239,6 +2239,140 @@ export async function submitCampaignToPrinter(
   }
 }
 
+export type RecordCampaignFulfillmentInput = {
+  campaignId: string;
+  operationId: string;
+  fulfillmentKind: "mailed" | "published";
+  occurredAt: string;
+  actualQuantity: number | null;
+  confirmationSource: string;
+  evidenceReference: string;
+  discrepancyNote: string | null;
+};
+
+export type CampaignCloseoutActionResult =
+  | { ok: true; message: string; replayed: boolean; refreshRecommended: true }
+  | { ok: false; message: string; refreshRecommended: false };
+
+const fulfillmentInputFields = ["campaignId", "operationId", "fulfillmentKind", "occurredAt",
+  "actualQuantity", "confirmationSource", "evidenceReference", "discrepancyNote"] as const;
+const completionInputFields = ["campaignId", "operationId"] as const;
+const controlCharacters = /[\u0000-\u001f\u007f-\u009f]/u;
+
+function normalizedCloseoutText(value: unknown, max: number, optional = false): string | null {
+  if (optional && value === null) return null;
+  if (typeof value !== "string") return null;
+  const normalized = value.normalize("NFKC").trim();
+  return [...normalized].length >= 1 && [...normalized].length <= max
+    && !controlCharacters.test(normalized) && !/[<>]/u.test(normalized)
+    ? normalized : null;
+}
+
+function validateFulfillmentInput(value: unknown): RecordCampaignFulfillmentInput | null {
+  if (!exactEnumerableDataObject(value, fulfillmentInputFields)) return null;
+  const input = value as Record<string, unknown>;
+  const confirmationSource = normalizedCloseoutText(input.confirmationSource, 160);
+  const evidenceReference = normalizedCloseoutText(input.evidenceReference, 500);
+  const discrepancyNote = normalizedCloseoutText(input.discrepancyNote, 2000, true);
+  if (!isCanonicalUuid(input.campaignId) || !isCanonicalUuid(input.operationId)
+    || (input.fulfillmentKind !== "mailed" && input.fulfillmentKind !== "published")
+    || typeof input.occurredAt !== "string" || !Number.isFinite(Date.parse(input.occurredAt))
+    || !(input.actualQuantity === null || (Number.isInteger(input.actualQuantity)
+      && Number(input.actualQuantity) >= 1 && Number(input.actualQuantity) <= 10_000_000))
+    || confirmationSource === null || evidenceReference === null
+    || (input.discrepancyNote !== null && discrepancyNote === null)) return null;
+  return {
+    campaignId: input.campaignId, operationId: input.operationId,
+    fulfillmentKind: input.fulfillmentKind, occurredAt: new Date(input.occurredAt).toISOString(),
+    actualQuantity: input.actualQuantity as number | null, confirmationSource,
+    evidenceReference, discrepancyNote,
+  };
+}
+
+function closeoutFailure(message = "Production closeout could not be completed safely."): CampaignCloseoutActionResult {
+  return { ok: false, message, refreshRecommended: false };
+}
+
+function closeoutErrorMessage(error: unknown): string {
+  const message = typeof error === "object" && error !== null
+    && Object.getOwnPropertyDescriptor(error, "message")?.enumerable === true
+    ? Object.getOwnPropertyDescriptor(error, "message")?.value : null;
+  if (typeof message !== "string") return "Production closeout could not be completed safely.";
+  if (message === "AUTH_REQUIRED") return "Sign in again to complete this production step.";
+  if (message.includes("NOT_AUTHORIZED")) return "You are not authorized to complete this production step.";
+  if (message.includes("OPERATION_CONFLICT")) return "This request conflicts with an earlier closeout operation.";
+  if (message.includes("PACKAGE_STALE")) return "The submitted production package needs investigation before closeout can continue.";
+  if (message.includes("SOURCE_STATUS_INVALID") || message.includes("ALREADY_")) return "The Campaign changed. Refresh before continuing closeout.";
+  if (message.includes("INVALID")) return "Review the closeout information and try again.";
+  return "Production closeout could not be completed safely.";
+}
+
+function exactFulfillmentResult(data: unknown, campaignId: string): { replayed: boolean } | null {
+  const fields = ["campaign_id", "previous_status", "current_status", "fulfillment_kind", "occurred_at",
+    "actual_quantity", "confirmation_source", "evidence_reference", "discrepancy_note", "replayed"] as const;
+  if (!Array.isArray(data) || data.length !== 1 || !exactEnumerableDataObject(data[0], fields)) return null;
+  const row = data[0] as Record<string, unknown>;
+  if (row.campaign_id !== campaignId || row.previous_status !== "sent_to_printer"
+    || row.current_status !== "mailed_or_published"
+    || (row.fulfillment_kind !== "mailed" && row.fulfillment_kind !== "published")
+    || !isCanonicalIsoTimestamp(row.occurred_at) || typeof row.replayed !== "boolean"
+    || normalizedCloseoutText(row.confirmation_source, 160) !== row.confirmation_source
+    || normalizedCloseoutText(row.evidence_reference, 500) !== row.evidence_reference
+    || !(row.actual_quantity === null || (Number.isInteger(row.actual_quantity) && Number(row.actual_quantity) >= 1))
+    || !(row.discrepancy_note === null || normalizedCloseoutText(row.discrepancy_note, 2000) === row.discrepancy_note)) return null;
+  return { replayed: row.replayed };
+}
+
+export async function recordCampaignFulfillment(
+  input: RecordCampaignFulfillmentInput,
+): Promise<CampaignCloseoutActionResult> {
+  const parsed = validateFulfillmentInput(input);
+  if (!parsed) return closeoutFailure("Review the fulfillment evidence and try again.");
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc("record_campaign_fulfillment", {
+      p_org_id: organizationId, p_campaign_id: parsed.campaignId,
+      p_operation_id: parsed.operationId, p_fulfillment_kind: parsed.fulfillmentKind,
+      p_occurred_at: parsed.occurredAt, p_actual_quantity: parsed.actualQuantity,
+      p_confirmation_source: parsed.confirmationSource,
+      p_evidence_reference: parsed.evidenceReference,
+      p_discrepancy_note: parsed.discrepancyNote,
+    });
+    if (error) return closeoutFailure(closeoutErrorMessage(error));
+    const result = exactFulfillmentResult(data, parsed.campaignId);
+    if (!result) return closeoutFailure();
+    revalidatePath("/dashboard");
+    revalidatePath(`/campaigns/${parsed.campaignId}`);
+    return { ok: true, message: result.replayed ? "Fulfillment evidence was already recorded successfully." : "Fulfillment evidence recorded.", replayed: result.replayed, refreshRecommended: true };
+  } catch { return closeoutFailure(); }
+}
+
+export type CompleteCampaignCloseoutInput = { campaignId: string; operationId: string };
+
+export async function completeCampaignCloseout(
+  input: CompleteCampaignCloseoutInput,
+): Promise<CampaignCloseoutActionResult> {
+  if (!exactEnumerableDataObject(input, completionInputFields)
+    || !isCanonicalUuid(input.campaignId) || !isCanonicalUuid(input.operationId)) return closeoutFailure();
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc("complete_campaign_closeout", {
+      p_org_id: organizationId, p_campaign_id: input.campaignId, p_operation_id: input.operationId,
+    });
+    if (error) return closeoutFailure(closeoutErrorMessage(error));
+    const fields = ["campaign_id", "previous_status", "current_status", "completed_at", "completed_placement_count", "replayed"] as const;
+    if (!Array.isArray(data) || data.length !== 1 || !exactEnumerableDataObject(data[0], fields)) return closeoutFailure();
+    const row = data[0] as Record<string, unknown>;
+    if (row.campaign_id !== input.campaignId || row.previous_status !== "mailed_or_published"
+      || row.current_status !== "completed" || !isCanonicalIsoTimestamp(row.completed_at)
+      || !Number.isInteger(row.completed_placement_count) || Number(row.completed_placement_count) < 0
+      || typeof row.replayed !== "boolean") return closeoutFailure();
+    revalidatePath("/dashboard");
+    revalidatePath(`/campaigns/${input.campaignId}`);
+    return { ok: true, message: row.replayed ? "Campaign closeout was already completed successfully." : "Campaign completed.", replayed: row.replayed, refreshRecommended: true };
+  } catch { return closeoutFailure(); }
+}
+
 export type EnsurePlacementPaymentRequirementInput = {
   placementId: string;
 };

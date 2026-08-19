@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CampaignProductionPackageQueryError } from "@/lib/query";
 import type { CampaignProductionReadinessViewModel } from "@/lib/view-models/campaign-production-readiness";
 import type { CampaignProductionPackageViewModel } from "@/lib/view-models/campaign-production-package";
+import type { CampaignProductionCloseoutViewModel } from "@/lib/view-models/campaign-production-closeout";
 
 import type { CampaignDetailPageData } from "./data";
 
@@ -11,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   loadCampaignDetailPageData: vi.fn(),
   loadCampaignProductionReadiness: vi.fn(),
   loadCampaignProductionPackage: vi.fn(),
+  loadCampaignProductionCloseout: vi.fn(),
+  recordFulfillmentForm: vi.fn(),
+  completeCloseoutForm: vi.fn(),
   releaseForm: vi.fn(),
   createPackageForm: vi.fn(),
   submitPrinterForm: vi.fn(),
@@ -27,11 +31,13 @@ vi.mock("./data", () => ({
 vi.mock("@/lib/query", () => ({
   loadCampaignProductionReadiness: mocks.loadCampaignProductionReadiness,
   loadCampaignProductionPackage: mocks.loadCampaignProductionPackage,
+  loadCampaignProductionCloseout: mocks.loadCampaignProductionCloseout,
   CampaignProductionPackageQueryError: class CampaignProductionPackageQueryError extends Error {
     constructor(public readonly code: string) {
       super(code);
     }
   },
+  CampaignProductionCloseoutQueryError: class CampaignProductionCloseoutQueryError extends Error {},
 }));
 vi.mock("@/components/campaigns/release-campaign-to-ready-for-print-form", () => ({
   ReleaseCampaignToReadyForPrintForm: (props: unknown) => {
@@ -49,6 +55,18 @@ vi.mock("@/components/campaigns/submit-campaign-to-printer-form", () => ({
   SubmitCampaignToPrinterForm: (props: unknown) => {
     mocks.submitPrinterForm(props);
     return <div>Mock submit campaign to printer form</div>;
+  },
+}));
+vi.mock("@/components/campaigns/record-campaign-fulfillment-form", () => ({
+  RecordCampaignFulfillmentForm: (props: unknown) => {
+    mocks.recordFulfillmentForm(props);
+    return <div>Mock record fulfillment form</div>;
+  },
+}));
+vi.mock("@/components/campaigns/complete-campaign-closeout-form", () => ({
+  CompleteCampaignCloseoutForm: (props: unknown) => {
+    mocks.completeCloseoutForm(props);
+    return <div>Mock complete closeout form</div>;
   },
 }));
 vi.mock("@/components/campaigns/management-controls", () => ({
@@ -272,6 +290,28 @@ function packageModel(
   };
 }
 
+function closeoutModel(
+  overrides: Partial<CampaignProductionCloseoutViewModel> = {},
+): CampaignProductionCloseoutViewModel {
+  return {
+    campaignId,
+    campaignStatus: "sent_to_printer",
+    packageIntegrityVerified: true,
+    submissionPresent: true,
+    placementCounts: { confirmed: 1, completed: 0 },
+    fulfillment: {
+      present: false, kind: null, occurredAt: null, occurredAtDisplay: null,
+      actualQuantity: null, confirmationSource: null, evidenceReference: null,
+      discrepancyNote: null, recordedByDisplayName: null,
+    },
+    completion: {
+      present: false, completedAt: null, completedAtDisplay: null,
+      completedByDisplayName: null,
+    },
+    ...overrides,
+  };
+}
+
 async function renderPage() {
   return renderToStaticMarkup(
     await CampaignDetail({ params: Promise.resolve({ campaignId }) }),
@@ -283,6 +323,7 @@ beforeEach(() => {
   mocks.loadCampaignDetailPageData.mockResolvedValue(detailData());
   mocks.loadCampaignProductionReadiness.mockResolvedValue(readiness());
   mocks.loadCampaignProductionPackage.mockResolvedValue(packageModel());
+  mocks.loadCampaignProductionCloseout.mockResolvedValue(closeoutModel());
 });
 
 describe("campaign detail page", () => {
@@ -833,7 +874,7 @@ describe("campaign detail page", () => {
     expect(html).not.toContain("ready_for_print");
   });
 
-  it("removes printer submission while preserving unprotected generic transitions", async () => {
+  it("reserves every evidence-protected production edge while preserving earlier generic transitions", async () => {
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({
         campaign: {
@@ -866,7 +907,8 @@ describe("campaign detail page", () => {
       }),
     );
     html = await renderPage();
-    expect(html).toContain("Generic transitions: mailed_or_published");
+    expect(html).toContain("Generic transitions: ");
+    expect(html).not.toContain("Generic transitions: mailed_or_published");
 
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({
@@ -877,7 +919,8 @@ describe("campaign detail page", () => {
       }),
     );
     html = await renderPage();
-    expect(html).toContain("Generic transitions: completed");
+    expect(html).toContain("Generic transitions: ");
+    expect(html).not.toContain("Generic transitions: completed");
 
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({
@@ -1020,7 +1063,8 @@ describe("campaign detail page", () => {
       }),
     );
     html = await renderPage();
-    expect(html).toContain("Generic transitions: mailed_or_published");
+    expect(html).toContain("Generic transitions: ");
+    expect(html).not.toContain("Generic transitions: mailed_or_published");
 
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({
@@ -1031,7 +1075,8 @@ describe("campaign detail page", () => {
       }),
     );
     html = await renderPage();
-    expect(html).toContain("Generic transitions: completed");
+    expect(html).toContain("Generic transitions: ");
+    expect(html).not.toContain("Generic transitions: completed");
 
     mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
       detailData({
@@ -1084,5 +1129,54 @@ describe("campaign detail page", () => {
     expect(html).not.toContain("Download production manifest");
     expect(mocks.createPackageForm).not.toHaveBeenCalled();
     expect(html).toContain("Production package state could not be verified safely.");
+  });
+
+  it("renders fulfillment controls only from verified sent-to-printer closeout state", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "sent_to_printer" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(readiness({ campaignStatus: "sent_to_printer" }));
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(packageModel({ campaignStatus: "sent_to_printer" }));
+    const html = await renderPage();
+    expect(html).toContain("Production Closeout");
+    expect(html).toContain("Mock record fulfillment form");
+    expect(mocks.recordFulfillmentForm).toHaveBeenCalledWith(expect.objectContaining({ campaignId }));
+    expect(mocks.statusControl).toHaveBeenCalledWith(expect.objectContaining({ next: [] }));
+  });
+
+  it("shows immutable fulfillment evidence and the dedicated completion control", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "mailed_or_published" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(readiness({ campaignStatus: "mailed_or_published" }));
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(packageModel({ campaignStatus: "mailed_or_published" }));
+    mocks.loadCampaignProductionCloseout.mockResolvedValueOnce(closeoutModel({
+      campaignStatus: "mailed_or_published",
+      fulfillment: {
+        present: true, kind: "mailed", occurredAt: "2026-09-01T15:00:00.000Z",
+        occurredAtDisplay: "Sep 1, 2026, 3:00 PM UTC", actualQuantity: 995,
+        confirmationSource: "Mail-house manifest", evidenceReference: "DROP-42",
+        discrepancyNote: "Five pieces removed after quality review.", recordedByDisplayName: "Morgan Lee",
+      },
+    }));
+    const html = await renderPage();
+    expect(html).toContain("Mail-house manifest");
+    expect(html).toContain("DROP-42");
+    expect(html).toContain("Mock complete closeout form");
+    expect(mocks.completeCloseoutForm).toHaveBeenCalledWith({ campaignId, confirmedPlacementCount: 1 });
+  });
+
+  it("fails closed on stale production evidence and exposes no closeout mutation", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "sent_to_printer" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(readiness({ campaignStatus: "sent_to_printer" }));
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(packageModel({ campaignStatus: "sent_to_printer" }));
+    mocks.loadCampaignProductionCloseout.mockResolvedValueOnce(closeoutModel({ packageIntegrityVerified: false }));
+    const html = await renderPage();
+    expect(html).toContain("Production evidence needs investigation");
+    expect(html).toContain("do not rebuild or replace submitted history");
+    expect(mocks.recordFulfillmentForm).not.toHaveBeenCalled();
+    expect(mocks.completeCloseoutForm).not.toHaveBeenCalled();
   });
 });

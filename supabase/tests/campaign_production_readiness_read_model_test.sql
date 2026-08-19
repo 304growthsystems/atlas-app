@@ -983,8 +983,10 @@ select results_eq(
 );
 reset role;
 
+set local session_replication_role = replica;
 update public.campaigns set status = 'mailed_or_published'
 where id = 'd3c25000-0000-0000-0000-000000000001';
+set local session_replication_role = origin;
 set local role authenticated;
 select pg_catalog.set_config(
   'request.jwt.claim.sub', 'd3c20000-0000-0000-0000-000000000001', true
@@ -1000,8 +1002,10 @@ select results_eq(
 );
 reset role;
 
+set local session_replication_role = replica;
 update public.campaigns set status = 'completed'
 where id = 'd3c25000-0000-0000-0000-000000000001';
+set local session_replication_role = origin;
 set local role authenticated;
 select pg_catalog.set_config(
   'request.jwt.claim.sub', 'd3c20000-0000-0000-0000-000000000001', true

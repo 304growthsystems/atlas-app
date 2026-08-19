@@ -11,6 +11,7 @@ export const CAMPAIGN_ACTION_CODES = [
   "production_package_create",
   "printer_submit",
   "campaign_record_mailing",
+  "campaign_complete_closeout",
 ] as const satisfies readonly OperationalAttentionActionCode[];
 
 export const ARTWORK_ACTION_CODES = [
@@ -40,7 +41,8 @@ const CAMPAIGN_ACTION_ANCHORS: Partial<Record<OperationalAttentionActionCode, st
   campaign_release: "production-release",
   production_package_create: "production-package",
   printer_submit: "printer-submission",
-  campaign_record_mailing: "campaign-lifecycle",
+  campaign_record_mailing: "production-closeout",
+  campaign_complete_closeout: "production-closeout",
 };
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

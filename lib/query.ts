@@ -23,6 +23,12 @@ import {
   validateCampaignProductionPackageResult,
   type CampaignProductionPackageViewModel,
 } from "@/lib/view-models/campaign-production-package";
+import {
+  CampaignProductionCloseoutValidationError,
+  buildCampaignProductionCloseoutViewModel,
+  validateCampaignProductionCloseoutResult,
+  type CampaignProductionCloseoutViewModel,
+} from "@/lib/view-models/campaign-production-closeout";
 
 export class ApplicationQueryError extends Error {
   constructor(public readonly operation: string) { super("APPLICATION_QUERY_FAILED"); this.name = "ApplicationQueryError"; }
@@ -41,6 +47,13 @@ export class CampaignProductionPackageQueryError extends ApplicationQueryError {
   constructor(public readonly code: CampaignProductionPackageQueryFailure) {
     super("campaign production package");
     this.name = "CampaignProductionPackageQueryError";
+  }
+}
+
+export class CampaignProductionCloseoutQueryError extends ApplicationQueryError {
+  constructor() {
+    super("campaign production closeout");
+    this.name = "CampaignProductionCloseoutQueryError";
   }
 }
 
@@ -697,6 +710,35 @@ export async function loadCampaignProductionPackage(
       throw new CampaignProductionPackageQueryError(
         "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
       );
+    }
+    throw error;
+  }
+}
+
+export async function loadCampaignProductionCloseout(
+  campaignId: string,
+): Promise<CampaignProductionCloseoutViewModel> {
+  if (!isCanonicalUuid(campaignId)) throw new CampaignProductionCloseoutQueryError();
+  const { getCurrentContext } = await import("@/lib/auth");
+  const { supabase, organizationId, membership } = await getCurrentContext();
+  if (!["owner", "administrator", "designer", "finance"].includes(membership.role)) {
+    throw new CampaignProductionCloseoutQueryError();
+  }
+  const result = await queryRpc<unknown>(
+    supabase as unknown as QueryClient,
+    "get_campaign_production_closeout",
+    { p_org_id: organizationId, p_campaign_id: campaignId },
+  );
+  if (result.error || !Array.isArray(result.data) || result.data.length !== 1) {
+    throw new CampaignProductionCloseoutQueryError();
+  }
+  try {
+    return buildCampaignProductionCloseoutViewModel(
+      validateCampaignProductionCloseoutResult(result.data[0], campaignId),
+    );
+  } catch (error) {
+    if (error instanceof CampaignProductionCloseoutValidationError) {
+      throw new CampaignProductionCloseoutQueryError();
     }
     throw error;
   }

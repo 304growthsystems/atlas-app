@@ -773,6 +773,7 @@ select results_eq(
   'replay after sent_to_printer remains historical'
 );
 reset role;
+set local session_replication_role = replica;
 update public.campaigns as campaign
 set status = 'mailed_or_published'
 from d3b3_cases as fixture
@@ -781,6 +782,7 @@ update public.campaigns as campaign
 set status = 'completed'
 from d3b3_cases as fixture
 where fixture.label = 'owner' and campaign.id = fixture.campaign_id;
+set local session_replication_role = origin;
 set local role authenticated;
 select results_eq(
   $$

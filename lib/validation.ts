@@ -583,6 +583,118 @@ export function validateReleaseCampaignToReadyForPrintInput(
   return { campaignId, operationId };
 }
 
+export const campaignFulfillmentKinds = ["mailed", "published"] as const;
+
+const UNSAFE_CAMPAIGN_CLOSEOUT_TEXT = /[<>\u0000-\u001f\u007f-\u009f]/u;
+
+const normalizedCodePointText = (
+  minimum: number,
+  maximum: number,
+  requiredMessage: string,
+  maximumMessage: string,
+) => z
+  .string({ error: requiredMessage })
+  .transform((value) => value.normalize("NFKC").trim())
+  .refine(
+    (value) => codePointLength(value) >= minimum,
+    requiredMessage,
+  )
+  .refine(
+    (value) => codePointLength(value) <= maximum,
+    maximumMessage,
+  )
+  .refine(
+    (value) => !UNSAFE_CAMPAIGN_CLOSEOUT_TEXT.test(value),
+    "Remove unsupported characters.",
+  );
+
+const optionalNormalizedCodePointText = (
+  maximum: number,
+  maximumMessage: string,
+) => z.preprocess(
+  (value) => typeof value === "string" && value.trim().length === 0
+    ? null
+    : value,
+  z
+    .string({ error: maximumMessage })
+    .transform((value) => value.normalize("NFKC").trim())
+    .refine(
+      (value) => codePointLength(value) <= maximum,
+      maximumMessage,
+    )
+    .refine(
+      (value) => !UNSAFE_CAMPAIGN_CLOSEOUT_TEXT.test(value),
+      "Remove unsupported characters.",
+    )
+    .nullable()
+    .transform((value) => value ?? null),
+);
+
+const optionalCampaignFulfillmentQuantity = z.preprocess(
+  (value) => {
+    if (value === null || value === undefined || value === "") return null;
+    if (typeof value === "string" && /^(0|[1-9]\d*)$/.test(value)) {
+      return Number(value);
+    }
+    return value;
+  },
+  z
+    .number({ error: "Enter a whole quantity between 1 and 10,000,000." })
+    .int("Enter a whole quantity between 1 and 10,000,000.")
+    .min(1, "Quantity must be at least 1.")
+    .max(10_000_000, "Quantity must be 10,000,000 or fewer.")
+    .nullable(),
+);
+
+export const recordCampaignFulfillmentSchema = z
+  .object({
+    campaignId: z.uuid("This campaign reference is invalid."),
+    operationId: z.uuid("The fulfillment operation is invalid."),
+    fulfillmentKind: z.enum(campaignFulfillmentKinds, {
+      message: "Select mailed or published.",
+    }),
+    occurredAt: z
+      .string({ error: "Enter the actual fulfillment date and time." })
+      .trim()
+      .pipe(z.iso.datetime({
+        offset: true,
+        error: "Enter a valid fulfillment date and time.",
+      })),
+    actualQuantity: optionalCampaignFulfillmentQuantity,
+    confirmationSource: normalizedCodePointText(
+      1,
+      160,
+      "Confirmation source is required.",
+      "Confirmation source must be 160 Unicode characters or fewer.",
+    ),
+    evidenceReference: normalizedCodePointText(
+      1,
+      500,
+      "Evidence reference is required.",
+      "Evidence reference must be 500 Unicode characters or fewer.",
+    ),
+    discrepancyNote: optionalNormalizedCodePointText(
+      2_000,
+      "Discrepancy note must be 2,000 Unicode characters or fewer.",
+    ),
+  })
+  .strict();
+
+export type RecordCampaignFulfillmentInput = z.infer<
+  typeof recordCampaignFulfillmentSchema
+>;
+
+export const completeCampaignCloseoutSchema = z
+  .object({
+    campaignId: z.uuid("This campaign reference is invalid."),
+    operationId: z.uuid("The closeout operation is invalid."),
+  })
+  .strict();
+
+export type CompleteCampaignCloseoutInput = z.infer<
+  typeof completeCampaignCloseoutSchema
+>;
+
 export const artworkReviewResultSchema = z.object({
   review_decision_id: z.uuid(),
   artwork_version_id: z.uuid(),

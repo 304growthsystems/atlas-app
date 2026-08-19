@@ -265,6 +265,16 @@ begin
       and observed_status='ready_for_print'
       and not exists(select 1 from public.campaign_printer_submissions where campaign_id=v_campaign_id)
       and not exists(select 1 from public.audit_events where entity_id=v_campaign_id and event_type in ('campaign.status_changed','campaign.printer_submitted'));
+   elsif allowed and from_status='sent_to_printer' and to_status='mailed_or_published' then
+    good:=sqlstate='55000'
+      and sqlerrm='CAMPAIGN_FULFILLMENT_RPC_REQUIRED'
+      and observed_status='sent_to_printer'
+      and not exists(select 1 from public.campaign_fulfillment_evidence where campaign_id=v_campaign_id);
+   elsif allowed and from_status='mailed_or_published' and to_status='completed' then
+    good:=sqlstate='55000'
+      and sqlerrm='CAMPAIGN_CLOSEOUT_RPC_REQUIRED'
+      and observed_status='mailed_or_published'
+      and not exists(select 1 from public.campaign_closeout_completions where campaign_id=v_campaign_id);
    elsif not allowed then
     good:=sqlstate='42501' and observed_status=from_status;
    end if;
@@ -288,6 +298,10 @@ select ok(
   then 'generic proofing -> ready_for_print denial preserves status, evidence, and audit boundaries: '||role_name
   when allowed and from_status='ready_for_print' and to_status='sent_to_printer'
   then 'generic ready_for_print -> sent_to_printer denial preserves status, evidence, and audit boundaries: '||role_name
+  when from_status='sent_to_printer' and to_status='mailed_or_published'
+  then 'generic sent_to_printer -> mailed_or_published denial preserves evidence authority: '||role_name
+  when from_status='mailed_or_published' and to_status='completed'
+  then 'generic mailed_or_published -> completed denial preserves closeout authority: '||role_name
   else 'transition '||from_status||' -> '||to_status||' role behavior: '||role_name
  end
 )

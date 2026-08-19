@@ -11,10 +11,12 @@ import { getCurrentContext } from "@/lib/auth";
 import { notFound, redirect } from "next/navigation";
 import {
   ApplicationQueryError,
+  CampaignProductionCloseoutQueryError,
   CampaignProductionPackageQueryError,
   getArtworkAssetIntakeRecovery,
   getArtworkWorkspace,
   loadCampaignProductionPackage,
+  loadCampaignProductionCloseout,
   loadCampaignProductionReadiness,
   requireQueryArrayData,
 } from "./query";
@@ -1229,5 +1231,45 @@ describe("loadCampaignProductionPackage", () => {
   it("rejects sensitive extra fields without partially projecting them", async () => {
     arrangePackageLoader([{ ...packageRow(), storage_path: "secret", production_package_id: "secret" }]);
     await expect(loadCampaignProductionPackage(packageCampaignId)).rejects.toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE" });
+  });
+});
+
+describe("loadCampaignProductionCloseout", () => {
+  const row = {
+    campaign_id: packageCampaignId, campaign_status: "sent_to_printer",
+    package_integrity_verified: true, submission_present: true,
+    fulfillment_present: false, fulfillment_kind: null, occurred_at: null,
+    actual_quantity: null, confirmation_source: null, evidence_reference: null,
+    discrepancy_note: null, recorded_by_display_name: null,
+    completion_present: false, completed_at: null, completed_by_display_name: null,
+    confirmed_placement_count: 1, completed_placement_count: 0,
+  };
+
+  it("uses only the selected-Organization safe projection", async () => {
+    const { from, rpc } = arrangePackageLoader([row]);
+    const result = await loadCampaignProductionCloseout(packageCampaignId);
+    expect(rpc).toHaveBeenCalledWith("get_campaign_production_closeout", {
+      p_org_id: packageOrganizationId, p_campaign_id: packageCampaignId,
+    });
+    expect(from).not.toHaveBeenCalled();
+    expect(result.fulfillment.present).toBe(false);
+  });
+
+  it.each(["sales_manager", "salesperson", "advertiser"])(
+    "fails closed for role %s before RPC execution", async (role) => {
+      const { rpc } = arrangePackageLoader([row], null, role);
+      await expect(loadCampaignProductionCloseout(packageCampaignId))
+        .rejects.toBeInstanceOf(CampaignProductionCloseoutQueryError);
+      expect(rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects extra internal fields and raw provider errors", async () => {
+    arrangePackageLoader([{ ...row, operation_id: "secret" }]);
+    await expect(loadCampaignProductionCloseout(packageCampaignId))
+      .rejects.toBeInstanceOf(CampaignProductionCloseoutQueryError);
+    arrangePackageLoader(null, { message: "storage/path private uuid" });
+    const error = await loadCampaignProductionCloseout(packageCampaignId).catch((caught) => caught);
+    expect(String(error)).not.toContain("storage/path");
   });
 });

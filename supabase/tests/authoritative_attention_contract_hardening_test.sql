@@ -110,14 +110,14 @@ select is((select title from public.get_secure_tasks(
 
 select is((select count(*) from public.get_command_center_operational_attention(
   'ac200000-0000-4000-8000-000000000001',100
-) where condition_code='campaign_mailing_record_upcoming'
-    and urgency_window='upcoming' and days_until_due=7), 1::bigint,
-  'seven organization-local days is included as upcoming');
+) where condition_code='campaign_production_blocked'
+    and urgency_window='immediate' and not can_act), 1::bigint,
+  'a sent Campaign without valid package lineage fails closed before scheduled mailing attention');
 
 select matches((select navigation_key
   from public.get_command_center_operational_attention(
     'ac200000-0000-4000-8000-000000000001',100
-  ) where condition_code='campaign_mailing_record_upcoming'),
+  ) where condition_code='campaign_production_blocked'),
   '^ccn1_[0-9a-f]{64}$',
   'navigation uses an opaque presentation-safe reference');
 

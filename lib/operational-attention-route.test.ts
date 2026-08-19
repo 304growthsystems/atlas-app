@@ -88,7 +88,8 @@ describe("operational attention route mapping", () => {
     ["campaign_release", "production-release", "View Campaign"],
     ["production_package_create", "production-package", "View Campaign"],
     ["printer_submit", "printer-submission", "View Campaign"],
-    ["campaign_record_mailing", "campaign-lifecycle", "View Campaign"],
+    ["campaign_record_mailing", "production-closeout", "View Campaign"],
+    ["campaign_complete_closeout", "production-closeout", "View Campaign"],
   ] as const)(
     "focuses %s on the authorized campaign page",
     (actionCode, anchor, label) => {
