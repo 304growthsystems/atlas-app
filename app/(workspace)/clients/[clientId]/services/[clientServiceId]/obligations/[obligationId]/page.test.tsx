@@ -227,7 +227,8 @@ describe("Service Obligation detail workspace", () => {
     expect(activeHtml).toContain("Review customer website");
     expect(activeHtml).toContain("in progress");
     expect(activeHtml).toContain("Atlas Owner");
-    expect(activeHtml).toContain("/tasks/47000000-0000-4000-8000-000000000001");
+    expect(activeHtml).toContain('href="/tasks"');
+    expect(activeHtml).not.toContain("/tasks/47000000-0000-4000-8000-000000000001");
   });
 
   it("does not offer re-handoff for terminal occurrences or unauthorized roles", async () => {

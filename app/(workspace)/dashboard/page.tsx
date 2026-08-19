@@ -6,6 +6,7 @@ import { ApplicationHeader } from "@/components/application-shell/application-he
 import { PageContainer } from "@/components/application-shell/page-container";
 import { CreateTaskFromAttention } from "@/components/tasks/create-task-from-attention";
 import { getCurrentContext } from "@/lib/auth";
+import { loadCommandCenterEvaluation } from "@/lib/command-center-evaluation";
 import {
 	getOperationalAttentionRoute,
 } from "@/lib/operational-attention-route";
@@ -154,8 +155,13 @@ async function loadCampaignNamesByAttention(
 function partitionAttention(rows: OperationalAttention[]) {
 	const criticalOrOverdue: OperationalAttention[] = [];
 	const actionRequired: OperationalAttention[] = [];
+	const upcoming: OperationalAttention[] = [];
 
 	for (const row of rows) {
+		if (row.urgencyWindow === "upcoming") {
+			upcoming.push(row);
+			continue;
+		}
 		const overdue = isOverdue(row);
 		if (row.severity === "critical" || overdue) {
 			criticalOrOverdue.push(row);
@@ -166,7 +172,7 @@ function partitionAttention(rows: OperationalAttention[]) {
 		}
 	}
 
-	return { criticalOrOverdue, actionRequired };
+	return { criticalOrOverdue, actionRequired, upcoming };
 }
 
 export default async function Dashboard() {
@@ -178,12 +184,14 @@ export default async function Dashboard() {
 		summary,
 		taskFollowUp,
 		assignableMembers,
+		evaluation,
 	] = await Promise.all([
 		loadOperationalAttention(ATTENTION_LIMIT),
 		loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT),
 		loadOperationalSummary(),
 		loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
 		loadTaskAssignableMembersForCreation(),
+		loadCommandCenterEvaluation(ATTENTION_LIMIT),
 	]);
 
 	const namesByCampaignId = await loadCampaignNamesByAttention(
@@ -199,7 +207,14 @@ export default async function Dashboard() {
 		]
 		: [];
 
-	const { criticalOrOverdue, actionRequired } = partitionAttention(attention);
+	const { criticalOrOverdue, actionRequired, upcoming } = partitionAttention(attention);
+	const domainCorrelationKeys = new Set([
+		...attention.map((row) => row.correlationKey),
+		...serviceAttention.map((row) => row.correlationKey),
+	]);
+	const independentTaskFollowUp = taskFollowUp.filter(
+		(row) => !domainCorrelationKeys.has(row.correlationKey),
+	);
 	const isTruncated = attention.length === ATTENTION_LIMIT;
 	const isServiceAttentionTruncated =
 		serviceAttention.length === SERVICE_ATTENTION_LIMIT;
@@ -208,15 +223,23 @@ export default async function Dashboard() {
 	const serviceAttentionCountLabel = isServiceAttentionTruncated
 		? "100+"
 		: String(serviceAttention.length);
-	const taskFollowUpCountLabel = isTaskFollowUpTruncated ? "100+" : String(taskFollowUp.length);
-	const totalAttention = attention.length + serviceAttention.length + taskFollowUp.length;
+	const taskFollowUpCountLabel = isTaskFollowUpTruncated
+		? `${independentTaskFollowUp.length}+`
+		: String(independentTaskFollowUp.length);
+	const correlationKeys = new Set([
+		...domainCorrelationKeys,
+		...taskFollowUp.map((row) => row.correlationKey),
+	]);
+	const totalAttention = correlationKeys.size;
 	const hasTruncatedQueue = isTruncated || isServiceAttentionTruncated || isTaskFollowUpTruncated;
 	const totalAttentionLabel = hasTruncatedQueue
 		? `${totalAttention}+`
 		: String(totalAttention);
-	const urgentAttentionCount = criticalOrOverdue.length
-		+ serviceAttention.filter((row) => row.severity === "critical" || (row.daysRelative ?? 0) < 0).length
-		+ taskFollowUp.filter((row) => row.isOverdue || row.priority === "urgent").length;
+	const immediateAttentionCount = attention.filter((row) => row.urgencyWindow === "immediate").length
+		+ serviceAttention.length
+		+ independentTaskFollowUp.length;
+	const noVisibleAttention = totalAttention === 0 && !hasTruncatedQueue
+		&& evaluation.complete && evaluation.noVisibleAttention;
 
 	return (
 		<>
@@ -237,8 +260,8 @@ export default async function Dashboard() {
 								<p className="mt-1 text-3xl font-black tracking-tight">{totalAttentionLabel}</p>
 							</div>
 							<div>
-								<p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-300">Urgent signals</p>
-								<p className="mt-1 text-3xl font-black tracking-tight">{urgentAttentionCount}{hasTruncatedQueue ? "+" : ""}</p>
+								<p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-300">Immediate</p>
+								<p className="mt-1 text-3xl font-black tracking-tight">{immediateAttentionCount}{hasTruncatedQueue ? "+" : ""}</p>
 							</div>
 						</div>
 					</div>
@@ -257,6 +280,15 @@ export default async function Dashboard() {
 						</article>
 					</div>
 				</section>
+
+				{noVisibleAttention ? (
+					<section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+						<h2 className="text-xl font-bold text-emerald-950">No current attention required</h2>
+						<p className="mt-1 text-sm text-emerald-900">
+							No authoritative workflow, Service, or Task attention is visible for your role in the complete Command Center window.
+						</p>
+					</section>
+				) : null}
 
 				<section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 					<div className="flex items-center justify-between gap-3">
@@ -295,6 +327,15 @@ export default async function Dashboard() {
 							assignableMembers={assignableMembers}
 						/>
 					) : null}
+
+					{upcoming.length > 0 ? (
+						<AttentionSection
+							title="Upcoming (next 7 local days)"
+							rows={upcoming}
+							namesByCampaignId={namesByCampaignId}
+							assignableMembers={assignableMembers}
+						/>
+					) : null}
 				</section>
 
 				<ServiceOperationalAttentionSection
@@ -303,7 +344,7 @@ export default async function Dashboard() {
 				/>
 
 				<TaskFollowUpSection
-					rows={taskFollowUp}
+					rows={independentTaskFollowUp}
 					assignableMembers={assignableMembers}
 					isTruncated={isTaskFollowUpTruncated}
 				/>
@@ -369,6 +410,11 @@ function AttentionSection({
 										<p className="mt-1 break-words text-sm font-semibold text-slate-700 [overflow-wrap:anywhere]">Campaign: {campaignName}</p>
 									) : null}
 									<p className="mt-1 break-words text-sm text-slate-600 [overflow-wrap:anywhere]">{row.display.detail}</p>
+									{row.display.contextLabel ? (
+										<p className="mt-1 break-words text-sm font-semibold text-slate-700 [overflow-wrap:anywhere]">
+											Context: {row.display.contextLabel}
+										</p>
+									) : null}
 									<p className="mt-2 text-sm font-semibold text-slate-800">Next action: {formatNextAction(row)}</p>
 									{!row.canAct ? (
 										<p className="mt-1 text-sm font-semibold text-rose-700">Blocked here: your role cannot perform this action.</p>
@@ -390,11 +436,21 @@ function AttentionSection({
 									</p>
 								) : null}
 							</div>
-							<CreateTaskFromAttention
-								attentionKey={row.attentionKey}
-								initialTitle={row.display.title}
-								assignableMembers={assignableMembers}
-							/>
+							{row.activeTaskHandoff ? (
+								<p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm font-semibold text-slate-800">
+									Active Task handoff: {row.activeTaskHandoff.title} ({row.activeTaskHandoff.status.replace("_", " ")})
+								</p>
+							) : row.urgencyWindow === "upcoming" ? (
+								<p className="mt-3 text-xs font-semibold text-slate-600">
+									Planning signal; Task handoff becomes available when intervention is current.
+								</p>
+							) : (
+								<CreateTaskFromAttention
+									attentionKey={row.attentionKey}
+									initialTitle={row.display.title}
+									assignableMembers={assignableMembers}
+								/>
+							)}
 						</li>
 					);
 				})}

@@ -10,20 +10,19 @@
   Occurrence handoff.
 - Operator Command Center V1 with intervention-first workflow, Service, and Task queues,
   campaign context, explicit actions/blockers, and lower-emphasis progress evidence.
+- Authoritative attention hardening with lineage-bound correlation, organization-local
+  urgency, fail-closed Task sensitivity, focused Artwork navigation, and defensible
+  complete-window empty semantics.
 
 ## Recommended next
 
-Harden the authoritative attention contract before adding broader product surface:
-
-- emit role-safe timezone-blindness warnings without duplicate alerts;
-- derive immediate Artwork/revision waits and a bounded upcoming production window;
-- classify Task sensitivity so cross-role titles can be projected safely;
-- add focused destinations and safe client/advertiser context to attention DTOs;
-- distinguish work with no current attention from positive evidence that may overlap it;
-- add opaque cross-queue correlation before global ordering or deduplication.
-
-This should be one reviewed read-model/security milestone, not UI heuristics or a second
-source of truth.
+Complete focused operator destinations where the authoritative domain can identify the
+exact safe target, especially payment receipt clearance/allocation and organization
+timezone settings. Extend the presentation-safe navigation-reference pattern now used by
+Artwork; do not use attention or correlation keys in URLs. Keep this a
+destination/security milestone, not printer, package, CRM, or notification expansion.
+Expand the upcoming window beyond Campaign publication dates only when an authoritative
+domain date and organization-local urgency contract are both proven.
 
 ## Later, not implied by the active milestone
 

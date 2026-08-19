@@ -38,10 +38,11 @@ const FINANCIAL_CODE_SET = new Set<string>(FINANCIAL_ACTION_CODES);
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function getOperationalAttentionRoute(
-  attention: Pick<OperationalAttention, "actionCode" | "canAct" | "subject">,
+  attention: Pick<
+    OperationalAttention,
+    "actionCode" | "canAct" | "subject" | "navigationKey"
+  >,
 ): OperationalAttentionRoute | null {
-  if (!attention.canAct) return null;
-
   if (CAMPAIGN_CODE_SET.has(attention.actionCode)) {
     const campaignId = attention.subject.campaignId;
     if (!campaignId || !CANONICAL_UUID.test(campaignId)) return null;
@@ -55,13 +56,15 @@ export function getOperationalAttentionRoute(
   }
 
   if (ARTWORK_CODE_SET.has(attention.actionCode)) {
+    if (!/^ccn1_[0-9a-f]{64}$/.test(attention.navigationKey)) return null;
     return {
-      href: "/artwork",
+      href: `/artwork?focus=${attention.navigationKey}`,
       label: "Open Artwork",
     };
   }
 
   if (FINANCIAL_CODE_SET.has(attention.actionCode)) {
+    if (!attention.canAct) return null;
     return {
       href: "/payments",
       label: "Open Payments",

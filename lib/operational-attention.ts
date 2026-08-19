@@ -46,6 +46,7 @@ export const OPERATIONAL_ATTENTION_CONDITION_CODES = [
   "printer_submission_required",
   "campaign_mailing_record_overdue",
   "campaign_mailing_record_due_today",
+  "campaign_mailing_record_upcoming",
 ] as const;
 
 export const OPERATIONAL_ATTENTION_ACTION_CODES = [
@@ -80,6 +81,9 @@ export type OperationalAttentionActionCode =
 
 export type OperationalAttentionRawRow = {
   attention_key: string;
+  correlation_key: string;
+  navigation_key: string;
+  urgency_window: "immediate" | "upcoming";
   condition_code: OperationalAttentionConditionCode;
   kind: OperationalAttentionKind;
   severity: OperationalAttentionSeverity;
@@ -89,15 +93,22 @@ export type OperationalAttentionRawRow = {
   campaign_id: string | null;
   display_title: string;
   display_detail: string;
+  context_label: string | null;
   due_on: string | null;
   due_at: string | null;
   days_until_due: number | null;
   action_code: OperationalAttentionActionCode;
   can_act: boolean;
+  has_active_task_handoff: boolean;
+  active_task_handoff_status: "open" | "in_progress" | null;
+  active_task_handoff_title: string | null;
 };
 
 export type OperationalAttention = {
   attentionKey: string;
+  correlationKey: string;
+  navigationKey: string;
+  urgencyWindow: "immediate" | "upcoming";
   conditionCode: OperationalAttentionConditionCode;
   kind: OperationalAttentionKind;
   severity: OperationalAttentionSeverity;
@@ -110,6 +121,7 @@ export type OperationalAttention = {
   display: {
     title: string;
     detail: string;
+    contextLabel?: string | null;
   };
   deadline: {
     dueOn: string | null;
@@ -118,6 +130,10 @@ export type OperationalAttention = {
   };
   actionCode: OperationalAttentionActionCode;
   canAct: boolean;
+  activeTaskHandoff: {
+    status: "open" | "in_progress";
+    title: string;
+  } | null;
 };
 
 type OperationalAttentionRole =
@@ -132,12 +148,15 @@ type RowRule = {
   kind: OperationalAttentionKind;
   actions: readonly OperationalAttentionActionCode[];
   subjectType: OperationalAttentionRawRow["subject_type"];
-  deadline: "none" | "date_overdue" | "date_today" | "timestamp_overdue" | "timestamp_today";
+  deadline: "none" | "date_overdue" | "date_today" | "date_upcoming" | "timestamp_overdue" | "timestamp_today";
   severities: readonly OperationalAttentionSeverity[];
 };
 
 const ROW_KEYS = [
   "attention_key",
+  "correlation_key",
+  "navigation_key",
+  "urgency_window",
   "condition_code",
   "kind",
   "severity",
@@ -147,11 +166,15 @@ const ROW_KEYS = [
   "campaign_id",
   "display_title",
   "display_detail",
+  "context_label",
   "due_on",
   "due_at",
   "days_until_due",
   "action_code",
   "can_act",
+  "has_active_task_handoff",
+  "active_task_handoff_status",
+  "active_task_handoff_title",
 ] as const;
 
 const CONDITION_SET = new Set<string>(OPERATIONAL_ATTENTION_CONDITION_CODES);
@@ -214,10 +237,13 @@ const RULES: Record<OperationalAttentionConditionCode, RowRule> = {
   printer_submission_required: rule("production", ["printer_submit"], "campaign"),
   campaign_mailing_record_overdue: rule("production", ["campaign_record_mailing"], "campaign", "date_overdue"),
   campaign_mailing_record_due_today: rule("production", ["campaign_record_mailing"], "campaign", "date_today"),
+  campaign_mailing_record_upcoming: rule("production", ["campaign_record_mailing"], "campaign", "date_upcoming"),
 };
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ATTENTION_KEY = /^oa1_[0-9a-f]{64}$/;
+const CORRELATION_KEY = /^cc1_[0-9a-f]{64}$/;
+const NAVIGATION_KEY = /^ccn1_[0-9a-f]{64}$/;
 const CANONICAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const EXPLICIT_OFFSET_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -333,6 +359,10 @@ function hasValidDeadline(row: Record<string, unknown>, ruleValue: RowRule): boo
   if (ruleValue.deadline === "date_today") {
     return isCanonicalDate(row.due_on) && row.due_at === null && days === 0;
   }
+  if (ruleValue.deadline === "date_upcoming") {
+    return isCanonicalDate(row.due_on) && row.due_at === null
+      && typeof days === "number" && days >= 1 && days <= 7;
+  }
   if (ruleValue.deadline === "timestamp_overdue") {
     return row.due_on === null && isExplicitOffsetTimestamp(row.due_at)
       && typeof days === "number" && days <= 0;
@@ -351,7 +381,9 @@ function isRoleSafeRow(
   if (role === "salesperson" && row.queue_scope !== "personal") return false;
 
   if (row.condition_code === "organization_timezone_invalid") {
-    return role === "owner" || role === "administrator";
+    return role === "owner" || role === "administrator"
+      ? row.can_act
+      : !row.can_act;
   }
 
   if (role === "salesperson" && row.kind === "financial") {
@@ -382,6 +414,9 @@ function validateOperationalAttentionRow(
 ): OperationalAttentionRawRow | null {
   if (!isExactDataRecord(value)
     || !ATTENTION_KEY.test(String(value.attention_key))
+    || !CORRELATION_KEY.test(String(value.correlation_key))
+    || !NAVIGATION_KEY.test(String(value.navigation_key))
+    || (value.urgency_window !== "immediate" && value.urgency_window !== "upcoming")
     || !isOperationalAttentionConditionCode(value.condition_code)
     || !isOperationalAttentionKind(value.kind)
     || !isOperationalAttentionSeverity(value.severity)
@@ -390,10 +425,19 @@ function validateOperationalAttentionRow(
     || !(value.campaign_id === null || isCanonicalUuid(value.campaign_id))
     || !isSafeText(value.display_title, 160)
     || !isSafeText(value.display_detail, 500)
+    || !(value.context_label === null || isSafeText(value.context_label, 200))
     || !isOperationalAttentionActionCode(value.action_code)
-    || typeof value.can_act !== "boolean") {
+    || typeof value.can_act !== "boolean"
+    || typeof value.has_active_task_handoff !== "boolean") {
     return null;
   }
+
+  if (value.has_active_task_handoff
+    ? !((value.active_task_handoff_status === "open"
+      || value.active_task_handoff_status === "in_progress")
+      && isSafeText(value.active_task_handoff_title, 200))
+    : value.active_task_handoff_status !== null
+      || value.active_task_handoff_title !== null) return null;
 
   const ruleValue = RULES[value.condition_code];
   if (value.kind !== ruleValue.kind
@@ -401,6 +445,9 @@ function validateOperationalAttentionRow(
     || !ruleValue.severities.includes(value.severity)
     || !ruleValue.actions.includes(value.action_code)
     || !hasValidDeadline(value, ruleValue)
+    || (value.condition_code.endsWith("_upcoming")
+      ? value.urgency_window !== "upcoming"
+      : value.urgency_window !== "immediate")
     || (value.subject_type === "campaign"
       ? value.campaign_id !== value.subject_id
       : value.subject_type === "placement"
@@ -425,6 +472,7 @@ function priorityClass(row: OperationalAttentionRawRow): number {
     || TIMESTAMP_OVERDUE_CODES.has(row.condition_code)) return 2;
   if (DATE_TODAY_CODES.has(row.condition_code)
     || TIMESTAMP_TODAY_CODES.has(row.condition_code)) return 3;
+  if (row.urgency_window === "upcoming") return 5;
   if (row.severity === "action_required") return 4;
   return 5;
 }
@@ -458,6 +506,9 @@ function validateRows(
 function toViewModel(row: OperationalAttentionRawRow): OperationalAttention {
   return {
     attentionKey: row.attention_key,
+    correlationKey: row.correlation_key,
+    navigationKey: row.navigation_key,
+    urgencyWindow: row.urgency_window,
     conditionCode: row.condition_code,
     kind: row.kind,
     severity: row.severity,
@@ -470,6 +521,7 @@ function toViewModel(row: OperationalAttentionRawRow): OperationalAttention {
     display: {
       title: row.display_title,
       detail: row.display_detail,
+      contextLabel: row.context_label,
     },
     deadline: {
       dueOn: row.due_on,
@@ -478,6 +530,10 @@ function toViewModel(row: OperationalAttentionRawRow): OperationalAttention {
     },
     actionCode: row.action_code,
     canAct: row.can_act,
+    activeTaskHandoff: row.has_active_task_handoff ? {
+      status: row.active_task_handoff_status as "open" | "in_progress",
+      title: row.active_task_handoff_title as string,
+    } : null,
   };
 }
 
@@ -509,7 +565,7 @@ export async function loadOperationalAttention(
       name: string,
       parameters: Record<string, unknown>,
     ) => Promise<{ data: unknown; error: unknown }>;
-  }).rpc("get_operational_attention", {
+  }).rpc("get_command_center_operational_attention", {
     p_org_id: context.organizationId,
     p_limit: limit,
   });

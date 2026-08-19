@@ -14,6 +14,8 @@ function attention(
 ): ServiceOperationalAttention {
   return {
     attentionKey: `soa1_${"a".repeat(64)}`,
+    correlationKey: `cc1_${"a".repeat(64)}`,
+    urgencyWindow: "immediate",
     conditionCode: "service_occurrence_overdue",
     severity: "action_required",
     queueScope: "organization",
@@ -58,8 +60,9 @@ describe("Service Operational Attention route mapping", () => {
     }))).toBeNull();
   });
 
-  it("uses can_act only to suppress an advisory action presentation", () => {
-    expect(getServiceOperationalAttentionRoute(attention({ canAct: false }))).toBeNull();
+  it("keeps a safe read destination when mutation authority is absent", () => {
+    expect(getServiceOperationalAttentionRoute(attention({ canAct: false })))
+      .toEqual(expect.objectContaining({ label: "Review Obligation" }));
   });
 
   it.each([

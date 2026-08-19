@@ -21,7 +21,10 @@ export type TaskOperationalFollowUpStatus =
 
 export type TaskOperationalFollowUp = {
   taskId: string;
+  correlationKey: string;
+  urgencyWindow: "immediate";
   title: string;
+  titleRedacted: boolean;
   status: TaskOperationalFollowUpStatus;
   priority: TaskPriority;
   dueAt: string | null;
@@ -40,7 +43,10 @@ export type TaskOperationalFollowUp = {
 
 const ROW_KEYS = [
   "task_id",
+  "correlation_key",
+  "urgency_window",
   "title",
+  "title_redacted",
   "status",
   "priority",
   "due_at",
@@ -56,6 +62,7 @@ const ROW_KEYS = [
 ] as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CORRELATION_KEY = /^cc1_[0-9a-f]{64}$/;
 const OFFSET_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const UNSAFE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/;
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -157,7 +164,11 @@ function validateRow(
 ): TaskOperationalFollowUp | null {
   if (!isExactDataRecord(value)
     || !isUuid(value.task_id)
+    || typeof value.correlation_key !== "string"
+    || !CORRELATION_KEY.test(value.correlation_key)
+    || value.urgency_window !== "immediate"
     || !isSafeTaskText(value.title, 200)
+    || typeof value.title_redacted !== "boolean"
     || !isKnown<TaskOperationalFollowUpStatus>(value.status, STATUS_SET)
     || !isKnown<TaskPriority>(value.priority, PRIORITY_SET)
     || !(value.due_at === null || isTimestamp(value.due_at))
@@ -172,6 +183,7 @@ function validateRow(
     return null;
   }
 
+  if (value.title_redacted && value.title !== "Restricted Task follow-up") return null;
   const safeTitle = isSafeDisplayText(value.title, 200)
     ? value.title
     : "Restricted Task follow-up";
@@ -215,7 +227,10 @@ function validateRow(
 
   return {
     taskId: value.task_id,
+    correlationKey: value.correlation_key,
+    urgencyWindow: value.urgency_window,
     title: safeTitle,
+    titleRedacted: value.title_redacted || safeTitle !== value.title,
     status: value.status,
     priority: value.priority,
     dueAt: value.due_at === null ? null : new Date(value.due_at).toISOString(),
@@ -317,7 +332,7 @@ export async function loadTaskOperationalFollowUp(
         name: string,
         parameters: Record<string, unknown>,
       ) => Promise<{ data: unknown; error: unknown }>;
-    }).rpc("get_task_operational_follow_up", {
+    }).rpc("get_command_center_task_follow_up", {
       p_org_id: context.organizationId,
       p_limit: limit,
     });

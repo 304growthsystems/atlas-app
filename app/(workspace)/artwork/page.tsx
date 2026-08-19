@@ -17,12 +17,42 @@ import {
 } from "@/lib/query";
 import type { ArtworkAssetIntakeRecoveryViewModel } from "@/lib/view-models/artwork-intake-recovery";
 import type { ArtworkPlacementViewModel, ArtworkStatusGroupViewModel, ArtworkVersionViewModel } from "@/lib/view-models/artwork";
+import { isCanonicalUuid } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "Artwork" };
 
-export default async function ArtworkPage() {
+export default async function ArtworkPage({
+  searchParams = Promise.resolve({}),
+}: {
+  searchParams?: Promise<{ focus?: string | string[] }>;
+} = {}) {
+  const query = await searchParams;
   const { supabase, organizationId, membership } = await getCurrentContext();
   const workspace = await getArtworkWorkspace({ supabase, organizationId, membership });
+  const requestedFocus = typeof query.focus === "string"
+    && /^ccn1_[0-9a-f]{64}$/.test(query.focus) ? query.focus : null;
+  let resolvedPlacement: string | null = null;
+  if (requestedFocus) {
+    const result = await (supabase as unknown as {
+      rpc: (name: string, input: Record<string, unknown>) => Promise<{
+        data: unknown;
+        error: unknown;
+      }>;
+    }).rpc("resolve_command_center_artwork_navigation", {
+      p_org_id: organizationId,
+      p_navigation_key: requestedFocus,
+    });
+    if (!result.error && Array.isArray(result.data) && result.data.length === 1) {
+      const row = result.data[0] as Record<string, unknown>;
+      if (Object.keys(row).length === 1 && isCanonicalUuid(row.placement_id)) {
+        resolvedPlacement = row.placement_id;
+      }
+    }
+  }
+  const focusedPlacement = resolvedPlacement
+    && workspace.placements.some((placement) => placement.id === resolvedPlacement)
+    ? resolvedPlacement
+    : null;
   const intakeRecoveryByPlacement = await getArtworkAssetIntakeRecovery(
     supabase,
     organizationId,
@@ -33,30 +63,39 @@ export default async function ArtworkPage() {
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6" aria-label="Artwork status summary">
       {workspace.groups.filter((group) => group.status !== "needs_attention").map((group) => <div key={group.status} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{group.label}</p><p className="mt-2 text-3xl font-black">{group.placements.length}</p></div>)}
     </section>
-    {workspace.groups.filter((group) => group.placements.length > 0).map((group) => <ArtworkGroup key={group.status} group={group} intakeRecoveryByPlacement={intakeRecoveryByPlacement} />)}
+    {requestedFocus && !focusedPlacement ? (
+      <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+        The focused Artwork item is no longer available in this workspace.
+      </p>
+    ) : null}
+    {workspace.groups.filter((group) => group.placements.length > 0).map((group) => <ArtworkGroup key={group.status} group={group} intakeRecoveryByPlacement={intakeRecoveryByPlacement} focusedPlacementId={focusedPlacement} />)}
   </div> : <ModuleEmptyState moduleName="Artwork packages" description="Coordinate logos, offers, contact details, proofs, revisions, and final approval before production." emptyMessage="No placements are ready for artwork tracking in this organization yet." />}</PageContainer></>;
 }
 
 function ArtworkGroup({
   group,
   intakeRecoveryByPlacement,
+  focusedPlacementId,
 }: {
   group: ArtworkStatusGroupViewModel;
   intakeRecoveryByPlacement: Map<string, ArtworkAssetIntakeRecoveryViewModel[]>;
+  focusedPlacementId: string | null;
 }) {
   const headingId = `artwork-${group.status}`;
   return <section aria-labelledby={headingId} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between"><div><h2 id={headingId} className="text-xl font-bold">{group.label}</h2><p className="text-sm text-slate-500">{group.placements.length} placement{group.placements.length === 1 ? "" : "s"}</p></div></div>
-    <div className="mt-4 grid gap-4">{group.placements.map((placement) => <ArtworkPlacementCard key={placement.id} placement={placement} intakeRecovery={intakeRecoveryByPlacement.get(placement.id) ?? []} />)}</div>
+    <div className="mt-4 grid gap-4">{group.placements.map((placement) => <ArtworkPlacementCard key={placement.id} placement={placement} intakeRecovery={intakeRecoveryByPlacement.get(placement.id) ?? []} focused={placement.id === focusedPlacementId} />)}</div>
   </section>;
 }
 
 function ArtworkPlacementCard({
   placement,
   intakeRecovery,
+  focused,
 }: {
   placement: ArtworkPlacementViewModel;
   intakeRecovery: ArtworkAssetIntakeRecoveryViewModel[];
+  focused: boolean;
 }) {
   const canRequestArtwork = canRenderRequestArtworkForm(placement);
   const canUploadArtworkAsset = canRenderArtworkAssetUploadForm(placement);
@@ -85,7 +124,8 @@ function ArtworkPlacementCard({
     ? intakeRecovery.filter((row) => row.status !== "uploaded")
     : intakeRecovery;
 
-  return <article className="rounded-xl border border-slate-200 p-4">
+  return <article className={`rounded-xl border p-4 ${focused ? "border-amber-400 bg-amber-50/40 ring-2 ring-amber-200" : "border-slate-200"}`}>
+    {focused ? <p className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-amber-800">Opened from Command Center</p> : null}
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">

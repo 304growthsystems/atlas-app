@@ -6,8 +6,8 @@ transcript or duplicate changelog.
 ## Current state
 
 - Branch: `feature/client-operations`
-- Artwork baseline: `160648d feat: complete operational artwork workflow`
-- Current milestone: [Operator Command Center V1](ACTIVE_MILESTONE.md), completed by
+- Accepted baseline: `b334d31 feat: add operator command center`
+- Current milestone: [Authoritative Attention Contract Hardening](ACTIVE_MILESTONE.md), completed by
   the commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -35,9 +35,11 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 
 ## Remaining contract work
 
-The Command Center accurately presents accepted read-model signals, but the read models
-do not yet prove a globally deduplicated queue or that positive summary evidence means
-no other attention exists. The recommended next milestone in [ROADMAP.md](ROADMAP.md)
-also owns timezone-blindness projection, immediate/upcoming deadline signals, focused
-destinations, and authoritative Task sensitivity classification. Do not patch these with
-browser role guesses or free-text regexes.
+Correlation intentionally covers only proven workflow/Service Task lineage; arbitrary
+manual Tasks remain independent. Focused Artwork navigation now uses an opaque,
+presentation-safe reference resolved against current selected-Organization visibility;
+payment receipt and organization-timezone destinations remain generic or unavailable.
+The seven-day upcoming production window is intentionally limited to authoritative
+Campaign publication dates until other upcoming conditions have equally strong domain
+evidence. The recommended next milestone in [ROADMAP.md](ROADMAP.md) should finish the
+remaining destinations without turning correlation keys into URLs or authorization grants.

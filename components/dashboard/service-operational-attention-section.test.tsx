@@ -16,6 +16,8 @@ function row(
 ): ServiceOperationalAttention {
   return {
     attentionKey: `soa1_${"a".repeat(64)}`,
+    correlationKey: `cc1_${"a".repeat(64)}`,
+    urgencyWindow: "immediate",
     conditionCode: "service_occurrence_overdue",
     severity: "action_required",
     queueScope: "organization",
@@ -156,9 +158,9 @@ describe("Service Operational Attention section", () => {
     expect(text).not.toContain("Membership ID");
   });
 
-  it("renders read-only and unknown actions without an action link", () => {
+  it("keeps safe read navigation while withholding unknown actions", () => {
     const readOnlyHtml = render([row({ canAct: false })]);
-    expect(readOnlyHtml).not.toContain("Review Obligation");
+    expect(readOnlyHtml).toContain("Review Obligation");
     expect(readOnlyHtml).toContain("Next action: Review the service obligation");
     expect(readOnlyHtml).toContain("Blocked here: your role cannot perform this action.");
     expect(render([row({

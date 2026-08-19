@@ -13,7 +13,7 @@ const ROUTES = [
   { path: "/reports", heading: "Reports", extraCheck: "Opportunities by status" },
 ] as const;
 
-async function captureRuntimeFailures(page: Page, route: string) {
+function monitorRuntimeFailures(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(`pageerror:${error.message}`));
   page.on("console", (message) => {
@@ -23,9 +23,17 @@ async function captureRuntimeFailures(page: Page, route: string) {
   });
 
   page.on("requestfailed", (request) => {
-    errors.push(`requestfailed:${request.failure()?.errorText ?? "unknown"}`);
+    const errorText = request.failure()?.errorText ?? "unknown";
+    if (errorText !== "net::ERR_ABORTED") {
+      errors.push(`requestfailed:${errorText}`);
+    }
   });
 
+  return errors;
+}
+
+async function captureRuntimeFailures(page: Page, route: string) {
+  const errors: string[] = [];
   const overlayIndicators = ["Console Error", "Runtime", "ApplicationQueryError", "APPLICATION_QUERY_FAILED"];
   const bodyText = (await page.locator("body").innerText()).toLowerCase();
   if (bodyText.includes("applicationqueryerror") || bodyText.includes("application_query_failed")) {
@@ -60,7 +68,7 @@ async function captureRuntimeFailures(page: Page, route: string) {
 }
 
 test("authenticated owner can reach the core workspace routes", async ({ page }) => {
-  const runtimeErrors: string[] = [];
+  const runtimeErrors = monitorRuntimeFailures(page);
 
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Sign in to Atlas" })).toBeVisible();
@@ -79,12 +87,11 @@ test("authenticated owner can reach the core workspace routes", async ({ page })
   }
 
   for (const route of ROUTES) {
-    const routeErrors = await captureRuntimeFailures(page, route.path);
     await page.goto(route.path);
     await expect(page.locator("header").getByRole("heading", { name: route.heading })).toBeVisible();
     await expect(page.getByText(route.extraCheck)).toBeVisible();
     await expect(page.getByRole("main")).toBeVisible();
-    runtimeErrors.push(...routeErrors);
+    runtimeErrors.push(...await captureRuntimeFailures(page, route.path));
   }
 
   const pageErrors = runtimeErrors.filter((message) => message.startsWith("pageerror") || message.startsWith("console") || message.startsWith("requestfailed") || message.startsWith("overlay"));

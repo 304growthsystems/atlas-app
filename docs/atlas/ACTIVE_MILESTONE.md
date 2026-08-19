@@ -1,52 +1,45 @@
-# Active Milestone: Operator Command Center V1
+# Active Milestone: Authoritative Attention Contract Hardening
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Make Atlas's primary management experience tell an authorized operator what needs human
-attention now, why, how urgent it is, the next valid action, where to perform it, and
-what is healthy. This is a decision surface, not a generic dashboard.
+Keep the Operator Command Center trustworthy as Atlas scales by correlating duplicate
+domain/Task representations, deriving urgency from authoritative organization-local
+dates, classifying Task content in PostgreSQL, providing focused safe destinations,
+and making empty-state claims only across complete authoritative queues.
 
-The accepted baseline is commit `160648d`, which completes the operational Artwork
-workflow through Campaign Readiness. Do not casually reopen that validated chain.
+The accepted baseline is `b334d31 feat: add operator command center`.
 
-## Audit before implementation
+## Delivered contract
 
-Inventory existing attention/read models, Tasks, role projections, selected-Organization
-rules, financial redaction, deadlines, and Campaign, Payment, Artwork, production, and
-service relationships. Determine which conditions are safely derived from authoritative
-state and which, if any, require a backend contract. Extend existing abstractions before
-adding schema and never create a second source of truth.
-
-Candidate conditions may include payment or confirmation waits, missing or overdue
-Artwork, review/revision/print-release waits, existing production deadlines,
-inconsistent records, and overdue Tasks only when current domain evidence supports the
-condition. Do not invent workflow states, automation claims, deadlines, or urgency.
+- Workflow, Service, and Task attention remain derived from their existing domains.
+- Opaque correlation groups only proven workflow-to-Task and Service-to-Task lineage.
+- Immediate work is separated from a fixed seven-organization-local-day production
+  lookahead; no decorative score is introduced.
+- One role-safe timezone blocker replaces duplicate workflow/Service configuration
+  signals and blocks unsupported local-date evaluation.
+- Human-authored Tasks are classified fail-closed as restricted. PostgreSQL projects
+  fixed titles and null descriptions outside supervisor or creator/assignee lineage.
+- Artwork links open the exact selected-Organization placement in a highlighted focused
+  workspace. Read navigation is no longer coupled to mutation authority for safe
+  Campaign, Artwork, and Service destinations.
+- "No current attention required" appears only when Workflow, Service, and Task reads
+  all succeed, return no rows, and no queue is truncated. Positive summary evidence
+  remains explicitly distinct.
 
 ## Acceptance
 
-- Needs-attention items show reason, human business context, urgency, next valid action,
-  destination, and any real blocker.
-- Healthy work is distinct and lower emphasis; urgent work is not buried under KPIs.
-- Representative underlying workflow transitions update the projection correctly.
-- Roles, selected Organization, multi-Organization isolation, financial redaction, safe
-  errors, and no-raw-ID presentation remain intact.
-- Independent and adversarial review pass, the complete validation gate passes, and one
-  scoped local commit is created without pushing.
+PostgreSQL coverage proves selected-Organization denial, foreign-tenant denial,
+immutable sensitivity, cross-role redaction, stable correlation, timezone blocking,
+and the inclusive seven-day/exclusive eight-day boundary. Application coverage proves
+strict DTO validation, deduplicated counts, active handoff grouping, upcoming versus
+immediate presentation, focused Artwork resolution, safe failures, and the complete
+empty-state rule. Existing browser workflow transitions continue to prove attention
+appears and disappears with authoritative Payment and Artwork commands.
 
 ## Out of scope
 
-Printer submission redesign, new production-package architecture, Sites Studio, client
-portals, marketing automation, lead generation, CRM or billing redesign, AI assistants,
-speculative task engines, and unrelated analytics. Fix only the smallest existing defect
-that concretely blocks this milestone.
-
-## Result
-
-The primary dashboard is now an intervention-first operator brief over the existing
-workflow, Service, Task, and progress read models. Cards show bounded human context,
-urgency, semantic next actions, safe destinations, and explicit role or destination
-blockers. Real browser acceptance proves payment-confirmation, Artwork-review,
-revision-review, and print-release attention appears and disappears with authoritative
-commands. No new workflow state or database relation was added.
+No notification engine, event bus, workflow-state duplicate, printer/package expansion,
+CRM redesign, billing architecture, Sites Studio integration, or speculative automation
+was introduced.

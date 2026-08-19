@@ -61,6 +61,11 @@ function AttentionCard({ row }: { row: ServiceOperationalAttention }) {
             <p className="mt-1 break-words text-sm text-slate-600 [overflow-wrap:anywhere]">
               {row.display.detail}
             </p>
+            {row.display.contextLabel ? (
+              <p className="mt-1 break-words text-sm font-semibold text-slate-700 [overflow-wrap:anywhere]">
+                Client: {row.display.contextLabel}
+              </p>
+            ) : null}
             {schedule ? (
               <p className="mt-2 text-xs font-semibold text-slate-700">{schedule}</p>
             ) : null}

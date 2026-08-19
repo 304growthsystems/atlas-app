@@ -302,6 +302,45 @@ describe("artwork page action integrity", () => {
     mocks.getArtworkAssetIntakeRecovery.mockResolvedValue(new Map());
   });
 
+  it("highlights only a selected-organization Artwork placement opened from Command Center", async () => {
+    const focusedId = "81000000-0000-4000-8000-000000000001";
+    const focused = {
+      ...placement(focusedId, "requested", "Requested", []),
+      campaignName: "Focused Campaign",
+    };
+    const other = {
+      ...placement(
+      "81000000-0000-4000-8000-000000000002",
+      "requested",
+      "Requested",
+      [],
+      ),
+      campaignName: "Other Campaign",
+    };
+    mocks.getArtworkWorkspace.mockResolvedValue({
+      placements: [focused, other],
+      groups: [group("requested", [focused, other])],
+    });
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      supabase: {
+        rpc: vi.fn().mockResolvedValue({
+          data: [{ placement_id: focusedId }],
+          error: null,
+        }),
+      },
+      organizationId: "20000000-0000-4000-8000-000000000001",
+      membership: { id: "member-1", role: "owner", status: "active" },
+    });
+
+    const html = renderToStaticMarkup(await ArtworkPage({
+      searchParams: Promise.resolve({ focus: `ccn1_${"e".repeat(64)}` }),
+    }));
+    expect(html.match(/Opened from Command Center/g)).toHaveLength(1);
+    expect(html).toContain("Focused Campaign");
+    expect(html.replace(/<[^>]+>/g, " ")).not.toContain(focusedId);
+    expect(html).not.toContain("focused Artwork item is no longer available");
+  });
+
   it("renders secure controls for current and historical immutable assets", async () => {
     const current = immutableVersion(2, [
       immutableAsset(2, { originalFilename: "current-logo.png" }),

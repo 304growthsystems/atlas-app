@@ -188,16 +188,16 @@ select is((select pg_catalog.count(*) from public.get_tasks(
   'Administrator sees every Organization Task');
 select pg_catalog.set_config('request.jwt.claim.sub','f3c00000-0000-0000-0000-000000000003',true);
 select results_eq($$select title from public.get_tasks('f3c10000-0000-0000-0000-000000000001')$$,
-  array['Urgent Sales Six','High Sales Seven','Finance Receipt']::text[],
-  'Finance sees accepted Campaign and precise payment-receipt Tasks only');
+  array['Restricted Task','Restricted Task','Finance Receipt']::text[],
+  'Finance sees accepted Tasks with non-lineage details redacted');
 select pg_catalog.set_config('request.jwt.claim.sub','f3c00000-0000-0000-0000-000000000004',true);
 select results_eq($$select title from public.get_tasks('f3c10000-0000-0000-0000-000000000001')$$,
-  array['Urgent Sales Six','High Sales Seven','Manager relationless']::text[],
-  'Sales Manager sees sales coordination and own relationless Tasks');
+  array['Restricted Task','Restricted Task','Manager relationless']::text[],
+  'Sales Manager sees coordination with non-lineage details redacted');
 select pg_catalog.set_config('request.jwt.claim.sub','f3c00000-0000-0000-0000-000000000005',true);
 select results_eq($$select title from public.get_tasks('f3c10000-0000-0000-0000-000000000001')$$,
-  array['Urgent Sales Six','High Sales Seven']::text[],
-  'Designer sees authorized Campaign Tasks without Finance detail');
+  array['Restricted Task','Restricted Task']::text[],
+  'Designer sees authorized Campaign Tasks with non-lineage details redacted');
 select pg_catalog.set_config('request.jwt.claim.sub','f3c00000-0000-0000-0000-000000000006',true);
 select results_eq($$select title from public.get_tasks('f3c10000-0000-0000-0000-000000000001')$$,
   array['Urgent Sales Six']::text[],

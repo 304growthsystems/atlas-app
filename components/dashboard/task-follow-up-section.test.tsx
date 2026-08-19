@@ -26,7 +26,10 @@ const taskId4 = "30000000-0000-4000-8000-000000000004";
 function row(overrides: Partial<TaskOperationalFollowUp> = {}): TaskOperationalFollowUp {
   return {
     taskId: taskId1,
+    correlationKey: `cc1_${"d".repeat(64)}`,
+    urgencyWindow: "immediate",
     title: "Escalate campaign proof",
+    titleRedacted: false,
     status: "open",
     priority: "urgent",
     dueAt: "2090-01-01T00:00:00.000Z",

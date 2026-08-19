@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   loadOperationalSummary: vi.fn(),
   loadTaskOperationalFollowUp: vi.fn(),
   loadTaskAssignableMembersForCreation: vi.fn(),
+  loadCommandCenterEvaluation: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -34,6 +35,9 @@ vi.mock("@/lib/task-operational-follow-up", () => ({
 }));
 vi.mock("@/lib/task-read-model", () => ({
   loadTaskAssignableMembersForCreation: mocks.loadTaskAssignableMembersForCreation,
+}));
+vi.mock("@/lib/command-center-evaluation", () => ({
+  loadCommandCenterEvaluation: mocks.loadCommandCenterEvaluation,
 }));
 vi.mock("@/components/tasks/create-task-from-attention", () => ({
   CreateTaskFromAttention: () => <span>Create Task</span>,
@@ -62,6 +66,9 @@ function attention(
 ): OperationalAttention {
   return {
     attentionKey: `oa1_${"a".repeat(64)}`,
+    correlationKey: `cc1_${"a".repeat(64)}`,
+    navigationKey: `ccn1_${"a".repeat(64)}`,
+    urgencyWindow: "immediate",
     conditionCode: "campaign_release_required",
     kind: "production",
     severity: "action_required",
@@ -82,6 +89,7 @@ function attention(
     },
     actionCode: "campaign_release",
     canAct: true,
+    activeTaskHandoff: null,
     ...overrides,
   };
 }
@@ -104,6 +112,8 @@ function serviceAttention(
 ): ServiceOperationalAttention {
   return {
     attentionKey: `soa1_${"a".repeat(64)}`,
+    correlationKey: `cc1_${"b".repeat(64)}`,
+    urgencyWindow: "immediate",
     conditionCode: "service_occurrence_overdue",
     severity: "action_required",
     queueScope: "organization",
@@ -128,7 +138,10 @@ function serviceAttention(
 function followUp(overrides: Partial<TaskOperationalFollowUp> = {}): TaskOperationalFollowUp {
   return {
     taskId: "30000000-0000-4000-8000-000000000001",
+    correlationKey: `cc1_${"d".repeat(64)}`,
+    urgencyWindow: "immediate",
     title: "Escalate campaign proof",
+    titleRedacted: false,
     status: "open",
     priority: "urgent",
     dueAt: "2090-01-01T00:00:00.000Z",
@@ -259,6 +272,14 @@ beforeEach(() => {
       role: "owner",
     },
   ]);
+  mocks.loadCommandCenterEvaluation.mockResolvedValue({
+    evaluatedAt: "2026-08-19T12:00:00.000Z",
+    workflowCount: 3,
+    serviceCount: 1,
+    taskCount: 1,
+    complete: true,
+    noVisibleAttention: false,
+  });
 });
 
 describe("dashboard command center page", () => {
@@ -670,7 +691,7 @@ describe("dashboard command center page", () => {
     const awaitingArtworkReview = await renderPage();
     expect(awaitingArtworkReview).toContain("Artwork review required");
     expect(awaitingArtworkReview).toContain("Next action: Review the current artwork");
-    expect(awaitingArtworkReview).toContain('href="/artwork"');
+    expect(awaitingArtworkReview).toContain('href="/artwork?focus=ccn1_');
     expect(awaitingArtworkReview).not.toContain("Payment coordination required");
   });
 
@@ -901,5 +922,65 @@ describe("dashboard command center page", () => {
     expect(html).toContain("Critical / Overdue");
     expect(html).toContain("Action Required");
     expect(html).toContain("Create Task");
+  });
+
+  it("counts a correlated workflow Task once and keeps it on the workflow card", async () => {
+    const correlationKey = `cc1_${"e".repeat(64)}`;
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        correlationKey,
+        activeTaskHandoff: { status: "open", title: "Restricted Task follow-up" },
+      }),
+    ]);
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([
+      followUp({ correlationKey, title: "Restricted Task follow-up", titleRedacted: true }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toMatch(/Attention signals<\/p><p[^>]*>1<\/p>/);
+    expect(html).toContain("Active Task handoff: Restricted Task follow-up");
+    expect(html).not.toContain("Escalate campaign proof");
+  });
+
+  it("separates upcoming work from immediate intervention", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        urgencyWindow: "upcoming",
+        conditionCode: "campaign_mailing_record_upcoming",
+        display: {
+          title: "Campaign mailing record is upcoming",
+          detail: "Prepare the lifecycle transition.",
+          contextLabel: "Atlas Spring Mailer",
+        },
+        deadline: { dueOn: "2026-08-26", dueAt: null, daysUntilDue: 7 },
+        actionCode: "campaign_record_mailing",
+      }),
+    ]);
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([]);
+
+    const html = await renderPage();
+    expect(html).toContain("Upcoming (next 7 local days)");
+    expect(html).toContain("Campaign mailing record is upcoming");
+    expect(html).toMatch(/Immediate<\/p><p[^>]*>0<\/p>/);
+  });
+
+  it("claims no current attention only when every authoritative queue is empty", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([]);
+    mocks.loadCommandCenterEvaluation.mockResolvedValueOnce({
+      evaluatedAt: "2026-08-19T12:00:00.000Z",
+      workflowCount: 0,
+      serviceCount: 0,
+      taskCount: 0,
+      complete: true,
+      noVisibleAttention: true,
+    });
+
+    const html = await renderPage();
+    expect(html).toContain("No current attention required");
+    expect(html).toContain("complete Command Center window");
   });
 });

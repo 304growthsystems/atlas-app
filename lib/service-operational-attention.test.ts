@@ -24,6 +24,8 @@ function occurrenceRow(
 ): ServiceOperationalAttentionRawRow {
   return {
     attention_key: attentionKey,
+    correlation_key: `cc1_${"c".repeat(64)}`,
+    urgency_window: "immediate",
     condition_code: "service_occurrence_overdue",
     severity: "action_required",
     queue_scope: "organization",
@@ -33,6 +35,7 @@ function occurrenceRow(
     client_service_id: clientServiceId,
     service_obligation_id: obligationId,
     display_title: "Monthly Website Review is overdue",
+    context_label: "Atlas Client",
     display_detail: "Atlas Client · Website Care · scheduled 2026-08-12",
     scheduled_on: "2026-08-12",
     days_relative: -2,
@@ -112,6 +115,8 @@ describe("Service Operational Attention server-only loader", () => {
     const rpc = context([occurrenceRow()]);
     await expect(loadServiceOperationalAttention()).resolves.toEqual([{
       attentionKey,
+      correlationKey: `cc1_${"c".repeat(64)}`,
+      urgencyWindow: "immediate",
       conditionCode: "service_occurrence_overdue",
       severity: "action_required",
       queueScope: "organization",
@@ -119,6 +124,7 @@ describe("Service Operational Attention server-only loader", () => {
       navigation: { clientId, clientServiceId, serviceObligationId: obligationId },
       display: {
         title: "Monthly Website Review is overdue",
+        contextLabel: "Atlas Client",
         detail: "Atlas Client · Website Care · scheduled 2026-08-12",
       },
       scheduledOn: "2026-08-12",
@@ -128,7 +134,7 @@ describe("Service Operational Attention server-only loader", () => {
       canAct: true,
     }]);
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("get_service_operational_attention", {
+    expect(rpc).toHaveBeenCalledWith("get_command_center_service_attention", {
       p_org_id: organizationId,
       p_limit: 100,
     });
@@ -324,12 +330,12 @@ describe("Service Operational Attention server-only loader", () => {
     const rpc = context([]);
     await loadServiceOperationalAttention(1);
     expect(rpc).toHaveBeenLastCalledWith(
-      "get_service_operational_attention",
+      "get_command_center_service_attention",
       expect.objectContaining({ p_limit: 1 }),
     );
     await loadServiceOperationalAttention(200);
     expect(rpc).toHaveBeenLastCalledWith(
-      "get_service_operational_attention",
+      "get_command_center_service_attention",
       expect.objectContaining({ p_limit: 200 }),
     );
   });

@@ -29,3 +29,25 @@ Within approved scope, the lead agent owns implementation through local commit,
 including delegation, review, repair, and validation. Human interruption is reserved
 for the narrow [stop conditions](ENGINEERING_STANDARD.md#stop-conditions), not ordinary
 engineering failures.
+
+## 2026-08-19: Command Center correlation is lineage-bound
+
+Cross-queue correlation is permitted only where Atlas already has authoritative lineage:
+an attention-derived Task's source key or a Service-occurrence Task's immutable relation.
+Manual Tasks are never merged by matching titles or broad entity relations. Correlation
+keys are opaque server DTO fields, not presentation identifiers or workflow state.
+
+## 2026-08-19: Human-authored Task content is restricted by default
+
+Current Task writers accept arbitrary human text, so PostgreSQL classifies every Task
+fail-closed as restricted. Supervisors and creator/assignee lineage may read its content;
+other already-authorized domain readers receive fixed redaction. A future broader
+classification requires a controlled writer that proves content safety and must never
+silently downgrade existing Tasks.
+
+## 2026-08-19: Upcoming means seven organization-local days
+
+The Command Center's bounded upcoming production window is the next seven dates in the
+selected Organization's valid IANA timezone. This transparent operator policy is not a
+severity score. Invalid timezone configuration emits one role-safe blocker instead of
+allowing server/browser-local date guesses.

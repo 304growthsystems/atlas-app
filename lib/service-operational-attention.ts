@@ -33,6 +33,8 @@ export type ActiveTaskHandoffStatus = "open" | "in_progress";
 
 export type ServiceOperationalAttentionRawRow = {
   attention_key: string;
+  correlation_key: string;
+  urgency_window: "immediate";
   condition_code: ServiceOperationalAttentionConditionCode;
   severity: ServiceOperationalAttentionSeverity;
   queue_scope: ServiceOperationalAttentionQueueScope;
@@ -43,6 +45,7 @@ export type ServiceOperationalAttentionRawRow = {
   service_obligation_id: string | null;
   display_title: string;
   display_detail: string;
+  context_label: string | null;
   scheduled_on: string | null;
   days_relative: number | null;
   has_active_task_handoff: boolean;
@@ -55,6 +58,8 @@ export type ServiceOperationalAttentionRawRow = {
 
 export type ServiceOperationalAttention = {
   attentionKey: string;
+  correlationKey: string;
+  urgencyWindow: "immediate";
   conditionCode: ServiceOperationalAttentionConditionCode;
   severity: ServiceOperationalAttentionSeverity;
   queueScope: ServiceOperationalAttentionQueueScope;
@@ -70,6 +75,7 @@ export type ServiceOperationalAttention = {
   display: {
     title: string;
     detail: string;
+    contextLabel?: string | null;
   };
   scheduledOn: string | null;
   daysRelative: number | null;
@@ -91,9 +97,11 @@ type ServiceAttentionRole =
   | "designer";
 
 const OPERATION = "service operational attention";
-const RPC_NAME = "get_service_operational_attention";
+const RPC_NAME = "get_command_center_service_attention";
 const ROW_KEYS = [
   "attention_key",
+  "correlation_key",
+  "urgency_window",
   "condition_code",
   "severity",
   "queue_scope",
@@ -104,6 +112,7 @@ const ROW_KEYS = [
   "service_obligation_id",
   "display_title",
   "display_detail",
+  "context_label",
   "scheduled_on",
   "days_relative",
   "has_active_task_handoff",
@@ -125,6 +134,7 @@ const ROLES = new Set<ServiceAttentionRole>([
 const ACTIVE_TASK_STATUSES = new Set<string>(["open", "in_progress"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ATTENTION_KEY = /^soa1_[0-9a-f]{64}$/;
+const CORRELATION_KEY = /^cc1_[0-9a-f]{64}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const UNSAFE_TEXT = /[<>\u0000-\u001f\u007f-\u009f]/u;
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -263,6 +273,9 @@ function rowFromDatabase(
   if (!isExactEnumerableDataRow(value)
     || typeof value.attention_key !== "string"
     || !ATTENTION_KEY.test(value.attention_key)
+    || typeof value.correlation_key !== "string"
+    || !CORRELATION_KEY.test(value.correlation_key)
+    || value.urgency_window !== "immediate"
     || !isKnown<ServiceOperationalAttentionConditionCode>(
       value.condition_code,
       CONDITION_CODES,
@@ -278,6 +291,8 @@ function rowFromDatabase(
       || isUuid(value.service_obligation_id))
     || !isSafeDisplayText(value.display_title, 180)
     || !isSafeDisplayText(value.display_detail, 500)
+    || !(value.context_label === null
+      || isSafeDisplayText(value.context_label, 200))
     || !(value.scheduled_on === null || isCanonicalDate(value.scheduled_on))
     || !(value.days_relative === null || Number.isSafeInteger(value.days_relative))
     || !validHandoffTuple(value)
@@ -323,6 +338,8 @@ function toViewModel(
 ): ServiceOperationalAttention {
   return {
     attentionKey: row.attention_key,
+    correlationKey: row.correlation_key,
+    urgencyWindow: row.urgency_window,
     conditionCode: row.condition_code,
     severity: row.severity,
     queueScope: row.queue_scope,
@@ -332,7 +349,11 @@ function toViewModel(
       clientServiceId: row.client_service_id,
       serviceObligationId: row.service_obligation_id,
     },
-    display: { title: row.display_title, detail: row.display_detail },
+    display: {
+      title: row.display_title,
+      detail: row.display_detail,
+      contextLabel: row.context_label,
+    },
     scheduledOn: row.scheduled_on,
     daysRelative: row.days_relative,
     activeTaskHandoff: row.has_active_task_handoff ? {

@@ -433,7 +433,7 @@ export async function loadTasks(
     || limit > 200) throw new TaskQueryError();
 
   const context = await trustedContext();
-  const result = await context.supabase.rpc("get_tasks", {
+  const result = await context.supabase.rpc("get_secure_tasks", {
     p_org_id: context.organizationId,
     p_scope: scope,
     p_limit: limit,

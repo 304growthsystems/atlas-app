@@ -14,8 +14,7 @@ export function getServiceOperationalAttentionRoute(
     "actionCode" | "canAct" | "navigation" | "subject"
   >,
 ): ServiceOperationalAttentionRoute | null {
-  if (!attention.canAct
-    || attention.actionCode !== "service_obligation_review"
+  if (attention.actionCode !== "service_obligation_review"
     || attention.subject.type !== "service_obligation_occurrence") {
     return null;
   }

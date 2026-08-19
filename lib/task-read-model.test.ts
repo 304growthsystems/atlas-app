@@ -79,7 +79,7 @@ describe("Task read model", () => {
     ]);
     expect(mocks.getCurrentContext).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
-    expect(mocks.rpc).toHaveBeenCalledWith("get_tasks", {
+    expect(mocks.rpc).toHaveBeenCalledWith("get_secure_tasks", {
       p_org_id: organizationId,
       p_scope: "active",
       p_limit: 100,

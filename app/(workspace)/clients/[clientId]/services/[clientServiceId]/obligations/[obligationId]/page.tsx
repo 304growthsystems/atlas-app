@@ -210,7 +210,7 @@ export default async function ServiceObligationDetailPage({ params, searchParams
                               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Active Task handoff</p>
                               <div className="flex flex-wrap items-center gap-2">
                                 <Link
-                                  href={`/tasks/${occurrence.activeHandoffTaskId}`}
+                                  href="/tasks"
                                   aria-label={`Open Task: ${occurrence.activeHandoffTaskTitle}`}
                                   className="break-words font-semibold text-slate-950 underline decoration-slate-300 underline-offset-2 [overflow-wrap:anywhere]"
                                 >

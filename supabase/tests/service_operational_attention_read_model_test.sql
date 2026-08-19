@@ -46,7 +46,8 @@ select ok(
 );
 select function_privs_are(
   'public', 'get_service_operational_attention', array['uuid','integer'],
-  'authenticated', array['EXECUTE'], 'authenticated may execute G5A'
+  'authenticated', array['EXECUTE'],
+  'authenticated callers retain the sensitivity-aware compatibility facade'
 );
 select function_privs_are(
   'public', 'get_service_operational_attention', array['uuid','integer'],

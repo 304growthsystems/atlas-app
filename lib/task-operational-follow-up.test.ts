@@ -25,7 +25,10 @@ const future = "2090-01-01T00:00:00+00:00";
 function row(overrides: Record<string, unknown> = {}) {
   return {
     task_id: taskId,
+    correlation_key: `cc1_${"d".repeat(64)}`,
+    urgency_window: "immediate",
     title: "Escalate campaign proof",
+    title_redacted: false,
     status: "open",
     priority: "urgent",
     due_at: future,
@@ -61,7 +64,10 @@ describe("Task operational follow-up", () => {
 
     await expect(loadTaskOperationalFollowUp()).resolves.toEqual([{
       taskId,
+      correlationKey: `cc1_${"d".repeat(64)}`,
+      urgencyWindow: "immediate",
       title: "Escalate campaign proof",
+      titleRedacted: false,
       status: "open",
       priority: "urgent",
       dueAt: "2090-01-01T00:00:00.000Z",
@@ -77,7 +83,7 @@ describe("Task operational follow-up", () => {
     expect(mocks.getCurrentContext).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).toHaveBeenCalledWith(
-      "get_task_operational_follow_up",
+      "get_command_center_task_follow_up",
       { p_org_id: organizationId, p_limit: 100 },
     );
   });
@@ -316,12 +322,12 @@ describe("Task operational follow-up", () => {
   it("passes exact limits and rejects a row count above the requested limit", async () => {
     await loadTaskOperationalFollowUp(1);
     expect(mocks.rpc).toHaveBeenLastCalledWith(
-      "get_task_operational_follow_up",
+      "get_command_center_task_follow_up",
       { p_org_id: organizationId, p_limit: 1 },
     );
     await loadTaskOperationalFollowUp(200);
     expect(mocks.rpc).toHaveBeenLastCalledWith(
-      "get_task_operational_follow_up",
+      "get_command_center_task_follow_up",
       { p_org_id: organizationId, p_limit: 200 },
     );
 
@@ -360,5 +366,29 @@ describe("Task operational follow-up", () => {
     error = await loadTaskOperationalFollowUp().catch((caught) => caught);
     expect(error).toBeInstanceOf(TaskOperationalFollowUpQueryError);
     expect(String(error)).not.toContain("receipt_id secret");
+  });
+
+  it("requires an explicit authoritative redaction marker for fixed titles", async () => {
+    mocks.rpc.mockResolvedValue({
+      data: [row({
+        title: "Restricted Task follow-up",
+        title_redacted: true,
+      })],
+      error: null,
+    });
+    await expect(loadTaskOperationalFollowUp()).resolves.toEqual([
+      expect.objectContaining({
+        title: "Restricted Task follow-up",
+        titleRedacted: true,
+      }),
+    ]);
+
+    mocks.rpc.mockResolvedValue({
+      data: [row({ title: "Different fixed title", title_redacted: true })],
+      error: null,
+    });
+    await expect(loadTaskOperationalFollowUp()).rejects.toBeInstanceOf(
+      TaskOperationalFollowUpQueryError,
+    );
   });
 });

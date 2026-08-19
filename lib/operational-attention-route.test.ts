@@ -25,6 +25,7 @@ function attention(
   return {
     actionCode,
     canAct: overrides.canAct ?? true,
+    navigationKey: `ccn1_${"e".repeat(64)}`,
     subject: {
       type: "campaign",
       id: "00000000-0000-4000-8000-000000000211",
@@ -59,6 +60,7 @@ describe("operational attention route mapping", () => {
       getOperationalAttentionRoute({
         actionCode: "open_external_url" as OperationalAttentionActionCode,
         canAct: true,
+        navigationKey: `ccn1_${"e".repeat(64)}`,
         subject: {
           type: "campaign",
           id: "00000000-0000-4000-8000-000000000211",

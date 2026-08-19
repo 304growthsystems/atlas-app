@@ -12,7 +12,7 @@ select columns_are(
     'assignee_membership_id', 'created_by_membership_id', 'due_at',
     'completed_at', 'canceled_at', 'related_entity_type',
     'related_entity_id', 'origin', 'source_attention_key', 'created_at',
-    'updated_at'
+    'updated_at', 'sensitivity'
   ],
   'Task columns and order are exact'
 );
@@ -61,7 +61,8 @@ select is(
     {"name":"origin","type":"text","not_null":true,"default":""},
     {"name":"source_attention_key","type":"text","not_null":false,"default":""},
     {"name":"created_at","type":"timestamp with time zone","not_null":true,"default":"transaction_timestamp()"},
-    {"name":"updated_at","type":"timestamp with time zone","not_null":true,"default":"transaction_timestamp()"}
+    {"name":"updated_at","type":"timestamp with time zone","not_null":true,"default":"transaction_timestamp()"},
+    {"name":"sensitivity","type":"text","not_null":true,"default":"''restricted''::text"}
   ]'::jsonb,
   'Task types nullability and defaults are exact'
 );
@@ -153,6 +154,7 @@ select is(
    where schemaname = 'public' and tablename = 'tasks'),
   array[
     'tasks_one_active_attention_condition_per_org_idx',
+    'tasks_one_active_attention_family_per_org_idx',
     'tasks_one_active_service_occurrence_per_org_idx',
     'tasks_organization_active_due_idx',
     'tasks_organization_assignee_status_due_idx',
@@ -202,7 +204,7 @@ select is(
         pg_catalog.quote_ident(index_row.indexname))::regclass,
        'pg_class'
      ) is not null),
-  13,
+  14,
   'every Task-domain index documents its purpose'
 );
 
@@ -285,8 +287,8 @@ select is(
    from pg_catalog.pg_trigger as trigger_row
    where trigger_row.tgrelid = 'public.tasks'::regclass
      and not trigger_row.tgisinternal),
-  array['tasks_guard_service_occurrence_lineage','tasks_set_updated_at']::text[],
-  'Task table has only timestamp and service-occurrence-lineage guards'
+  array['tasks_enforce_sensitivity','tasks_guard_service_occurrence_lineage','tasks_set_updated_at']::text[],
+  'Task table has timestamp, sensitivity, and service-occurrence-lineage guards'
 );
 select policies_are(
   'storage', 'objects', array['artwork_asset_intakes_exact_insert'],

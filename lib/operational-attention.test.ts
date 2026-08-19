@@ -27,6 +27,9 @@ function baseRow(
 ): OperationalAttentionRawRow {
   return {
     attention_key: attentionKey,
+    correlation_key: `cc1_${"c".repeat(64)}`,
+    navigation_key: `ccn1_${"e".repeat(64)}`,
+    urgency_window: "immediate",
     condition_code: "placement_confirmation_required",
     kind: "sales",
     severity: "action_required",
@@ -35,12 +38,16 @@ function baseRow(
     subject_id: placementId,
     campaign_id: campaignId,
     display_title: "Placement confirmation required",
+    context_label: "Atlas Advertiser",
     display_detail: "Payment requirements are satisfied and this reservation is ready for controlled confirmation.",
     due_on: null,
     due_at: null,
     days_until_due: null,
     action_code: "placement_confirm",
     can_act: true,
+    has_active_task_handoff: false,
+    active_task_handoff_status: null,
+    active_task_handoff_title: null,
     ...overrides,
   };
 }
@@ -121,6 +128,9 @@ describe("operational attention exact row validation", () => {
     expect(isOperationalAttentionRow(baseRow())).toBe(true);
     expect(Object.keys(baseRow())).toEqual([
       "attention_key",
+      "correlation_key",
+      "navigation_key",
+      "urgency_window",
       "condition_code",
       "kind",
       "severity",
@@ -129,12 +139,16 @@ describe("operational attention exact row validation", () => {
       "subject_id",
       "campaign_id",
       "display_title",
+      "context_label",
       "display_detail",
       "due_on",
       "due_at",
       "days_until_due",
       "action_code",
       "can_act",
+      "has_active_task_handoff",
+      "active_task_handoff_status",
+      "active_task_handoff_title",
     ]);
   });
 
@@ -252,12 +266,15 @@ describe("operational attention loader", () => {
     const result = await loadOperationalAttention();
 
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("get_operational_attention", {
+    expect(rpc).toHaveBeenCalledWith("get_command_center_operational_attention", {
       p_org_id: organizationId,
       p_limit: 100,
     });
     expect(result).toEqual([{
       attentionKey,
+      correlationKey: `cc1_${"c".repeat(64)}`,
+      navigationKey: `ccn1_${"e".repeat(64)}`,
+      urgencyWindow: "immediate",
       conditionCode: "placement_confirmation_required",
       kind: "sales",
       severity: "action_required",
@@ -266,10 +283,12 @@ describe("operational attention loader", () => {
       display: {
         title: "Placement confirmation required",
         detail: "Payment requirements are satisfied and this reservation is ready for controlled confirmation.",
+        contextLabel: "Atlas Advertiser",
       },
       deadline: { dueOn: null, dueAt: null, daysUntilDue: null },
       actionCode: "placement_confirm",
       canAct: true,
+      activeTaskHandoff: null,
     }]);
     expect(JSON.stringify(result)).not.toMatch(/organizationId|membership|actor|opportunity/);
   });
@@ -277,7 +296,7 @@ describe("operational attention loader", () => {
   it("passes a validated custom limit and enforces the returned maximum", async () => {
     const rpc = rpcContext([baseRow()]);
     await loadOperationalAttention(1);
-    expect(rpc).toHaveBeenCalledWith("get_operational_attention", {
+    expect(rpc).toHaveBeenCalledWith("get_command_center_operational_attention", {
       p_org_id: organizationId,
       p_limit: 1,
     });
@@ -441,5 +460,42 @@ describe("operational attention loader", () => {
       OperationalAttentionQueryError,
     );
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("accepts the bounded seven-local-day upcoming production contract", async () => {
+    rpcContext([baseRow({
+      condition_code: "campaign_mailing_record_upcoming",
+      kind: "production",
+      subject_type: "campaign",
+      subject_id: campaignId,
+      campaign_id: campaignId,
+      urgency_window: "upcoming",
+      display_title: "Campaign mailing record is upcoming",
+      display_detail: "Prepare to record the mailing or publication lifecycle transition.",
+      due_on: "2026-08-26",
+      days_until_due: 7,
+      action_code: "campaign_record_mailing",
+    })]);
+    const [row] = await loadOperationalAttention();
+    expect(row.urgencyWindow).toBe("upcoming");
+    expect(row.deadline.daysUntilDue).toBe(7);
+  });
+
+  it("accepts one coarse non-supervisor timezone blocker", async () => {
+    rpcContext([baseRow({
+      condition_code: "organization_timezone_invalid",
+      kind: "system",
+      queue_scope: "organization",
+      subject_type: "organization_configuration",
+      subject_id: organizationId,
+      campaign_id: null,
+      display_title: "Organization timezone needs review",
+      display_detail: "Local deadline evaluation is unavailable until an administrator corrects the organization timezone.",
+      context_label: null,
+      action_code: "system_investigate",
+      severity: "critical",
+      can_act: false,
+    })], "sales_manager");
+    await expect(loadOperationalAttention()).resolves.toHaveLength(1);
   });
 });
