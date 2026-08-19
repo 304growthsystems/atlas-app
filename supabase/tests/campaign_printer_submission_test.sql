@@ -207,8 +207,12 @@ create temporary table e4_cases(
   campaign_id uuid not null,
   release_id uuid not null,
   package_id uuid,
+  source_asset_id uuid not null,
+  storage_object_id uuid not null,
+  storage_object_version text not null,
   status public.campaign_status not null
 ) on commit drop;
+grant select on pg_temp.e4_cases to authenticated;
 
 create function pg_temp.e4_make_case(
   p_label text,
@@ -225,6 +229,17 @@ declare
   v_campaign_id uuid := pg_catalog.gen_random_uuid();
   v_release_id uuid := pg_catalog.gen_random_uuid();
   v_package_id uuid := case when p_with_package then pg_catalog.gen_random_uuid() else null end;
+  v_slot_id uuid := pg_catalog.gen_random_uuid();
+  v_advertiser_id uuid := pg_catalog.gen_random_uuid();
+  v_opportunity_id uuid := pg_catalog.gen_random_uuid();
+  v_placement_id uuid := pg_catalog.gen_random_uuid();
+  v_artwork_package_id uuid := pg_catalog.gen_random_uuid();
+  v_artwork_version_id uuid := pg_catalog.gen_random_uuid();
+  v_review_id uuid := pg_catalog.gen_random_uuid();
+  v_asset_id uuid := pg_catalog.gen_random_uuid();
+  v_storage_object_id uuid := pg_catalog.gen_random_uuid();
+  v_storage_object_version text := 'version-' || pg_catalog.gen_random_uuid()::text;
+  v_package_path text := 'artwork/slot-001/01-front.pdf';
 begin
   insert into public.campaigns(
     id,organization_id,name,territory,product_type,currency,
@@ -237,6 +252,54 @@ begin
     date '2028-12-31',date '2028-12-01',date '2028-12-05',date '2028-12-10',
     date '2028-12-15',1000,10000,5000,1,25000,false,p_status
   );
+  insert into public.advertisers(id,organization_id,name,normalized_name,category)
+  values(v_advertiser_id,p_org_id,'E4 Advertiser '||p_label,
+    pg_catalog.lower(v_advertiser_id::text),'services');
+  insert into public.campaign_slots(
+    id,organization_id,campaign_id,identifier,side_or_section,status,
+    standard_price_cents,currency
+  ) values(v_slot_id,p_org_id,v_campaign_id,'Slot-1','Front','sold',25000,'USD');
+  insert into public.opportunities(
+    id,organization_id,advertiser_id,campaign_id,assigned_membership_id,
+    stage,estimated_value_cents
+  ) values(v_opportunity_id,p_org_id,v_advertiser_id,v_campaign_id,
+    p_membership_id,'won',25000);
+  insert into public.placements(
+    id,organization_id,campaign_id,campaign_slot_id,advertiser_id,
+    opportunity_id,assigned_membership_id,status,sale_price_cents,currency,
+    category,artwork_status
+  ) values(v_placement_id,p_org_id,v_campaign_id,v_slot_id,v_advertiser_id,
+    v_opportunity_id,p_membership_id,'confirmed',25000,'USD','services','print_ready');
+  insert into public.artwork_packages(
+    id,organization_id,placement_id,requirement_summary,required_asset_count,
+    due_at,requested_by_membership_id
+  ) values(v_artwork_package_id,p_org_id,v_placement_id,'Production artwork',1,
+    now()+interval '1 day',p_membership_id);
+  insert into public.artwork_versions(
+    id,organization_id,artwork_package_id,version_number,submission_source,
+    submitted_by_membership_id
+  ) values(v_artwork_version_id,p_org_id,v_artwork_package_id,1,
+    'designer_created',p_membership_id);
+  update public.artwork_packages set current_version_id=v_artwork_version_id
+  where id=v_artwork_package_id;
+  insert into public.artwork_review_decisions(
+    id,organization_id,placement_id,artwork_package_id,artwork_version_id,
+    reviewing_membership_id,decision
+  ) values(v_review_id,p_org_id,v_placement_id,v_artwork_package_id,
+    v_artwork_version_id,p_membership_id,'approve');
+  insert into public.artwork_assets(
+    id,organization_id,artwork_version_id,asset_role,storage_bucket,
+    storage_object_path,original_filename,mime_type,byte_size,metadata
+  ) values(v_asset_id,p_org_id,v_artwork_version_id,'front','artwork-assets',
+    'e4/'||v_asset_id::text,'source.pdf','application/pdf',1,'{}');
+  insert into storage.objects(id,bucket_id,name,metadata,version)
+  values(v_storage_object_id,'artwork-assets','e4/'||v_asset_id::text,
+    '{"size":"1","mimetype":"application/pdf"}',v_storage_object_version);
+  insert into public.artwork_print_ready_releases(
+    organization_id,placement_id,artwork_package_id,artwork_version_id,
+    approval_review_decision_id,releasing_membership_id
+  ) values(p_org_id,v_placement_id,v_artwork_package_id,v_artwork_version_id,
+    v_review_id,p_membership_id);
   insert into public.campaign_production_releases(
     id,organization_id,campaign_id,operation_id,source_status,target_status,
     releasing_membership_id
@@ -252,12 +315,26 @@ begin
       asset_count,total_asset_bytes,creating_membership_id
     ) values (
       v_package_id,p_org_id,v_campaign_id,v_release_id,pg_catalog.gen_random_uuid(),
-      1,'atlas.production-manifest.v1','{}',repeat('a',64),repeat('b',64),
+      1,'atlas.production-manifest.v1',pg_catalog.jsonb_build_object(
+        'slots',pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+          'artwork',pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+            'sequence',1,'path',v_package_path,'sha256',repeat('a',64),
+            'media_type','application/pdf','bytes',1
+          ))
+        ))
+      ),repeat('a',64),repeat('b',64),
       1,1,p_membership_id
     );
+    insert into public.campaign_production_package_assets(
+      organization_id,campaign_production_package_id,source_artwork_asset_id,
+      storage_object_id,storage_object_version,slot_sequence,asset_sequence,
+      package_path,sha256_checksum
+    ) values(p_org_id,v_package_id,v_asset_id,v_storage_object_id,
+      v_storage_object_version,1,1,v_package_path,repeat('a',64));
   end if;
   insert into pg_temp.e4_cases values (
-    p_label,p_org_id,v_campaign_id,v_release_id,v_package_id,p_status
+    p_label,p_org_id,v_campaign_id,v_release_id,v_package_id,v_asset_id,
+    v_storage_object_id,v_storage_object_version,p_status
   );
   return v_campaign_id;
 end
@@ -267,7 +344,7 @@ select pg_temp.e4_make_case(label) from (values
   ('authorization'),('input'),('owner_email'),('admin_portal'),
   ('designer_sft'),('owner_other'),('replay_progress'),('cancel_owner'),
   ('cancel_admin'),('generic_guard'),('lineage_a'),('lineage_b'),
-  ('empty_reference')
+  ('empty_reference'),('stale_storage')
 ) as fixture(label);
 select pg_temp.e4_make_case('retry_missing', 'ready_for_print', false);
 select pg_temp.e4_make_case('inactive_org', 'ready_for_print', true,
@@ -332,6 +409,42 @@ from (values
   ('e4100000-0000-0000-0000-000000000001','e4000000-0000-0000-0000-000000000002','foreign','CAMPAIGN_PRINTER_SUBMISSION_TRUSTED_CONTEXT_INVALID','foreign organization is denied'),
   (null::uuid,'e4000000-0000-0000-0000-000000000001','authorization','AUTH_REQUIRED','unauthenticated caller is denied')
 ) as denial(user_id,org_id,label,expected,description);
+
+-- First submission fails closed if the immutable package no longer matches Storage.
+update storage.objects as object
+set version = 'changed-after-package'
+from e4_cases as fixture
+where fixture.label = 'stale_storage'
+  and object.id = fixture.storage_object_id;
+select pg_catalog.set_config('request.jwt.claim.sub','e4100000-0000-0000-0000-000000000001',true);
+select throws_ok(pg_catalog.format(
+  'select public.submit_campaign_to_printer(%L::uuid,%L::uuid,gen_random_uuid(),''email'',''Stale Printer'',null)',
+  'e4000000-0000-0000-0000-000000000001',
+  (select campaign_id from e4_cases where label='stale_storage')
+), '55000', 'CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE',
+  'stale Storage evidence blocks the first printer submission');
+select is((select status from public.campaigns where id=(select campaign_id from e4_cases where label='stale_storage')),'ready_for_print'::public.campaign_status,'stale package leaves Campaign ready for print');
+select is((select count(*) from public.campaign_printer_submissions where campaign_id=(select campaign_id from e4_cases where label='stale_storage')),0::bigint,'stale package creates no printer evidence');
+select is((select count(*) from public.audit_events where event_type='campaign.printer_submitted' and entity_id=(select campaign_id from e4_cases where label='stale_storage')),0::bigint,'stale package creates no printer audit');
+set local role authenticated;
+select results_eq(
+  pg_catalog.format(
+    'select condition_code||''|''||severity||''|''||action_code||''|''||can_act::text from public.get_command_center_operational_attention(%L::uuid,200) where campaign_id=%L::uuid and condition_code=''campaign_production_blocked''',
+    'e4000000-0000-0000-0000-000000000001',
+    (select campaign_id from e4_cases where label='stale_storage')
+  ),
+  array['campaign_production_blocked|critical|campaign_production_review|false']::text[],
+  'Command Center projects stale package evidence as a non-actionable review blocker'
+);
+select is((
+  select pg_catalog.count(*)
+  from public.get_command_center_operational_attention(
+    'e4000000-0000-0000-0000-000000000001', 200
+  )
+  where campaign_id=(select campaign_id from e4_cases where label='stale_storage')
+    and condition_code='printer_submission_required'
+),0::bigint,'Command Center never advertises stale package evidence as printer-submittable');
+reset role;
 
 -- Invalid request shapes produce no evidence or audit residue.
 select pg_catalog.set_config('request.jwt.claim.sub','e4100000-0000-0000-0000-000000000001',true);
@@ -469,8 +582,23 @@ insert into public.campaign_production_packages(
   package_fingerprint_sha256_checksum,asset_count,total_asset_bytes,creating_membership_id
 )
 select package_id,organization_id,campaign_id,release_id,pg_catalog.gen_random_uuid(),
-  1,'atlas.production-manifest.v1','{}',repeat('a',64),repeat('b',64),1,1,
+  1,'atlas.production-manifest.v1',pg_catalog.jsonb_build_object(
+    'slots',pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'artwork',pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'sequence',1,'path','artwork/slot-001/01-front.pdf',
+        'sha256',repeat('a',64),'media_type','application/pdf','bytes',1
+      ))
+    ))
+  ),repeat('a',64),repeat('b',64),1,1,
   'e4200000-0000-0000-0000-000000000001'
+from e4_cases where label='retry_missing';
+insert into public.campaign_production_package_assets(
+  organization_id,campaign_production_package_id,source_artwork_asset_id,
+  storage_object_id,storage_object_version,slot_sequence,asset_sequence,
+  package_path,sha256_checksum
+)
+select organization_id,package_id,source_asset_id,storage_object_id,
+  storage_object_version,1,1,'artwork/slot-001/01-front.pdf',repeat('a',64)
 from e4_cases where label='retry_missing';
 select results_eq(pg_catalog.format(
   'select previous_status::text||''|''||current_status||''|''||replayed from public.submit_campaign_to_printer(%L::uuid,%L::uuid,%L::uuid,''email'',''Retry Printer'',null)',

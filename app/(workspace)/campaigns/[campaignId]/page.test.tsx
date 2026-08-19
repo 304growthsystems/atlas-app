@@ -130,6 +130,7 @@ function detailData(
         campaign_slot_id: "21111111-1111-4111-8111-111111111111",
         sale_price_cents: 25000,
         status: "confirmed",
+        artwork_status: "print_ready",
         advertisers: { name: "Atlas Dental" },
         opportunities: { stage: "closed_won" },
         confirmation_state: "confirmed",
@@ -175,20 +176,19 @@ function readiness(
 function packageModel(
   overrides: Partial<CampaignProductionPackageViewModel> = {},
 ): CampaignProductionPackageViewModel {
+  const campaignStatus = overrides.campaignStatus ?? "ready_for_print";
   return {
     campaignId,
-    campaignStatus: "ready_for_print",
+    campaignStatus,
     package: {
       present: true,
       createdAt: "2026-08-07T12:34:56.789Z",
       createdAtDisplay: "Aug 7, 2026, 12:34 PM UTC",
       manifestVersion: manifestSchema,
-      manifestSha256: "a".repeat(64),
-      packageFingerprintSha256: "b".repeat(64),
       assetCount: 2,
       totalAssetBytes: "1234567",
+      integrityVerified: true,
       manifest: {
-        schema: manifestSchema,
         campaign: {
           name: "Spring Mailer",
           territory: "Ohio",
@@ -231,7 +231,6 @@ function packageModel(
                 path: "private/bucket/storage_object_path/99999999-9999-4999-8999-999999999999",
                 media_type: "application/pdf",
                 bytes: 345678,
-                sha256: "c".repeat(64),
               },
               {
                 sequence: 4,
@@ -239,7 +238,6 @@ function packageModel(
                 path: "trusted/provider/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 media_type: "image/png",
                 bytes: 456789,
-                sha256: "d".repeat(64),
               },
             ],
           },
@@ -255,12 +253,20 @@ function packageModel(
                 path: "never/render/me",
                 media_type: "application/pdf",
                 bytes: 111111,
-                sha256: "e".repeat(64),
               },
             ],
           },
         ],
       },
+    },
+    submission: {
+      present: campaignStatus !== "ready_for_print",
+      submittedAt: campaignStatus === "ready_for_print" ? null : "2026-08-07T13:00:00.000Z",
+      submittedAtDisplay: campaignStatus === "ready_for_print" ? null : "Aug 7, 2026, 1:00 PM UTC",
+      method: campaignStatus === "ready_for_print" ? null : "printer_portal",
+      printerName: campaignStatus === "ready_for_print" ? null : "Atlas Print",
+      externalReference: campaignStatus === "ready_for_print" ? null : "JOB-42",
+      submittedByDisplayName: campaignStatus === "ready_for_print" ? null : "Morgan Lee",
     },
     ...overrides,
   };
@@ -273,7 +279,7 @@ async function renderPage() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   mocks.loadCampaignDetailPageData.mockResolvedValue(detailData());
   mocks.loadCampaignProductionReadiness.mockResolvedValue(readiness());
   mocks.loadCampaignProductionPackage.mockResolvedValue(packageModel());
@@ -561,6 +567,20 @@ describe("campaign detail page", () => {
     expect(html).toContain("Campaign slots");
   });
 
+  it("keeps the campaign page available to Salespeople without calling the restricted readiness read", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ membershipRole: "salesperson" }),
+    );
+
+    const html = await renderPage();
+
+    expect(mocks.loadCampaignProductionReadiness).not.toHaveBeenCalled();
+    expect(mocks.loadCampaignProductionPackage).not.toHaveBeenCalled();
+    expect(html).toContain("Spring Mailer");
+    expect(html).toContain("Campaign slots");
+    expect(html).not.toContain("Production Readiness");
+  });
+
   it.each([
     ["owner", true],
     ["administrator", true],
@@ -624,11 +644,10 @@ describe("campaign detail page", () => {
           createdAt: null,
           createdAtDisplay: null,
           manifestVersion: null,
-          manifestSha256: null,
-          packageFingerprintSha256: null,
           assetCount: null,
           totalAssetBytes: null,
           manifest: null,
+          integrityVerified: null,
         },
       }),
     );
@@ -658,6 +677,10 @@ describe("campaign detail page", () => {
     const html = await renderPage();
 
     expect(html).toContain("Package summary");
+    expect(html).toContain("Manufacturing specifications");
+    expect(html).toContain("6.25 x 9 in");
+    expect(html).toContain("CMYK, 300 DPI");
+    expect(html).toContain("100 lb gloss cover; Aqueous");
     expect(html).toContain("Aug 7, 2026, 12:34 PM UTC");
     expect(html).toContain("1,234,567 bytes");
     expect(html).toContain("Download production manifest");
@@ -708,9 +731,59 @@ describe("campaign detail page", () => {
     const html = await renderPage();
 
     expect(html).toContain("Submitted to printer");
+    expect(html).toContain("Printer submission recorded");
+    expect(html).toContain("Atlas Print");
+    expect(html).toContain("printer portal");
+    expect(html).toContain("Aug 7, 2026, 1:00 PM UTC");
+    expect(html).toContain("Morgan Lee");
+    expect(html).toContain("JOB-42");
     expect(html).toContain("Download production manifest");
     expect(mocks.createPackageForm).not.toHaveBeenCalled();
     expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+  });
+
+  it("blocks package downloads and printer submission when integrity is stale", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "ready_for_print" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+    const current = packageModel();
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(
+      packageModel({
+        package: { ...current.package, integrityVerified: false },
+      }),
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain("Integrity blocked");
+    expect(html).toContain("no longer matches its authoritative Artwork or Storage evidence");
+    expect(html).not.toContain("Download production manifest");
+    expect(html).not.toContain("/production-package/assets/");
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when campaign, readiness, and package statuses do not reconcile", async () => {
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(
+      detailData({ campaign: { ...detailData().campaign, status: "ready_for_print" } }),
+    );
+    mocks.loadCampaignProductionReadiness.mockResolvedValueOnce(
+      readiness({ campaignStatus: "ready_for_print" }),
+    );
+    mocks.loadCampaignProductionPackage.mockResolvedValueOnce(
+      packageModel({ campaignStatus: "sent_to_printer" }),
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain("Production state changed while this page was loading");
+    expect(html).toContain("Production package state changed while this page was loading");
+    expect(html).not.toContain("Download production manifest");
+    expect(mocks.submitPrinterForm).not.toHaveBeenCalled();
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1009,9 +1082,7 @@ describe("campaign detail page", () => {
     expect(mocks.loadCampaignProductionPackage).toHaveBeenCalledTimes(1);
     expect(html).toContain("Campaign slots");
     expect(html).not.toContain("Download production manifest");
-    expect(mocks.createPackageForm).toHaveBeenCalledWith({
-      campaignId,
-      canCreate: true,
-    });
+    expect(mocks.createPackageForm).not.toHaveBeenCalled();
+    expect(html).toContain("Production package state could not be verified safely.");
   });
 });

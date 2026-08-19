@@ -17,6 +17,9 @@ import type { CampaignProductionPackageViewModel } from "@/lib/view-models/campa
 import { loadCampaignDetailPageData, type CampaignPlacementRecord } from "./data";
 
 const PRODUCTION_PACKAGE_ROLES = new Set(["owner", "administrator", "designer"]);
+const PRODUCTION_READINESS_ROLES = new Set([
+  "owner", "administrator", "finance", "sales_manager", "designer",
+]);
 const PACKAGE_LOADABLE_STATUSES = new Set([
   "ready_for_print",
   "sent_to_printer",
@@ -44,10 +47,11 @@ export default async function CampaignDetail({
   params: Promise<{ campaignId: string }>;
 }) {
   const { campaignId } = await params;
-  const [{ campaign, slots, advertisers, placements, membershipRole }, readiness] = await Promise.all([
-    loadCampaignDetailPageData(campaignId),
-    loadCampaignProductionReadiness(campaignId),
-  ]);
+  const { campaign, slots, advertisers, placements, membershipRole } =
+    await loadCampaignDetailPageData(campaignId);
+  const readiness = PRODUCTION_READINESS_ROLES.has(membershipRole)
+    ? await loadCampaignProductionReadiness(campaignId)
+    : null;
 
   const canManage = canManageFirstSlice(membershipRole);
   const canConfirmSale = canConfirmReservedPlacement(membershipRole);
@@ -59,6 +63,7 @@ export default async function CampaignDetail({
     canManageProductionPackage && PACKAGE_LOADABLE_STATUSES.has(campaign.status);
 
   let productionPackage: CampaignProductionPackageViewModel | null = null;
+  let productionPackageLoadFailed = false;
   if (shouldLoadProductionPackage) {
     try {
       productionPackage = await loadCampaignProductionPackage(campaignId);
@@ -66,6 +71,7 @@ export default async function CampaignDetail({
       if (!(error instanceof CampaignProductionPackageQueryError)) {
         throw error;
       }
+      productionPackageLoadFailed = true;
     }
   }
 
@@ -114,7 +120,11 @@ export default async function CampaignDetail({
     );
   }
 
-  const canShowReleaseForm = campaign.status === "proofing"
+  const productionStateConsistent = readiness !== null
+    && readiness.campaignStatus === campaign.status
+    && (!productionPackage || productionPackage.campaignStatus === campaign.status);
+  const canShowReleaseForm = productionStateConsistent
+    && campaign.status === "proofing"
     && readiness.overallReady
     && readiness.blocker.code === null
     && !readiness.released.present
@@ -144,6 +154,18 @@ export default async function CampaignDetail({
 
   const manifest = productionPackage?.package.manifest ?? null;
   const packagePresent = productionPackage?.package.present ?? false;
+  const packageIntegrityVerified =
+    productionPackage?.package.integrityVerified === true;
+
+  const productionStage = campaign.status === "proofing"
+    ? readiness?.overallReady ? "Ready for production verification" : "Prerequisites in progress"
+    : campaign.status === "ready_for_print"
+      ? packagePresent ? "Production package ready" : "Released for production"
+      : campaign.status === "sent_to_printer"
+        ? "Submitted to printer"
+        : ["mailed_or_published", "completed"].includes(campaign.status)
+          ? "Printer handoff complete"
+          : "Not yet in production";
 
   return (
     <>
@@ -182,11 +204,23 @@ export default async function CampaignDetail({
           </div>
         </section>
 
-        <section className="rounded-2xl border bg-white p-5">
+        {readiness && <section id="production-readiness" className="scroll-mt-24 rounded-2xl border bg-white p-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-xl font-bold">Production Readiness</h2>
             {indicator(readiness.overallReady, "Ready for production", "Not ready for production")}
           </div>
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Current production stage</p>
+            <p className="mt-1 text-lg font-bold text-slate-950">{productionStage}</p>
+            <p className="mt-1 text-sm text-slate-600">
+              Print deadline {campaign.print_deadline}; publication or mail date {campaign.publication_date}.
+            </p>
+          </div>
+          {!productionStateConsistent && (
+            <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+              Production state changed while this page was loading. Refresh before taking the next action.
+            </p>
+          )}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <article className="rounded-xl border border-slate-200 p-4">
               <div className="flex items-center justify-between gap-3">
@@ -261,20 +295,32 @@ export default async function CampaignDetail({
             </article>
           </div>
           {canShowReleaseForm && (
-            <div className="mt-4">
+            <div id="production-release" className="scroll-mt-24 mt-4">
               <ReleaseCampaignToReadyForPrintForm campaignId={campaignId} campaignName={campaign.name} />
             </div>
           )}
-        </section>
+        </section>}
 
         {canManageProductionPackage && (
-          <section className="rounded-2xl border bg-white p-5">
+          <section id="production-package" className="scroll-mt-24 rounded-2xl border bg-white p-5">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-xl font-bold">Production Package</h2>
               <p className="text-sm capitalize text-slate-600">{formatStatus(campaign.status)}</p>
             </div>
 
-            {PRE_READY_FOR_PRINT_STATUSES.has(campaign.status) && (
+            {productionPackageLoadFailed && (
+              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                Production package state could not be verified safely. Refresh before taking any production action.
+              </p>
+            )}
+
+            {!productionPackageLoadFailed && !productionStateConsistent && shouldLoadProductionPackage && (
+              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                Production package state changed while this page was loading. Refresh before continuing.
+              </p>
+            )}
+
+            {!productionPackageLoadFailed && PRE_READY_FOR_PRINT_STATUSES.has(campaign.status) && (
               <p className="mt-3 text-sm text-slate-700">
                 Production package will be available when this campaign reaches ready for print.
               </p>
@@ -286,7 +332,9 @@ export default async function CampaignDetail({
               </p>
             )}
 
-            {!PRE_READY_FOR_PRINT_STATUSES.has(campaign.status)
+            {!productionPackageLoadFailed
+              && productionStateConsistent
+              && !PRE_READY_FOR_PRINT_STATUSES.has(campaign.status)
               && campaign.status !== "canceled"
               && campaign.status === "ready_for_print"
               && !packagePresent
@@ -302,7 +350,9 @@ export default async function CampaignDetail({
                 </>
               )}
 
-            {!PRE_READY_FOR_PRINT_STATUSES.has(campaign.status)
+            {!productionPackageLoadFailed
+              && productionStateConsistent
+              && !PRE_READY_FOR_PRINT_STATUSES.has(campaign.status)
               && campaign.status !== "canceled"
               && packagePresent
               && productionPackage?.package
@@ -310,7 +360,10 @@ export default async function CampaignDetail({
               && (
                 <div className="mt-4 grid gap-4">
                   <article className="rounded-xl border border-slate-200 p-4">
-                    <h3 className="font-bold">Package summary</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-bold">Package summary</h3>
+                      {indicator(packageIntegrityVerified, "Integrity verified", "Integrity blocked")}
+                    </div>
                     <dl className="mt-2 space-y-2 text-sm text-slate-700">
                       <div className="flex justify-between gap-3">
                         <dt>Created</dt>
@@ -335,9 +388,27 @@ export default async function CampaignDetail({
                         </div>
                       )}
                     </dl>
+                    {!packageIntegrityVerified && (
+                      <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                        The package no longer matches its authoritative Artwork or Storage evidence. Downloads and printer submission are blocked.
+                      </p>
+                    )}
                   </article>
 
                   <article className="rounded-xl border border-slate-200 p-4">
+                    <h3 className="font-bold">Manufacturing specifications</h3>
+                    <dl className="mt-2 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
+                      <div><dt className="text-slate-500">Finished size</dt><dd className="font-semibold">{manifest.production.finished_width} x {manifest.production.finished_height} {manifest.production.dimension_unit}</dd></div>
+                      <div><dt className="text-slate-500">Bleed / safe margin</dt><dd className="font-semibold">{manifest.production.bleed} / {manifest.production.safe_margin} {manifest.production.dimension_unit}</dd></div>
+                      <div><dt className="text-slate-500">Color and resolution</dt><dd className="font-semibold">{manifest.production.color_mode}, {manifest.production.minimum_resolution_dpi} DPI</dd></div>
+                      <div><dt className="text-slate-500">Stock and finish</dt><dd className="font-semibold">{manifest.production.stock_substrate}; {manifest.production.finish_coating}</dd></div>
+                      <div><dt className="text-slate-500">Printed sides</dt><dd className="font-semibold">{manifest.production.printed_sides}</dd></div>
+                      <div><dt className="text-slate-500">Quantity tolerance</dt><dd className="font-semibold">{manifest.production.quantity_tolerance_percent ? `${manifest.production.quantity_tolerance_percent}%` : "Not specified"}</dd></div>
+                    </dl>
+                    {manifest.production.notes && <p className="mt-3 text-sm text-slate-700"><strong>Printer notes:</strong> {manifest.production.notes}</p>}
+                  </article>
+
+                  {packageIntegrityVerified && <article className="rounded-xl border border-slate-200 p-4">
                     <h3 className="font-bold">Downloads</h3>
                     <p className="mt-2 text-sm">
                       <a
@@ -375,17 +446,31 @@ export default async function CampaignDetail({
                         </article>
                       ))}
                     </div>
-                  </article>
+                  </article>}
 
-                  {campaign.status === "ready_for_print" && canSubmitCampaignToPrinter && (
-                    <SubmitCampaignToPrinterForm
-                      campaignId={campaignId}
-                      canSubmit={canSubmitCampaignToPrinter}
-                    />
+                  {campaign.status === "ready_for_print"
+                    && packageIntegrityVerified
+                    && canSubmitCampaignToPrinter
+                    && !productionPackage.submission.present && (
+                    <div id="printer-submission" className="scroll-mt-24">
+                      <SubmitCampaignToPrinterForm
+                        campaignId={campaignId}
+                        canSubmit={canSubmitCampaignToPrinter}
+                      />
+                    </div>
                   )}
 
-                  {campaign.status === "sent_to_printer" && (
-                    <p className="text-sm font-semibold text-slate-800">Submitted to printer</p>
+                  {productionPackage.submission.present && (
+                    <article id="printer-submission" className="scroll-mt-24 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+                      <h3 className="font-bold">Printer submission recorded</h3>
+                      <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                        <div><dt>Printer</dt><dd className="font-semibold">{productionPackage.submission.printerName}</dd></div>
+                        <div><dt>Method</dt><dd className="font-semibold capitalize">{productionPackage.submission.method?.replaceAll("_", " ")}</dd></div>
+                        <div><dt>Submitted</dt><dd className="font-semibold">{productionPackage.submission.submittedAtDisplay}</dd></div>
+                        <div><dt>Submitted by</dt><dd className="font-semibold">{productionPackage.submission.submittedByDisplayName}</dd></div>
+                        {productionPackage.submission.externalReference && <div className="sm:col-span-2"><dt>External reference</dt><dd className="font-semibold">{productionPackage.submission.externalReference}</dd></div>}
+                      </dl>
+                    </article>
                   )}
 
                   {["mailed_or_published", "completed"].includes(campaign.status) && (
@@ -398,7 +483,7 @@ export default async function CampaignDetail({
           </section>
         )}
 
-        <div className="flex flex-wrap gap-3">
+        <div id="campaign-lifecycle" className="scroll-mt-24 flex flex-wrap gap-3">
           <StatusControl
             kind="campaign"
             id={campaignId}
@@ -433,6 +518,9 @@ export default async function CampaignDetail({
                       <div className="mt-4 text-sm">
                         <p>Advertiser: <strong>{summary?.advertiserName}</strong></p>
                         <p>Placement: <strong className="capitalize">{placement.status}</strong></p>
+                        <p>
+                          Artwork: <strong className="capitalize">{formatStatus(placement.artwork_status)}</strong>
+                        </p>
                         <p>Opportunity: <strong className="capitalize">{summary?.opportunityStage}</strong></p>
                         {canSeePlacementPrices && placement.sale_price_cents !== null && <p>Sale price: <strong>{formatCurrency(placement.sale_price_cents, campaign.currency)}</strong></p>}
                         {placement.status === "confirmed"

@@ -1,12 +1,10 @@
 import { canonicalJson, productionManifestDigest } from "@/lib/production-package";
 import {
-  CampaignProductionPackageQueryError,
-  loadCampaignProductionPackage,
-} from "@/lib/query";
-import {
   ProductionPackageDownloadError,
   isCanonicalCampaignUuid,
   isRedirectSignal,
+  loadVerifiedProductionPackageManifest,
+  productionManifestDownloadProjection,
   requireProductionPackageRequestAuthentication,
 } from "@/lib/production-package-download";
 
@@ -31,13 +29,12 @@ function manifestFailure(error: unknown): Response {
   }
   if (
     isRedirectSignal(error)
-    || error instanceof CampaignProductionPackageQueryError && [
-      "AUTH_REQUIRED",
+    || error instanceof ProductionPackageDownloadError && [
       "CAMPAIGN_PRODUCTION_PACKAGE_TRUSTED_CONTEXT_INVALID",
       "CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED",
     ].includes(error.code)
   ) return failure(403, "You are not authorized to access this production package.");
-  if (error instanceof CampaignProductionPackageQueryError && [
+  if (error instanceof ProductionPackageDownloadError && [
     "CAMPAIGN_NOT_FOUND",
     "CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED",
     "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE",
@@ -55,15 +52,14 @@ export async function GET(
       return failure(404, "Production package is not available.");
     }
     await requireProductionPackageRequestAuthentication();
-    const model = await loadCampaignProductionPackage(campaignId);
-    if (!model.package.present || !model.package.manifest || !model.package.manifestSha256) {
-      return failure(404, "Production package is not available.");
-    }
-    const canonical = canonicalJson(model.package.manifest);
-    if (productionManifestDigest(model.package.manifest) !== model.package.manifestSha256) {
+    const verified = await loadVerifiedProductionPackageManifest(campaignId);
+    if (productionManifestDigest(verified.manifest) !== verified.manifestSha256) {
       return failure(409, "Production package integrity could not be verified.");
     }
-    const bytes = new TextEncoder().encode(canonical);
+    const download = canonicalJson(
+      productionManifestDownloadProjection(verified.manifest),
+    );
+    const bytes = new TextEncoder().encode(download);
     return new Response(bytes, {
       status: 200,
       headers: {

@@ -47,6 +47,7 @@ export type CampaignPlacementRecord = {
   campaign_slot_id: string;
   sale_price_cents: number | null;
   status: string;
+  artwork_status: string;
   advertisers: { name: string } | Array<{ name: string }> | null;
   opportunities: { stage: string } | Array<{ stage: string }> | null;
   confirmation_state:
@@ -86,7 +87,7 @@ const slotKeys = [
 ] as const;
 const placementKeys = [
   "id", "campaign_slot_id", "sale_price_cents", "status", "advertiser_name",
-  "opportunity_stage", "confirmation_state",
+  "artwork_status", "opportunity_stage", "confirmation_state",
 ] as const;
 const confirmationStates = new Set([
   "eligible", "payment_required", "financial_review", "state_changed",
@@ -171,6 +172,7 @@ function parseCampaignDetail(value: unknown, campaignId: string): {
       || !slotIds.has(String(candidate.campaign_slot_id))
       || !nullableMoney(candidate.sale_price_cents)
       || !text(candidate.status, 40)
+      || !text(candidate.artwork_status, 40)
       || !text(candidate.advertiser_name, 160)
       || !text(candidate.opportunity_stage, 40)
       || !(candidate.confirmation_state === null
@@ -182,6 +184,7 @@ function parseCampaignDetail(value: unknown, campaignId: string): {
       campaign_slot_id: candidate.campaign_slot_id as string,
       sale_price_cents: candidate.sale_price_cents as number | null,
       status: candidate.status as string,
+      artwork_status: candidate.artwork_status as string,
       advertisers: { name: candidate.advertiser_name as string },
       opportunities: { stage: candidate.opportunity_stage as string },
       confirmation_state: candidate.confirmation_state as CampaignPlacementRecord["confirmation_state"],

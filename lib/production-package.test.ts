@@ -521,6 +521,53 @@ describe("trusted orchestration replay", () => {
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
 
+  it("revalidates current source evidence before same-state replay", async () => {
+    const evidence = manifestEvidence(baseSpecifications);
+    mocks.rpc
+      .mockResolvedValueOnce({
+        error: null,
+        data: [{
+          replayed: true,
+          production_package_id: "00000000-0000-0000-0000-000000000203",
+          created_at: "2028-12-11T00:00:00.000Z",
+          asset_count: 1,
+          total_asset_bytes: "3",
+          manifest_sha256_checksum: evidence.manifestDigest,
+          package_fingerprint_sha256_checksum: evidence.packageFingerprint,
+          manifest_json: evidence.manifest,
+          source_json: source,
+        }],
+      })
+      .mockResolvedValueOnce({
+        error: null,
+        data: [{
+          campaign_id: source.campaign.campaign_id,
+          production_package_id: "00000000-0000-0000-0000-000000000203",
+          created_at: "2028-12-11T00:00:00.000Z",
+          asset_count: 1,
+          total_asset_bytes: "3",
+          manifest_sha256_checksum: evidence.manifestDigest,
+          package_fingerprint_sha256_checksum: evidence.packageFingerprint,
+          replayed: true,
+        }],
+      });
+    mocks.download.mockResolvedValue({
+      data: new Blob(["abc"], { type: "application/pdf" }),
+      error: null,
+    });
+
+    const result = await prepareCampaignProductionPackage({
+      campaignId: source.campaign.campaign_id,
+      operationId: "00000000-0000-0000-0000-000000000204",
+      specifications: baseSpecifications,
+    });
+
+    expect(result.replayed).toBe(true);
+    expect(mocks.download).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.rpc.mock.calls[1][0]).toBe("finalize_campaign_production_package");
+  });
+
   function mockSuccessfulReplay(
     specifications: ProductionPackageSpecificationsInput = baseSpecifications,
   ) {

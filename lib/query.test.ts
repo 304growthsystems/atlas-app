@@ -18,7 +18,6 @@ import {
   loadCampaignProductionReadiness,
   requireQueryArrayData,
 } from "./query";
-import { productionManifestDigest } from "@/lib/production-package";
 
 const organizationId = "organization-1";
 const membership = { id: "membership-owner", role: "owner", status: "active" };
@@ -1128,17 +1127,16 @@ const packageOrganizationId = "a4000000-0000-4000-8000-000000000002";
 
 function packageManifest() {
   return {
-    schema: "atlas.production-manifest.v1",
     campaign: { name: "Atlas", territory: "North", product_type: "Postcard", publication_date: "2028-12-31", print_deadline: "2028-12-15", mailing_quantity: 5000, slot_count: 1 },
     production: { finished_width: "9", finished_height: "12.25", dimension_unit: "in", bleed: "0.125", safe_margin: "0.25", printed_sides: 2, color_mode: "CMYK", minimum_resolution_dpi: 300, stock_substrate: "Gloss", finish_coating: "Aqueous", output_profile: null, preferred_print_method: null, proof_type: null, quantity_tolerance_percent: null, notes: null },
     release: { released_at: "2028-12-10T15:30:00.000000Z" },
-    slots: [{ sequence: 1, label: "Front", section: "Front", advertiser_name: "Advertiser", artwork: [{ sequence: 1, role: "front", path: "artwork/slot-001-front/01-front.pdf", media_type: "application/pdf", bytes: 111, sha256: "a".repeat(64) }] }],
+    slots: [{ sequence: 1, label: "Front", section: "Front", advertiser_name: "Advertiser", artwork: [{ sequence: 1, role: "front", path: "artwork/slot-001-front/01-front.pdf", media_type: "application/pdf", bytes: 111 }] }],
   };
 }
 
 function packageRow(overrides: Record<string, unknown> = {}) {
   const manifest = packageManifest();
-  return { campaign_id: packageCampaignId, campaign_status: "ready_for_print", package_present: true, created_at: "2028-12-10T16:00:00Z", manifest_version: "atlas.production-manifest.v1", manifest_json: manifest, manifest_sha256_checksum: productionManifestDigest(manifest), package_fingerprint_sha256_checksum: "b".repeat(64), asset_count: 1, total_asset_bytes: "111", ...overrides };
+  return { campaign_id: packageCampaignId, campaign_status: "ready_for_print", package_present: true, created_at: "2028-12-10T16:00:00Z", manifest_version: "atlas.production-manifest.v1", package_contents_json: manifest, asset_count: 1, total_asset_bytes: "111", package_integrity_verified: true, submission_present: false, submitted_at: null, submission_method: null, printer_name: null, external_reference: null, submitted_by_display_name: null, ...overrides };
 }
 
 function arrangePackageLoader(data: unknown = [packageRow()], error: unknown = null, role = "owner") {
@@ -1210,17 +1208,18 @@ describe("loadCampaignProductionPackage", () => {
   });
 
   it("accepts the exact absent package row and preserves nulls", async () => {
-    arrangePackageLoader([packageRow({ package_present: false, created_at: null, manifest_version: null, manifest_json: null, manifest_sha256_checksum: null, package_fingerprint_sha256_checksum: null, asset_count: null, total_asset_bytes: null })]);
+    arrangePackageLoader([packageRow({ package_present: false, created_at: null, manifest_version: null, package_contents_json: null, asset_count: null, total_asset_bytes: null, package_integrity_verified: null })]);
     const model = await loadCampaignProductionPackage(packageCampaignId);
-    expect(model.package).toEqual({ present: false, createdAt: null, createdAtDisplay: null, manifestVersion: null, manifestSha256: null, packageFingerprintSha256: null, assetCount: null, totalAssetBytes: null, manifest: null });
+    expect(model.package).toEqual({ present: false, createdAt: null, createdAtDisplay: null, manifestVersion: null, assetCount: null, totalAssetBytes: null, manifest: null, integrityVerified: null });
+    expect(model.submission.present).toBe(false);
   });
 
   it("rejects malformed manifests, aggregate mismatches, and digest corruption", async () => {
     const malformed = packageManifest(); malformed.slots[0].artwork[0].path = "storage/private";
     for (const candidate of [
-      packageRow({ manifest_json: malformed }),
+      packageRow({ package_contents_json: malformed }),
       packageRow({ total_asset_bytes: "112" }),
-      packageRow({ manifest_sha256_checksum: "c".repeat(64) }),
+      packageRow({ package_integrity_verified: "true" }),
     ]) {
       arrangePackageLoader([candidate]);
       await expect(loadCampaignProductionPackage(packageCampaignId)).rejects.toMatchObject({ code: "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE" });

@@ -5,16 +5,19 @@ select no_plan();
 -- Exact catalog and least-privilege contracts.
 select has_function('public','get_campaign_production_package',array['uuid','uuid'],'safe package read exists');
 select has_function('public','resolve_campaign_production_package_asset_access',array['uuid','uuid','integer','integer','uuid'],'exact asset resolver exists');
+select has_function('public','resolve_campaign_production_package_manifest_access',array['uuid','uuid','uuid'],'service-only manifest resolver exists');
 select is_definer('public','get_campaign_production_package',array['uuid','uuid'],'safe read is SECURITY DEFINER');
 select is_definer('public','resolve_campaign_production_package_asset_access',array['uuid','uuid','integer','integer','uuid'],'asset resolver is SECURITY DEFINER');
+select is_definer('public','resolve_campaign_production_package_manifest_access',array['uuid','uuid','uuid'],'manifest resolver is SECURITY DEFINER');
 select is((select pg_get_userbyid(proowner) from pg_proc where oid='public.get_campaign_production_package(uuid,uuid)'::regprocedure),'postgres','safe read owner is postgres');
 select is((select pg_get_userbyid(proowner) from pg_proc where oid='public.resolve_campaign_production_package_asset_access(uuid,uuid,integer,integer,uuid)'::regprocedure),'postgres','asset resolver owner is postgres');
 select is((select proconfig from pg_proc where oid='public.get_campaign_production_package(uuid,uuid)'::regprocedure),array['search_path=""']::text[],'safe read search path is empty');
 select is((select proconfig from pg_proc where oid='public.resolve_campaign_production_package_asset_access(uuid,uuid,integer,integer,uuid)'::regprocedure),array['search_path=""']::text[],'asset resolver search path is empty');
 select is((select count(*)::integer from pg_proc where pronamespace='public'::regnamespace and proname='get_campaign_production_package'),1,'safe read has one overload');
 select is((select count(*)::integer from pg_proc where pronamespace='public'::regnamespace and proname='resolve_campaign_production_package_asset_access'),1,'asset resolver has one overload');
-select is(pg_get_function_result('public.get_campaign_production_package(uuid,uuid)'::regprocedure),'TABLE(campaign_id uuid, campaign_status campaign_status, package_present boolean, created_at timestamp with time zone, manifest_version text, manifest_json jsonb, manifest_sha256_checksum text, package_fingerprint_sha256_checksum text, asset_count integer, total_asset_bytes bigint)','safe read result schema is exact');
+select is(pg_get_function_result('public.get_campaign_production_package(uuid,uuid)'::regprocedure),'TABLE(campaign_id uuid, campaign_status campaign_status, package_present boolean, created_at timestamp with time zone, manifest_version text, package_contents_json jsonb, asset_count integer, total_asset_bytes bigint, package_integrity_verified boolean, submission_present boolean, submitted_at timestamp with time zone, submission_method text, printer_name text, external_reference text, submitted_by_display_name text)','safe handoff read result schema is exact and hash-free');
 select is(pg_get_function_result('public.resolve_campaign_production_package_asset_access(uuid,uuid,integer,integer,uuid)'::regprocedure),'TABLE(package_path text, media_type text, byte_size bigint, sha256_checksum text, storage_bucket text, storage_path text, storage_object_id uuid, storage_object_version text)','asset resolver result schema is exact');
+select is(pg_get_function_result('public.resolve_campaign_production_package_manifest_access(uuid,uuid,uuid)'::regprocedure),'TABLE(manifest_json jsonb, manifest_sha256_checksum text)','manifest resolver result schema is exact');
 select function_privs_are('public','get_campaign_production_package',array['uuid','uuid'],'authenticated',array['EXECUTE'],'authenticated alone can execute safe read');
 select function_privs_are('public','get_campaign_production_package',array['uuid','uuid'],'anon',array[]::text[],'anon cannot execute safe read');
 select function_privs_are('public','get_campaign_production_package',array['uuid','uuid'],'service_role',array[]::text[],'service role cannot execute safe read');
@@ -23,6 +26,10 @@ select function_privs_are('public','resolve_campaign_production_package_asset_ac
 select function_privs_are('public','resolve_campaign_production_package_asset_access',array['uuid','uuid','integer','integer','uuid'],'authenticated',array[]::text[],'authenticated cannot execute asset resolver');
 select function_privs_are('public','resolve_campaign_production_package_asset_access',array['uuid','uuid','integer','integer','uuid'],'anon',array[]::text[],'anon cannot execute asset resolver');
 select ok(not has_function_privilege('public','public.resolve_campaign_production_package_asset_access(uuid,uuid,integer,integer,uuid)','execute'),'PUBLIC cannot execute asset resolver');
+select function_privs_are('public','resolve_campaign_production_package_manifest_access',array['uuid','uuid','uuid'],'service_role',array['EXECUTE'],'service role alone can execute manifest resolver');
+select function_privs_are('public','resolve_campaign_production_package_manifest_access',array['uuid','uuid','uuid'],'authenticated',array[]::text[],'authenticated cannot execute manifest resolver');
+select function_privs_are('public','resolve_campaign_production_package_manifest_access',array['uuid','uuid','uuid'],'anon',array[]::text[],'anon cannot execute manifest resolver');
+select ok(not has_function_privilege('public','public.resolve_campaign_production_package_manifest_access(uuid,uuid,uuid)','execute'),'PUBLIC cannot execute manifest resolver');
 select table_privs_are('public','campaign_production_packages','authenticated',array[]::text[],'authenticated retains no package table privileges');
 select table_privs_are('public','campaign_production_package_assets','authenticated',array[]::text[],'authenticated retains no child table privileges');
 select table_privs_are('public','campaign_production_packages','service_role',array[]::text[],'service role retains no package table privileges');
@@ -96,6 +103,7 @@ set local role authenticated;
 set local "request.jwt.claim.sub"='e3000000-0000-4000-8000-000000000001';
 select lives_ok($$select * from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')$$,'Owner can read');
 select is((select package_present from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),true,'package is present');
+select is((select package_integrity_verified from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),true,'browser projection reports current package integrity');
 select is((select total_asset_bytes from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),111::bigint,'safe read returns exact bigint bytes');
 select is((select package_present from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000002')),false,'released eligible Campaign without package returns false');
 select is((select created_at from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000002')),null::timestamptz,'no-package values are null');
@@ -128,16 +136,25 @@ reset role; update public.organizations set status='active' where id='e3100000-0
 set local role authenticated;
 set local "request.jwt.claim.sub"='e3000000-0000-4000-8000-000000000001';
 select is((select min(key) from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001') r cross join lateral jsonb_object_keys(to_jsonb(r)) key),'asset_count','safe projection begins with accepted schema only');
-select is((select count(*)::integer from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001') r cross join lateral jsonb_object_keys(to_jsonb(r)) key where key ~ '(^id$|organization|membership|storage|source|operation|release_id|financial)'),0,'safe projection excludes internal evidence and financial fields');
+select is((select count(*)::integer from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001') r cross join lateral jsonb_object_keys(to_jsonb(r)) key where key ~ '(^id$|organization|membership|storage|source|operation|release_id|financial|sha256|fingerprint)'),0,'safe projection excludes internal evidence, hashes, and financial fields');
 set local "request.jwt.claim.sub"='';
 select throws_ok($$select * from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')$$,'28000','AUTH_REQUIRED','unauthenticated safe read denied');
 reset role;
 
 set local session_replication_role=replica;
+insert into public.campaign_printer_submissions(id,organization_id,campaign_id,campaign_production_release_id,campaign_production_package_id,operation_id,source_status,target_status,submitted_at,submitting_membership_id,submission_method,printer_name,external_reference,request_fingerprint_sha256_checksum) values('e3f00000-0000-4000-8000-000000000003','e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001','e3e00000-0000-4000-8000-000000000001','e3f00000-0000-4000-8000-000000000001','e3f00000-0000-4000-8000-000000000013','ready_for_print','sent_to_printer','2028-12-10 17:00:00+00','e3200000-0000-4000-8000-000000000001','printer_portal','E3 Printer','E3-42',repeat('d',64));
 update public.campaigns set status='sent_to_printer' where id='e3300000-0000-4000-8000-000000000001';
 set local session_replication_role=origin;
 set local role authenticated; set local "request.jwt.claim.sub"='e3000000-0000-4000-8000-000000000001';
 select lives_ok($$select * from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')$$,'sent_to_printer remains downloadable');
+select is((select submission_present from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),true,'safe read reports immutable printer submission evidence');
+select is((select submission_method from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),'printer_portal','safe read reports the submission method');
+select is((select printer_name from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),'E3 Printer','safe read reports the printer label');
+select is((select external_reference from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),'E3-42','safe read reports the external reference');
+select is((select submitted_at from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),'2028-12-10 17:00:00+00'::timestamptz,'safe read reports the immutable submission time');
+select is((select submitted_by_display_name from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),'Team member','safe read uses a safe submitter fallback');
+select ok((select package_contents_json::text not like '%sha256%' from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),'nested package contents omit digest field names');
+select ok((select package_contents_json::text !~ '[0-9a-f]{64}' from public.get_campaign_production_package('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001')),'nested package contents omit digest values');
 reset role;
 set local session_replication_role=replica; update public.campaigns set status='mailed_or_published' where id='e3300000-0000-4000-8000-000000000001'; set local session_replication_role=origin;
 set local role authenticated; set local "request.jwt.claim.sub"='e3000000-0000-4000-8000-000000000001';
@@ -156,6 +173,10 @@ set local session_replication_role=replica; update public.campaigns set status='
 
 -- Exact service resolver authorization and evidence checks.
 set local role service_role;
+select is((select manifest_sha256_checksum from public.resolve_campaign_production_package_manifest_access('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001','e3000000-0000-4000-8000-000000000001')),repeat('b',64),'manifest resolver returns the exact digest only to the service boundary');
+select is((select manifest_json->>'schema' from public.resolve_campaign_production_package_manifest_access('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001','e3000000-0000-4000-8000-000000000001')),'atlas.production-manifest.v1','manifest resolver returns the exact immutable manifest');
+select throws_ok($$select * from public.resolve_campaign_production_package_manifest_access('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001','e3000000-0000-4000-8000-000000000004')$$,'42501','CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED','Finance manifest resolution is denied');
+select throws_ok($$select * from public.resolve_campaign_production_package_manifest_access('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000003','e3000000-0000-4000-8000-000000000001')$$,'P0002','CAMPAIGN_NOT_FOUND','foreign Campaign manifest resolution is safe not found');
 select lives_ok($$select * from public.resolve_campaign_production_package_asset_access('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001',1,1,'e3000000-0000-4000-8000-000000000001')$$,'Owner asset resolution succeeds');
 select lives_ok($$select * from public.resolve_campaign_production_package_asset_access('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001',1,1,'e3000000-0000-4000-8000-000000000002')$$,'Administrator asset resolution succeeds');
 select lives_ok($$select * from public.resolve_campaign_production_package_asset_access('e3100000-0000-4000-8000-000000000001','e3300000-0000-4000-8000-000000000001',1,1,'e3000000-0000-4000-8000-000000000003')$$,'Designer asset resolution succeeds');

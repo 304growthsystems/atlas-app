@@ -35,6 +35,13 @@ export type OperationalAttentionRoute = {
 const CAMPAIGN_CODE_SET = new Set<string>(CAMPAIGN_ACTION_CODES);
 const ARTWORK_CODE_SET = new Set<string>(ARTWORK_ACTION_CODES);
 const FINANCIAL_CODE_SET = new Set<string>(FINANCIAL_ACTION_CODES);
+const CAMPAIGN_ACTION_ANCHORS: Partial<Record<OperationalAttentionActionCode, string>> = {
+  campaign_production_review: "production-readiness",
+  campaign_release: "production-release",
+  production_package_create: "production-package",
+  printer_submit: "printer-submission",
+  campaign_record_mailing: "campaign-lifecycle",
+};
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function getOperationalAttentionRoute(
@@ -55,9 +62,10 @@ export function getOperationalAttentionRoute(
   if (CAMPAIGN_CODE_SET.has(attention.actionCode)) {
     const campaignId = attention.subject.campaignId;
     if (!campaignId || !CANONICAL_UUID.test(campaignId)) return null;
+    const anchor = CAMPAIGN_ACTION_ANCHORS[attention.actionCode];
 
     return {
-      href: `/campaigns/${campaignId}`,
+      href: `/campaigns/${campaignId}${anchor ? `#${anchor}` : ""}`,
       label: attention.actionCode === "campaign_production_review"
         ? "Review"
         : "View Campaign",

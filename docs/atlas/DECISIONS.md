@@ -62,3 +62,17 @@ such as timezone, uses a stable route with server-derived Organization context i
 opaque record key. This is a narrow navigation pattern, not a universal routing framework.
 Mutation forms for singleton configuration may carry an opaque render-time context key to
 detect selected-Organization changes across tabs; the server still derives all authority.
+
+## 2026-08-19: Production handoff extends the existing evidence chain
+
+Production Handoff V1 reuses the authoritative Campaign readiness, immutable production
+release, production package, secure download, and printer-submission workflows. It does not
+introduce a printer-integration abstraction or duplicate lifecycle state. The authenticated
+operator projection is hash-free and exposes only structured package contents, current
+integrity, and safe submission evidence. Full manifest integrity data remains service-only;
+the download route verifies it before emitting a hash-free manifest projection.
+First printer submission must revalidate current package, Artwork, and Storage lineage, and
+same-state exact package replay must re-download and rehash the complete ordered preflight
+payload. Later-state replay remains historical. Stale package evidence is a non-actionable
+Command Center blocker rather than a printer action. Physical delivery,
+mailing/publication proof, completion, and renewal require a later closeout contract.

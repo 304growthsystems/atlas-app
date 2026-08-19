@@ -214,6 +214,8 @@ values
   ('f2f00000-0000-0000-0000-000000000002','f2100000-0000-0000-0000-000000000001','f2500000-0000-0000-0000-000000000004','f2d00000-0000-0000-0000-000000000002','f3000000-0000-0000-0000-000000000002',1,'atlas.production-manifest.v1','{}','cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc','dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',1,1000,'f2200000-0000-0000-0000-000000000001'),
   ('f2f00000-0000-0000-0000-000000000003','f2100000-0000-0000-0000-000000000001','f2500000-0000-0000-0000-000000000006','f2d00000-0000-0000-0000-000000000003','f3000000-0000-0000-0000-000000000003',1,'atlas.production-manifest.v1','{}','eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee','ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',1,1000,'f2200000-0000-0000-0000-000000000001');
 
+-- This read-model fixture deliberately omits package child/Storage evidence.
+set local session_replication_role = replica;
 insert into public.campaign_printer_submissions(
   id, organization_id, campaign_id, campaign_production_release_id,
   campaign_production_package_id, operation_id, source_status, target_status,
@@ -223,6 +225,7 @@ insert into public.campaign_printer_submissions(
 values
   ('f3100000-0000-0000-0000-000000000001','f2100000-0000-0000-0000-000000000001','f2500000-0000-0000-0000-000000000004','f2d00000-0000-0000-0000-000000000002','f2f00000-0000-0000-0000-000000000002','f3200000-0000-0000-0000-000000000001','ready_for_print','sent_to_printer','f2200000-0000-0000-0000-000000000001','email','Print Shop A','1111111111111111111111111111111111111111111111111111111111111111'),
   ('f3100000-0000-0000-0000-000000000002','f2100000-0000-0000-0000-000000000001','f2500000-0000-0000-0000-000000000006','f2d00000-0000-0000-0000-000000000003','f2f00000-0000-0000-0000-000000000003','f3200000-0000-0000-0000-000000000002','ready_for_print','sent_to_printer','f2200000-0000-0000-0000-000000000001','printer_portal','Print Shop B','2222222222222222222222222222222222222222222222222222222222222222');
+set local session_replication_role = origin;
 
 create function pg_temp.summary_codes(uid uuid, org_id uuid)
 returns text[]

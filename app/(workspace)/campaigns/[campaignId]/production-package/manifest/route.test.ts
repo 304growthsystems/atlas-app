@@ -14,18 +14,25 @@ vi.mock("@/lib/production-package-download", () => {
     ProductionPackageDownloadError,
     isCanonicalCampaignUuid: (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value),
     isRedirectSignal: (error: unknown) => Boolean((error as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT;")),
+    loadVerifiedProductionPackageManifest: mocks.load,
+    productionManifestDownloadProjection: (value: ReturnType<typeof manifest>) => ({
+      ...value,
+      slots: value.slots.map((slot) => ({
+        ...slot,
+        artwork: slot.artwork.map((asset) => ({
+          sequence: asset.sequence,
+          role: asset.role,
+          path: asset.path,
+          media_type: asset.media_type,
+          bytes: asset.bytes,
+        })),
+      })),
+    }),
     requireProductionPackageRequestAuthentication: mocks.authenticate,
   };
 });
-vi.mock("@/lib/query", () => {
-  class CampaignProductionPackageQueryError extends Error {
-    constructor(public readonly code: string) { super("APPLICATION_QUERY_FAILED"); }
-  }
-  return { CampaignProductionPackageQueryError, loadCampaignProductionPackage: mocks.load };
-});
 
 import { canonicalJson, productionManifestDigest } from "@/lib/production-package";
-import { CampaignProductionPackageQueryError } from "@/lib/query";
 import { ProductionPackageDownloadError } from "@/lib/production-package-download";
 import { GET } from "./route";
 
@@ -35,7 +42,7 @@ function manifest() {
 }
 function model(overrides: Record<string, unknown> = {}) {
   const value = manifest();
-  return { campaignId, campaignStatus: "ready_for_print", package: { present: true, createdAt: "2028-12-10T16:00:00.000Z", createdAtDisplay: "Dec 10", manifestVersion: "atlas.production-manifest.v1", manifestSha256: productionManifestDigest(value), packageFingerprintSha256: "b".repeat(64), assetCount: 1, totalAssetBytes: "3", manifest: value, ...overrides } };
+  return { manifest: value, manifestSha256: productionManifestDigest(value), ...overrides };
 }
 function request(id = campaignId) {
   return GET(new Request(`http://localhost/campaigns/${id}/production-package/manifest`), { params: Promise.resolve({ campaignId: id }) });
@@ -49,9 +56,23 @@ describe("production package manifest GET", () => {
 
   it.each(["owner", "administrator", "designer"])("returns exact canonical bytes for authorized %s", async () => {
     const response = await request();
-    const expected = canonicalJson(manifest());
+    const value = manifest();
+    const expected = canonicalJson({
+      ...value,
+      slots: value.slots.map((slot) => ({
+        ...slot,
+        artwork: slot.artwork.map((asset) => ({
+          sequence: asset.sequence,
+          role: asset.role,
+          path: asset.path,
+          media_type: asset.media_type,
+          bytes: asset.bytes,
+        })),
+      })),
+    });
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(expected);
+    expect(expected).not.toMatch(/[0-9a-f]{64}/u);
     expect(response.headers.get("content-length")).toBe(String(new TextEncoder().encode(expected).byteLength));
     expect(mocks.authenticate).toHaveBeenCalledTimes(1);
     expect(mocks.load).toHaveBeenCalledWith(campaignId);
@@ -83,7 +104,7 @@ describe("production package manifest GET", () => {
   it.each(["CAMPAIGN_PRODUCTION_PACKAGE_NOT_AUTHORIZED", "CAMPAIGN_PRODUCTION_PACKAGE_TRUSTED_CONTEXT_INVALID"])(
     "returns 403 for %s",
     async (code) => {
-      mocks.load.mockRejectedValue(new CampaignProductionPackageQueryError(code as never));
+      mocks.load.mockRejectedValue(new ProductionPackageDownloadError(code as never));
       const response = await request();
       expect(response.status).toBe(403);
       expect(await response.text()).toBe("You are not authorized to access this production package.");
@@ -93,17 +114,12 @@ describe("production package manifest GET", () => {
   it.each(["CAMPAIGN_NOT_FOUND", "CAMPAIGN_PRODUCTION_PACKAGE_REQUIRED", "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE"])(
     "returns a nondisclosing 404 for %s",
     async (code) => {
-      mocks.load.mockRejectedValue(new CampaignProductionPackageQueryError(code as never));
+      mocks.load.mockRejectedValue(new ProductionPackageDownloadError(code as never));
       const response = await request();
       expect(response.status).toBe(404);
       expect(await response.text()).toBe("Production package is not available.");
     },
   );
-
-  it("returns 404 for the strict no-package model", async () => {
-    mocks.load.mockResolvedValue(model({ present: false, manifest: null, manifestSha256: null }));
-    expect((await request()).status).toBe(404);
-  });
 
   it("recomputes the digest and refuses corrupted manifest content", async () => {
     mocks.load.mockResolvedValue(model({ manifestSha256: "c".repeat(64) }));

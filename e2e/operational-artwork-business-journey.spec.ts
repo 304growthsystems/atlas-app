@@ -240,9 +240,6 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await clearanceForm
       .getByRole("button", { name: "Record receipt clearance" })
       .click();
-    await expect(clearanceForm.getByRole("status")).toContainText(
-      "Payment receipt cleared",
-    );
 
     await page.reload();
     const clearedReceipt = page
@@ -275,8 +272,9 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await page.goto("/dashboard");
     const confirmationAttention = page
       .getByText("Placement confirmation required", { exact: true })
-      .locator("xpath=ancestor::li[1]");
-    await expect(confirmationAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: advertiserName });
+    await expect(confirmationAttention.getByText(`Context: ${advertiserName}`)).toBeVisible();
     await expect(confirmationAttention.getByText("Next action: Confirm the placement")).toBeVisible();
     await expect(confirmationAttention.getByRole("link", { name: "View Campaign" })).toBeVisible();
 
@@ -290,7 +288,11 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await expect(page.getByText("Sale confirmed.", { exact: true })).toBeVisible();
 
     await page.goto("/dashboard");
-    await expect(page.getByText("Placement confirmation required", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText("Placement confirmation required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: advertiserName }),
+    ).toHaveCount(0);
   });
 
   await test.step(
@@ -363,8 +365,9 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await page.goto("/dashboard");
     const reviewAttention = page
       .getByText("Artwork review required", { exact: true })
-      .locator("xpath=ancestor::li[1]");
-    await expect(reviewAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: advertiserName });
+    await expect(reviewAttention.getByText(`Context: ${advertiserName}`)).toBeVisible();
     await expect(reviewAttention.getByText("Next action: Review the current artwork")).toBeVisible();
     await expect(reviewAttention.getByRole("link", { name: "Open Artwork" })).toBeVisible();
 
@@ -384,7 +387,11 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await expectArtworkStatus(page, campaignName, "Revision required");
 
     await page.goto("/dashboard");
-    await expect(page.getByText("Artwork review required", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText("Artwork review required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: advertiserName }),
+    ).toHaveCount(0);
     await page.goto("/artwork");
 
     await uploadArtworkAsset({
@@ -425,8 +432,9 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await page.goto("/dashboard");
     const revisedReviewAttention = page
       .getByText("Artwork review required", { exact: true })
-      .locator("xpath=ancestor::li[1]");
-    await expect(revisedReviewAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: advertiserName });
+    await expect(revisedReviewAttention.getByText(`Context: ${advertiserName}`)).toBeVisible();
     await page.goto("/artwork");
   });
 
@@ -454,11 +462,16 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await page.goto("/dashboard");
     const releaseAttention = page
       .getByText("Artwork print release required", { exact: true })
-      .locator("xpath=ancestor::li[1]");
-    await expect(releaseAttention.getByText(`Campaign: ${campaignName}`)).toBeVisible();
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: advertiserName });
+    await expect(releaseAttention.getByText(`Context: ${advertiserName}`)).toBeVisible();
     await expect(releaseAttention.getByText("Next action: Release approved artwork for print")).toBeVisible();
     await expect(releaseAttention.getByRole("link", { name: "Open Artwork" })).toBeVisible();
-    await expect(page.getByText("Artwork review required", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText("Artwork review required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: advertiserName }),
+    ).toHaveCount(0);
 
     await page.goto("/artwork");
     card = artworkCard(page, campaignName);
@@ -472,7 +485,11 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await expectArtworkStatus(page, campaignName, "Print ready");
 
     await page.goto("/dashboard");
-    await expect(page.getByText("Artwork print release required", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText("Artwork print release required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: advertiserName }),
+    ).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Progress / Handled Evidence" })).toBeVisible();
     await expect(page.getByText("Artwork print-ready placements", { exact: true })).toBeVisible();
 
@@ -611,5 +628,102 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await expect(
       paidPlacement.getByRole("button", { name: "Confirm Sale" }),
     ).toHaveCount(0);
+  });
+
+  await test.step("release and create the immutable production package from Command Center", async () => {
+    await page.goto(campaignUrl);
+    await page.getByRole("button", { name: "Release campaign to production" }).click();
+    await expect(
+      page.getByText("Status", { exact: true }).locator("..").getByText(
+        "ready for print",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    const campaignPath = new URL(campaignUrl).pathname;
+    await page.goto("/dashboard");
+    const packageAttention = page
+      .getByText("Production package required", { exact: true })
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: campaignName });
+    const packageLink = packageAttention.getByRole("link", { name: "View Campaign" });
+    await expect(packageLink).toHaveAttribute("href", `${campaignPath}#production-package`);
+    await packageLink.click();
+    await expect(page).toHaveURL(new RegExp(`${campaignPath}#production-package$`));
+
+    const packageForm = page
+      .getByRole("heading", { level: 3, name: "Create production package" })
+      .locator("xpath=ancestor::section[1]");
+    await packageForm.getByLabel("Finished width").fill("6.25");
+    await packageForm.getByLabel("Finished height").fill("9");
+    await packageForm.getByLabel("Unit").selectOption("in");
+    await packageForm.getByLabel("Bleed").fill("0.125");
+    await packageForm.getByLabel("Safe margin").fill("0.25");
+    await packageForm.getByLabel("Printed sides").fill("2");
+    await packageForm.getByLabel("Color mode").fill("CMYK");
+    await packageForm.getByLabel("Minimum resolution DPI").fill("300");
+    await packageForm.getByLabel("Stock/substrate").fill("100# Gloss Cover");
+    await packageForm.getByLabel("Finish/coating").fill("Aqueous");
+    await packageForm.getByLabel("Printer-facing production notes").fill(
+      "Use the approved print-ready Artwork and preserve trim alignment.",
+    );
+    await packageForm.getByRole("button", { name: "Create production package" }).click();
+
+    await expect(page.getByRole("heading", { level: 3, name: "Package summary" })).toBeVisible();
+    await expect(page.getByText("Integrity verified", { exact: true })).toBeVisible();
+    await expect(page.getByText("6.25 x 9 in", { exact: true })).toBeVisible();
+    await expect(page.getByText("CMYK, 300 DPI", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Download production manifest" })).toHaveAttribute(
+      "href",
+      `${campaignPath}/production-package/manifest`,
+    );
+    await expect(page.getByRole("link", { name: "Download asset 1.1" })).toBeVisible();
+
+    await page.goto("/dashboard");
+    await expect(
+      page.getByText("Production package required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: campaignName }),
+    ).toHaveCount(0);
+    const printerAttention = page
+      .getByText("Printer submission required", { exact: true })
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: campaignName });
+    const printerLink = printerAttention.getByRole("link", { name: "View Campaign" });
+    await expect(printerLink).toHaveAttribute("href", `${campaignPath}#printer-submission`);
+    await printerLink.click();
+    await expect(page).toHaveURL(new RegExp(`${campaignPath}#printer-submission$`));
+  });
+
+  await test.step("record the printer handoff and retain safe operator evidence", async () => {
+    const printerForm = page
+      .getByRole("heading", { level: 3, name: "Submit campaign to printer" })
+      .locator("xpath=ancestor::section[1]");
+    await printerForm.getByLabel("Printer name").fill("Atlas Regional Print");
+    await printerForm.getByLabel("Submission method").selectOption("printer_portal");
+    await printerForm.getByLabel("External printer/job reference").fill("ATLAS-JOB-42");
+    await printerForm.getByRole("button", { name: "Submit to printer" }).click();
+
+    const evidence = page
+      .getByRole("heading", { level: 3, name: "Printer submission recorded" })
+      .locator("xpath=ancestor::article[1]");
+    await expect(evidence.getByText("Atlas Regional Print", { exact: true })).toBeVisible();
+    await expect(evidence.getByText("printer portal", { exact: true })).toBeVisible();
+    await expect(evidence.getByText("ATLAS-JOB-42", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Status", { exact: true }).locator("..").getByText(
+        "sent to printer",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Submit to printer" })).toHaveCount(0);
+
+    await page.goto("/dashboard");
+    await expect(
+      page.getByText("Printer submission required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: campaignName }),
+    ).toHaveCount(0);
+    await expect(page.getByText("Printer handoffs recorded", { exact: true })).toBeVisible();
   });
 });

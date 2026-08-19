@@ -1,7 +1,6 @@
 import {
   PRODUCTION_MANIFEST_SCHEMA,
   normalizeProductionPackageSpecifications,
-  productionManifestDigest,
   productionPackagePath,
 } from "@/lib/production-package";
 import {
@@ -15,11 +14,9 @@ export type ProductionManifestArtwork = {
   path: string;
   media_type: "image/png" | "image/jpeg" | "image/webp" | "image/svg+xml" | "application/pdf";
   bytes: number;
-  sha256: string;
 };
 
 export type ProductionManifest = {
-  schema: typeof PRODUCTION_MANIFEST_SCHEMA;
   campaign: {
     name: string;
     territory: string;
@@ -62,11 +59,16 @@ export type CampaignProductionPackageRawRow = {
   package_present: boolean;
   created_at: string | null;
   manifest_version: string | null;
-  manifest_json: ProductionManifest | null;
-  manifest_sha256_checksum: string | null;
-  package_fingerprint_sha256_checksum: string | null;
+  package_contents_json: ProductionManifest | null;
   asset_count: number | null;
   total_asset_bytes: string | null;
+  package_integrity_verified: boolean | null;
+  submission_present: boolean;
+  submitted_at: string | null;
+  submission_method: "email" | "printer_portal" | "secure_file_transfer" | "other" | null;
+  printer_name: string | null;
+  external_reference: string | null;
+  submitted_by_display_name: string | null;
 };
 
 export type CampaignProductionPackageViewModel = {
@@ -77,11 +79,19 @@ export type CampaignProductionPackageViewModel = {
     createdAt: string | null;
     createdAtDisplay: string | null;
     manifestVersion: string | null;
-    manifestSha256: string | null;
-    packageFingerprintSha256: string | null;
     assetCount: number | null;
     totalAssetBytes: string | null;
     manifest: ProductionManifest | null;
+    integrityVerified: boolean | null;
+  };
+  submission: {
+    present: boolean;
+    submittedAt: string | null;
+    submittedAtDisplay: string | null;
+    method: CampaignProductionPackageRawRow["submission_method"];
+    printerName: string | null;
+    externalReference: string | null;
+    submittedByDisplayName: string | null;
   };
 };
 
@@ -93,7 +103,6 @@ export class CampaignProductionPackageValidationError extends Error {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const DIGEST = /^[0-9a-f]{64}$/u;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/u;
 const CONTROL_OR_HTML = /[<>\u0000-\u001f\u007f-\u009f]/u;
@@ -106,9 +115,14 @@ const MIME_TYPES = new Set([
 ]);
 const ROW_KEYS = [
   "campaign_id", "campaign_status", "package_present", "created_at",
-  "manifest_version", "manifest_json", "manifest_sha256_checksum",
-  "package_fingerprint_sha256_checksum", "asset_count", "total_asset_bytes",
+  "manifest_version", "package_contents_json", "asset_count", "total_asset_bytes",
+  "package_integrity_verified", "submission_present", "submitted_at",
+  "submission_method", "printer_name", "external_reference",
+  "submitted_by_display_name",
 ] as const;
+const SUBMISSION_METHODS = new Set([
+  "email", "printer_portal", "secure_file_transfer", "other",
+]);
 
 function invalid(): never {
   throw new CampaignProductionPackageValidationError();
@@ -190,8 +204,7 @@ function validateManifest(value: unknown): {
   assetCount: number;
   totalBytes: bigint;
 } {
-  const root = exactObject(value, ["schema", "campaign", "production", "release", "slots"]);
-  if (root.schema !== PRODUCTION_MANIFEST_SCHEMA) invalid();
+  const root = exactObject(value, ["campaign", "production", "release", "slots"]);
 
   const campaign = exactObject(root.campaign, [
     "name", "territory", "product_type", "publication_date", "print_deadline",
@@ -270,7 +283,7 @@ function validateManifest(value: unknown): {
     if (sequence !== slotIndex + 1 || !Array.isArray(slot.artwork) || slot.artwork.length < 1 || slot.artwork.length > 50) invalid();
     const label = exactText(slot.label, 100);
     const artwork = slot.artwork.map((assetValue, assetIndex) => {
-      const asset = exactObject(assetValue, ["sequence", "role", "path", "media_type", "bytes", "sha256"]);
+      const asset = exactObject(assetValue, ["sequence", "role", "path", "media_type", "bytes"]);
       const assetSequence = integer(asset.sequence, 1, 50);
       const role = typeof asset.role === "string" && ROLE.test(asset.role) ? asset.role : invalid();
       const mediaType = typeof asset.media_type === "string" && MIME_TYPES.has(asset.media_type)
@@ -278,8 +291,6 @@ function validateManifest(value: unknown): {
         : invalid();
       const bytes = integer(asset.bytes, 1, 104_857_600);
       const path = typeof asset.path === "string" ? asset.path : invalid();
-      const sha256 = typeof asset.sha256 === "string" && DIGEST.test(asset.sha256)
-        ? asset.sha256 : invalid();
       if (
         assetSequence !== assetIndex + 1
         || path !== productionPackagePath(sequence, label, assetSequence, role, mediaType)
@@ -289,7 +300,7 @@ function validateManifest(value: unknown): {
       assetCount += 1;
       if (assetCount > 25_000) invalid();
       totalBytes += BigInt(bytes);
-      return { sequence: assetSequence, role, path, media_type: mediaType, bytes, sha256 };
+      return { sequence: assetSequence, role, path, media_type: mediaType, bytes };
     });
     return {
       sequence,
@@ -302,7 +313,6 @@ function validateManifest(value: unknown): {
 
   return {
     manifest: {
-      schema: PRODUCTION_MANIFEST_SCHEMA,
       campaign: validatedCampaign,
       production: validatedProduction,
       release: validatedRelease,
@@ -328,35 +338,67 @@ export function validateCampaignProductionPackageResult(
   ) invalid();
 
   if (!row.package_present) {
-    if (ROW_KEYS.slice(3).some((key) => row[key] !== null)) invalid();
+    if (
+      row.created_at !== null || row.manifest_version !== null
+      || row.package_contents_json !== null || row.asset_count !== null
+      || row.total_asset_bytes !== null || row.package_integrity_verified !== null
+      || row.submission_present !== false || row.submitted_at !== null
+      || row.submission_method !== null || row.printer_name !== null
+      || row.external_reference !== null || row.submitted_by_display_name !== null
+      || row.campaign_status !== "ready_for_print"
+    ) invalid();
     return {
       campaign_id: expectedCampaignId,
       campaign_status: row.campaign_status as CampaignProductionStatus,
       package_present: false,
       created_at: null,
       manifest_version: null,
-      manifest_json: null,
-      manifest_sha256_checksum: null,
-      package_fingerprint_sha256_checksum: null,
+      package_contents_json: null,
       asset_count: null,
       total_asset_bytes: null,
+      package_integrity_verified: null,
+      submission_present: false,
+      submitted_at: null,
+      submission_method: null,
+      printer_name: null,
+      external_reference: null,
+      submitted_by_display_name: null,
     };
   }
 
   const createdAt = exactTimestamp(row.created_at);
   if (row.manifest_version !== PRODUCTION_MANIFEST_SCHEMA) invalid();
-  const manifestSha256 = typeof row.manifest_sha256_checksum === "string" && DIGEST.test(row.manifest_sha256_checksum)
-    ? row.manifest_sha256_checksum : invalid();
-  const packageFingerprint = typeof row.package_fingerprint_sha256_checksum === "string"
-    && DIGEST.test(row.package_fingerprint_sha256_checksum)
-    ? row.package_fingerprint_sha256_checksum : invalid();
   const assetCount = integer(row.asset_count, 1, 25_000);
   const totalAssetBytes = canonicalBigint(row.total_asset_bytes, false);
-  const validated = validateManifest(row.manifest_json);
+  const validated = validateManifest(row.package_contents_json);
   if (
     validated.assetCount !== assetCount
     || validated.totalBytes !== BigInt(totalAssetBytes)
-    || productionManifestDigest(validated.manifest) !== manifestSha256
+    || typeof row.package_integrity_verified !== "boolean"
+    || typeof row.submission_present !== "boolean"
+  ) invalid();
+
+  let submittedAt: string | null = null;
+  let submissionMethod: CampaignProductionPackageRawRow["submission_method"] = null;
+  let printerName: string | null = null;
+  let externalReference: string | null = null;
+  let submittedByDisplayName: string | null = null;
+  if (row.submission_present) {
+    submittedAt = exactTimestamp(row.submitted_at);
+    submissionMethod = typeof row.submission_method === "string"
+      && SUBMISSION_METHODS.has(row.submission_method)
+      ? row.submission_method as NonNullable<CampaignProductionPackageRawRow["submission_method"]>
+      : invalid();
+    printerName = exactText(row.printer_name, 160);
+    externalReference = row.external_reference === null
+      ? null : exactText(row.external_reference, 200);
+    submittedByDisplayName = exactText(row.submitted_by_display_name, 160);
+    if (row.campaign_status === "ready_for_print") invalid();
+  } else if (
+    row.submitted_at !== null || row.submission_method !== null
+    || row.printer_name !== null || row.external_reference !== null
+    || row.submitted_by_display_name !== null
+    || row.campaign_status !== "ready_for_print"
   ) invalid();
 
   return {
@@ -365,11 +407,16 @@ export function validateCampaignProductionPackageResult(
     package_present: true,
     created_at: createdAt,
     manifest_version: PRODUCTION_MANIFEST_SCHEMA,
-    manifest_json: validated.manifest,
-    manifest_sha256_checksum: manifestSha256,
-    package_fingerprint_sha256_checksum: packageFingerprint,
+    package_contents_json: validated.manifest,
     asset_count: assetCount,
     total_asset_bytes: totalAssetBytes,
+    package_integrity_verified: row.package_integrity_verified,
+    submission_present: row.submission_present,
+    submitted_at: submittedAt,
+    submission_method: submissionMethod,
+    printer_name: printerName,
+    external_reference: externalReference,
+    submitted_by_display_name: submittedByDisplayName,
   };
 }
 
@@ -388,6 +435,7 @@ export function buildCampaignProductionPackageViewModel(
   row: CampaignProductionPackageRawRow,
 ): CampaignProductionPackageViewModel {
   const createdAt = row.created_at === null ? null : new Date(row.created_at).toISOString();
+  const submittedAt = row.submitted_at === null ? null : new Date(row.submitted_at).toISOString();
   return {
     campaignId: row.campaign_id,
     campaignStatus: row.campaign_status,
@@ -396,11 +444,19 @@ export function buildCampaignProductionPackageViewModel(
       createdAt,
       createdAtDisplay: createdAt === null ? null : timestampDisplay(createdAt),
       manifestVersion: row.manifest_version,
-      manifestSha256: row.manifest_sha256_checksum,
-      packageFingerprintSha256: row.package_fingerprint_sha256_checksum,
       assetCount: row.asset_count,
       totalAssetBytes: row.total_asset_bytes,
-      manifest: row.manifest_json,
+      manifest: row.package_contents_json,
+      integrityVerified: row.package_integrity_verified,
+    },
+    submission: {
+      present: row.submission_present,
+      submittedAt,
+      submittedAtDisplay: submittedAt === null ? null : timestampDisplay(submittedAt),
+      method: row.submission_method,
+      printerName: row.printer_name,
+      externalReference: row.external_reference,
+      submittedByDisplayName: row.submitted_by_display_name,
     },
   };
 }

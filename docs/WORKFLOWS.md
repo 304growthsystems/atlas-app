@@ -264,8 +264,8 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 1. The operator supplies all structured manufacturing specifications and optional printer-facing notes. The browser creates an operation UUID only for the first valid submission and keeps it outside the DOM.
 2. Trusted server orchestration derives Organization and actor from selected authenticated context, obtains the released source graph, downloads each exact private Storage object, and verifies its MIME type, byte count, object identity/version, and SHA-256.
 3. The finalizer locks the Campaign first, locks the remaining source graph in deterministic class/identity order, and revalidates the graph, advertiser-name snapshot, Storage evidence, deterministic manifest, manifest digest, ordered package fingerprint, and aggregate count/bytes.
-4. First success atomically inserts one immutable package parent, the exact ordered child evidence, and one `campaign.production_package_created` audit. Exact replay returns without rehashing, reinserting, or auditing.
-5. Authorized downloads use only Campaign ID and deterministic slot/asset sequences. The manifest and each asset are independently integrity-checked through trusted server routes. No signed URL or browser-supplied Storage path is used.
+4. First success atomically inserts one immutable package parent, the exact ordered child evidence, and one `campaign.production_package_created` audit. Same-state exact replay re-downloads and rehashes the current source graph, compares the full ordered preflight payload, and returns without reinserting or auditing; changed preflight evidence conflicts. Replay after later lifecycle progression remains a historical no-download read.
+5. The authenticated package read is hash-free and returns structured specifications plus a current integrity result. Authorized downloads use only Campaign ID and deterministic slot/asset sequences; service-only resolvers return the full manifest or exact asset evidence immediately before integrity verification. The manifest route verifies the authoritative digest before returning a hash-free download projection. No signed URL or browser-supplied Storage path is used.
 
 **Outcome:** The Campaign remains Ready for Print with one immutable, integrity-verifiable production package. Manifest and individual asset downloads are available; ZIP export is deferred.
 
@@ -279,11 +279,12 @@ Approved policy decisions are recorded in [FOUNDER_DECISIONS.md](./FOUNDER_DECIS
 
 1. Enter a normalized printer name, choose exactly `email`, `printer_portal`, `secure_file_transfer`, or `other`, and optionally enter a non-sensitive external reference.
 2. The browser creates an independent operation UUID only for the first valid submission and keeps it outside the DOM. Trusted context supplies Organization, actor, role, and submitting membership.
-3. `submit_campaign_to_printer` locks the Campaign first, validates exact release/package lineage and the one-submission invariant, and fingerprints the normalized request.
+3. `submit_campaign_to_printer` locks the Campaign first, validates exact release/package lineage and the one-submission invariant, and fingerprints the normalized request. Before first evidence insertion, the package gate locks current Storage rows and revalidates exact child count/bytes, current print-ready Artwork version/release, manifest-child fields, and Storage identity/version/MIME/bytes.
 4. First success atomically inserts immutable submission evidence, changes exactly `Ready for Print -> Sent to Printer`, and appends one `campaign.printer_submitted` audit. It creates no generic status-change audit.
 5. Exact retry returns the historical submission without another transition, evidence row, or audit. The generic transition RPC and direct Campaign update cannot perform this edge.
 
-**Outcome:** The Campaign is Sent to Printer through the sole application-semantic mutation path and retains secure package downloads.
+**Outcome:** The Campaign is Sent to Printer through the sole application-semantic mutation path, retains secure package downloads, and presents immutable safe submission evidence to authorized operators. Stale package evidence creates no submission, Campaign transition, or audit.
+Command Center presents that stale state as a non-actionable production-review blocker rather than a printer-submission action.
 
 ## 18. Mark mailed or published
 

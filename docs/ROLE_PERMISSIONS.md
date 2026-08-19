@@ -243,7 +243,7 @@ Every Phase D operation denies unauthenticated callers, inactive users/membershi
 | Advance Sent to Printer to Mailed or Published | Yes | Yes | No | No | No | No | No | No |
 | Advance Mailed or Published to Completed | Yes | Yes | No | No | No | No | No | No |
 
-Production package and printer-submission evidence tables have RLS enabled, zero policies, and no direct `PUBLIC`, `anon`, `authenticated`, or `service_role` table privileges. Package preparation/finalization and exact asset resolution are trusted service boundaries; authenticated browser execution is limited to the export-safe package read and dedicated printer-submission RPC. Unauthorized roles retain normal permitted Campaign access but receive no package loader, package details, downloads, or controls.
+Production package and printer-submission evidence tables have RLS enabled, zero policies, and no direct `PUBLIC`, `anon`, `authenticated`, or `service_role` table privileges. Package preparation/finalization and exact asset/manifest resolution are trusted service boundaries. The authenticated browser projection contains no hashes or internal evidence identifiers; it exposes structured printer specifications, a current integrity result, and safe immutable submission readback. Authenticated mutation remains limited to the dedicated printer-submission RPC. Unauthorized roles retain normal permitted Campaign access but receive no package loader, package details, downloads, or controls.
 
 ## Task, activity, and audit permissions
 

@@ -96,11 +96,14 @@ insert into public.campaign_production_packages(id,organization_id,campaign_id,
  manifest_sha256_checksum,package_fingerprint_sha256_checksum,asset_count,total_asset_bytes,
  creating_membership_id) values
  ('f5920000-0000-0000-0000-000000000001','f5100000-0000-0000-0000-000000000001','f5400000-0000-0000-0000-000000000001','f5900000-0000-0000-0000-000000000001','f5930000-0000-0000-0000-000000000001',1,'atlas.production-manifest.v1','{}',repeat('a',64),repeat('b',64),1,1,'f5200000-0000-0000-0000-000000000001');
+-- This relation-label fixture deliberately omits package child/Storage evidence.
+set local session_replication_role = replica;
 insert into public.campaign_printer_submissions(id,organization_id,campaign_id,
  campaign_production_release_id,campaign_production_package_id,operation_id,source_status,
  target_status,submitting_membership_id,submission_method,printer_name,
  request_fingerprint_sha256_checksum) values
  ('f5940000-0000-0000-0000-000000000001','f5100000-0000-0000-0000-000000000001','f5400000-0000-0000-0000-000000000001','f5900000-0000-0000-0000-000000000001','f5920000-0000-0000-0000-000000000001','f5950000-0000-0000-0000-000000000001','ready_for_print','sent_to_printer','f5200000-0000-0000-0000-000000000001','email','Atlas Printer',repeat('c',64));
+set local session_replication_role = origin;
 
 set local role authenticated;
 reset "request.jwt.claim.sub";

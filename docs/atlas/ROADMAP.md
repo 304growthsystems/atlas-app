@@ -15,18 +15,21 @@
   complete-window empty semantics.
 - Command Center resolution paths with selected-Organization Payment focus, exact timezone
   correction, opaque route references, and fail-closed stale/tampered navigation.
+- Production Handoff V1 with reconciled operator status, immutable release/package evidence,
+  hash-free browser reads, integrity-gated downloads and submission, safe submission readback,
+  and exact Command Center destinations.
 
 ## Recommended next
 
-Harden Organization onboarding and configuration integrity. Require an explicit valid IANA
-timezone when an owner creates an Organization, preserve compatibility for trusted local
-bootstrap tooling, and audit other silently defaulted Organization settings before adding
-broader administration UI. Keep selected-Organization authority in PostgreSQL and do not
-turn this into a generic settings framework.
+Add authoritative production closeout evidence for mailing/publication and completion.
+Preserve the accepted package and printer evidence, require explicit real-world delivery or
+publication proof before advancing lifecycle state, and define renewal behavior without
+turning closeout into generic document storage.
 
 ## Later, not implied by the active milestone
 
-- Production closeout and renewal behavior after validated printer/delivery evidence.
+- Organization onboarding and configuration integrity, including explicit valid IANA
+  timezone selection instead of the legacy creation default.
 - Expand the upcoming window beyond Campaign publication dates only when an authoritative
   domain date and organization-local urgency contract are both proven.
 - Additional service-domain attention only as authoritative workflows support it.

@@ -664,16 +664,18 @@ export async function prepareCampaignProductionPackage(
         "CAMPAIGN_PRODUCTION_PACKAGE_OPERATION_CONFLICT",
       );
     }
-    return resultFromRow({
-      campaign_id: input.campaignId,
-      production_package_id: row.production_package_id,
-      created_at: row.created_at,
-      asset_count: row.asset_count,
-      total_asset_bytes: row.total_asset_bytes,
-      manifest_sha256_checksum: row.manifest_sha256_checksum,
-      package_fingerprint_sha256_checksum: row.package_fingerprint_sha256_checksum,
-      replayed: true,
-    });
+    if (!row.source_json) {
+      return resultFromRow({
+        campaign_id: input.campaignId,
+        production_package_id: row.production_package_id,
+        created_at: row.created_at,
+        asset_count: row.asset_count,
+        total_asset_bytes: row.total_asset_bytes,
+        manifest_sha256_checksum: row.manifest_sha256_checksum,
+        package_fingerprint_sha256_checksum: row.package_fingerprint_sha256_checksum,
+        replayed: true,
+      });
+    }
   }
 
   const assets = await hashProductionSourceAssetsSequentially(

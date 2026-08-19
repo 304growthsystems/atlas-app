@@ -710,6 +710,38 @@ select is((select count(*)::integer from public.campaign_production_packages),4,
 select is((select count(*)::integer from public.audit_events
   where event_type='campaign.production_package_created'),4,
   'exact replay writes no duplicate audit');
+select is((select source_json is not null
+  from public.resolve_campaign_production_package_source(
+    'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,actor_user_id
+  )), true, 'same-state replay carries current source evidence to the finalizer')
+from e2_campaigns where label='owner';
+
+set local role service_role;
+select throws_ok(format(
+  'select * from public.finalize_campaign_production_package(%L,%L,%L,%L,%L::jsonb,%L,%L,%L::jsonb)',
+  'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,
+  actor_user_id,manifest::text,manifest_digest,fingerprint,
+  pg_catalog.jsonb_set(preflight,'{0,advertiser_name}','"Changed advertiser"')::text
+), '55000', 'CAMPAIGN_PRODUCTION_PACKAGE_OPERATION_CONFLICT',
+  'changed preflight evidence conflicts with an existing operation')
+from e2_payloads where label='owner';
+reset role;
+select is((select count(*)::integer from public.campaign_production_packages),4,
+  'changed preflight replay inserts no parent');
+select is((select count(*)::integer from public.audit_events
+  where event_type='campaign.production_package_created'),4,
+  'changed preflight replay writes no audit');
+
+set local role service_role;
+select throws_ok(format(
+  'select * from public.finalize_campaign_production_package(%L,%L,%L,%L,%L::jsonb,%L,%L,%L::jsonb)',
+  'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,
+  actor_user_id,manifest::text,manifest_digest,fingerprint,
+  pg_catalog.jsonb_set(preflight,'{0,byte_size}','111'::jsonb)::text
+), '55000', 'CAMPAIGN_PRODUCTION_PACKAGE_OPERATION_CONFLICT',
+  'changed preflight JSON types conflict with an existing operation')
+from e2_payloads where label='owner';
+reset role;
 
 set local session_replication_role=replica;
 update public.campaigns set status='completed' where id=(
@@ -718,6 +750,10 @@ set local session_replication_role=origin;
 select is((select replayed from public.resolve_campaign_production_package_source(
   'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,actor_user_id)),
   true, 'replay remains valid after completed progression')
+from e2_campaigns where label='owner';
+select is((select source_json from public.resolve_campaign_production_package_source(
+  'e2100000-0000-0000-0000-000000000001',campaign_id,operation_id,actor_user_id)),
+  null::jsonb, 'historical replay after progression requires no source download')
 from e2_campaigns where label='owner';
 set local session_replication_role=replica;
 update public.campaigns set status='sent_to_printer' where id=(

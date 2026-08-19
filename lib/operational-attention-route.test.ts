@@ -83,6 +83,47 @@ describe("operational attention route mapping", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["campaign_production_review", "production-readiness", "Review"],
+    ["campaign_release", "production-release", "View Campaign"],
+    ["production_package_create", "production-package", "View Campaign"],
+    ["printer_submit", "printer-submission", "View Campaign"],
+    ["campaign_record_mailing", "campaign-lifecycle", "View Campaign"],
+  ] as const)(
+    "focuses %s on the authorized campaign page",
+    (actionCode, anchor, label) => {
+      expect(getOperationalAttentionRoute(attention(actionCode))).toEqual({
+        href: `/campaigns/${campaignId}#${anchor}`,
+        label,
+      });
+    },
+  );
+
+  it.each(["campaign_fill_inventory", "placement_confirm"] as const)(
+    "preserves the base campaign destination for %s",
+    (actionCode) => {
+      expect(getOperationalAttentionRoute(attention(actionCode))).toEqual({
+        href: `/campaigns/${campaignId}`,
+        label: "View Campaign",
+      });
+    },
+  );
+
+  it("rejects malformed campaign ids before adding a production anchor", () => {
+    expect(getOperationalAttentionRoute(attention("campaign_release", {
+      campaignId: "not-a-campaign-id",
+    }))).toBeNull();
+  });
+
+  it("preserves campaign navigation when the actor cannot perform the action", () => {
+    expect(getOperationalAttentionRoute(attention("printer_submit", {
+      canAct: false,
+    }))).toEqual({
+      href: `/campaigns/${campaignId}#printer-submission`,
+      label: "View Campaign",
+    });
+  });
+
   it("focuses financial actions with an opaque reference", () => {
     expect(getOperationalAttentionRoute(attention("financial_receipt_clear")))
       .toEqual({
@@ -90,6 +131,18 @@ describe("operational attention route mapping", () => {
         label: "Open Payments",
       });
     expect(getOperationalAttentionRoute(attention("financial_receipt_allocate", {
+      navigationKey: "not-a-focus-reference",
+    }))).toBeNull();
+  });
+
+  it("preserves focused Artwork navigation independently of can_act", () => {
+    expect(getOperationalAttentionRoute(attention("artwork_review", {
+      canAct: false,
+    }))).toEqual({
+      href: `/artwork?focus=ccn1_${"e".repeat(64)}`,
+      label: "Open Artwork",
+    });
+    expect(getOperationalAttentionRoute(attention("artwork_review", {
       navigationKey: "not-a-focus-reference",
     }))).toBeNull();
   });

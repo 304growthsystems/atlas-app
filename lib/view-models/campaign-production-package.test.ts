@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { productionManifestDigest } from "@/lib/production-package";
 import {
   CampaignProductionPackageValidationError,
   buildCampaignProductionPackageViewModel,
@@ -10,11 +9,8 @@ import {
 } from "./campaign-production-package";
 
 const campaignId = "a3000000-0000-4000-8000-000000000001";
-const digest = "a".repeat(64);
-
 function manifest() {
   return {
-    schema: "atlas.production-manifest.v1",
     campaign: {
       name: "August Atlas",
       territory: "North",
@@ -53,7 +49,6 @@ function manifest() {
         path: "artwork/slot-001-front-panel/01-front.pdf",
         media_type: "application/pdf",
         bytes: 111,
-        sha256: digest,
       }],
     }],
   };
@@ -67,11 +62,16 @@ function row(overrides: Record<string, unknown> = {}) {
     package_present: true,
     created_at: "2028-12-10T16:00:00Z",
     manifest_version: "atlas.production-manifest.v1",
-    manifest_json: value,
-    manifest_sha256_checksum: productionManifestDigest(value),
-    package_fingerprint_sha256_checksum: "b".repeat(64),
+    package_contents_json: value,
     asset_count: 1,
     total_asset_bytes: "111",
+    package_integrity_verified: true,
+    submission_present: false,
+    submitted_at: null,
+    submission_method: null,
+    printer_name: null,
+    external_reference: null,
+    submitted_by_display_name: null,
     ...overrides,
   };
 }
@@ -97,7 +97,7 @@ describe("campaign production package view model", () => {
         totalAssetBytes: "111",
       },
     });
-    expect(JSON.stringify(model)).not.toMatch(/organization_id|storage_|package_id|release_id|membership/i);
+    expect(JSON.stringify(model)).not.toMatch(/organization_id|storage_|package_id|release_id|membership|sha256|fingerprint/i);
   });
 
   it("accepts the exact all-null no-package state without fabricating a manifest", () => {
@@ -105,20 +105,27 @@ describe("campaign production package view model", () => {
       package_present: false,
       created_at: null,
       manifest_version: null,
-      manifest_json: null,
-      manifest_sha256_checksum: null,
-      package_fingerprint_sha256_checksum: null,
+      package_contents_json: null,
       asset_count: null,
       total_asset_bytes: null,
+      package_integrity_verified: null,
     });
-    expect(validateCampaignProductionPackageResult(absent, campaignId).manifest_json).toBeNull();
+    expect(validateCampaignProductionPackageResult(absent, campaignId).package_contents_json).toBeNull();
   });
 
   it.each(["sent_to_printer", "mailed_or_published", "completed"])(
     "accepts eligible later status %s",
     (campaignStatus) => {
       expect(validateCampaignProductionPackageResult(
-        row({ campaign_status: campaignStatus }), campaignId,
+        row({
+          campaign_status: campaignStatus,
+          submission_present: true,
+          submitted_at: "2028-12-10T17:00:00Z",
+          submission_method: "printer_portal",
+          printer_name: "Atlas Print",
+          external_reference: "JOB-42",
+          submitted_by_display_name: "Morgan Lee",
+        }), campaignId,
       ).campaign_status).toBe(campaignStatus);
     },
   );
@@ -144,7 +151,7 @@ describe("campaign production package view model", () => {
     ["bad boolean", { package_present: 1 }],
     ["bad timestamp", { created_at: "tomorrow" }],
     ["bad manifest version", { manifest_version: "v2" }],
-    ["bad digest", { manifest_sha256_checksum: "secret" }],
+    ["bad integrity", { package_integrity_verified: "true" }],
     ["negative count", { asset_count: -1 }],
     ["oversized count", { asset_count: 25_001 }],
     ["lossy bigint", { total_asset_bytes: Number.MAX_SAFE_INTEGER + 1 }],
@@ -152,11 +159,11 @@ describe("campaign production package view model", () => {
   ])("rejects malformed parent semantics: %s", (_label, override) => reject(row(override)));
 
   it.each([
-    "schema", "campaign", "production", "release", "slots",
+    "campaign", "production", "release", "slots",
   ])("rejects a missing top-level manifest field: %s", (key) => {
     const value = manifest() as Record<string, unknown>;
     delete value[key];
-    reject(row({ manifest_json: value }));
+    reject(row({ package_contents_json: value }));
   });
 
   it.each([
@@ -167,26 +174,26 @@ describe("campaign production package view model", () => {
   ])("requires production specification %s", (key) => {
     const value = manifest();
     delete (value.production as Record<string, unknown>)[key];
-    reject(row({ manifest_json: value }));
+    reject(row({ package_contents_json: value }));
   });
 
   it("rejects noncanonical production values instead of normalizing persisted evidence", () => {
     const value = manifest(); value.production.finished_height = "12.250";
-    reject(row({ manifest_json: value }));
+    reject(row({ package_contents_json: value }));
   });
 
   it("rejects slot count and sequential slot invariants", () => {
     const value = manifest(); value.campaign.slot_count = 2;
-    reject(row({ manifest_json: value }));
+    reject(row({ package_contents_json: value }));
     const second = manifest(); second.slots[0].sequence = 2;
-    reject(row({ manifest_json: second }));
+    reject(row({ package_contents_json: second }));
   });
 
   it("rejects sequential asset and exact E2 path violations", () => {
     const sequence = manifest(); sequence.slots[0].artwork[0].sequence = 2;
-    reject(row({ manifest_json: sequence }));
+    reject(row({ package_contents_json: sequence }));
     const path = manifest(); path.slots[0].artwork[0].path = "../../storage/private.pdf";
-    reject(row({ manifest_json: path }));
+    reject(row({ package_contents_json: path }));
   });
 
   it("rejects duplicate package paths across slots", () => {
@@ -194,7 +201,7 @@ describe("campaign production package view model", () => {
     value.campaign.slot_count = 2;
     value.slots.push({ ...structuredClone(value.slots[0]), sequence: 2 });
     value.slots[1].artwork[0].path = value.slots[0].artwork[0].path;
-    reject(row({ manifest_json: value, asset_count: 2, total_asset_bytes: "222" }));
+    reject(row({ package_contents_json: value, asset_count: 2, total_asset_bytes: "222" }));
   });
 
   it("rejects parent asset-count and bigint byte-total mismatches", () => {
@@ -202,8 +209,25 @@ describe("campaign production package view model", () => {
     reject(row({ total_asset_bytes: "112" }));
   });
 
-  it("rejects any canonical manifest digest mismatch", () => {
-    reject(row({ manifest_sha256_checksum: "c".repeat(64) }));
+  it("accepts a safe immutable submission projection", () => {
+    const model = buildCampaignProductionPackageViewModel(
+      validateCampaignProductionPackageResult(row({
+        campaign_status: "sent_to_printer",
+        submission_present: true,
+        submitted_at: "2028-12-10T17:00:00Z",
+        submission_method: "secure_file_transfer",
+        printer_name: "Atlas Print",
+        external_reference: "JOB-42",
+        submitted_by_display_name: "Morgan Lee",
+      }), campaignId),
+    );
+    expect(model.submission).toMatchObject({
+      present: true,
+      method: "secure_file_transfer",
+      printerName: "Atlas Print",
+      externalReference: "JOB-42",
+      submittedByDisplayName: "Morgan Lee",
+    });
   });
 
   it("rejects contradictory package absence", () => {

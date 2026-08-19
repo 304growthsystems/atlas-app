@@ -14,6 +14,7 @@ export type ProductionPackageDownloadFailure =
   | "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE"
   | "CAMPAIGN_PRODUCTION_PACKAGE_ASSET_NOT_FOUND"
   | "CAMPAIGN_PRODUCTION_PACKAGE_STORAGE_EVIDENCE_MISMATCH"
+  | "CAMPAIGN_PRODUCTION_PACKAGE_STALE"
   | "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE";
 
 export class ProductionPackageDownloadError extends Error {
@@ -36,6 +37,7 @@ const SAFE_FAILURES = new Set<ProductionPackageDownloadFailure>([
   "CAMPAIGN_PRODUCTION_PACKAGE_UNAVAILABLE",
   "CAMPAIGN_PRODUCTION_PACKAGE_ASSET_NOT_FOUND",
   "CAMPAIGN_PRODUCTION_PACKAGE_STORAGE_EVIDENCE_MISMATCH",
+  "CAMPAIGN_PRODUCTION_PACKAGE_STALE",
   "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
 ]);
 const MIME_TYPES = new Set([
@@ -144,6 +146,144 @@ export type VerifiedProductionPackageAsset = {
   mediaType: string;
   byteSize: string;
 };
+
+export type VerifiedProductionPackageManifest = {
+  manifest: unknown;
+  manifestSha256: string;
+};
+
+export function productionManifestDownloadProjection(value: unknown): unknown {
+  const root = exactResolverRowWithKeys(value, [
+    "schema", "campaign", "production", "release", "slots",
+  ] as const);
+  if (root.schema !== "atlas.production-manifest.v1" || !Array.isArray(root.slots)) {
+    throw new ProductionPackageDownloadError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+    );
+  }
+  const campaign = exactResolverRowWithKeys(root.campaign, [
+    "name", "territory", "product_type", "publication_date", "print_deadline",
+    "mailing_quantity", "slot_count",
+  ] as const);
+  const production = exactResolverRowWithKeys(root.production, [
+    "finished_width", "finished_height", "dimension_unit", "bleed", "safe_margin",
+    "printed_sides", "color_mode", "minimum_resolution_dpi", "stock_substrate",
+    "finish_coating", "output_profile", "preferred_print_method", "proof_type",
+    "quantity_tolerance_percent", "notes",
+  ] as const);
+  const release = exactResolverRowWithKeys(root.release, ["released_at"] as const);
+  const slots = root.slots.map((slotValue) => {
+    const slot = exactResolverRowWithKeys(slotValue, [
+      "sequence", "label", "section", "advertiser_name", "artwork",
+    ] as const);
+    if (!Array.isArray(slot.artwork)) {
+      throw new ProductionPackageDownloadError(
+        "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+      );
+    }
+    return {
+      sequence: slot.sequence,
+      label: slot.label,
+      section: slot.section,
+      advertiser_name: slot.advertiser_name,
+      artwork: slot.artwork.map((assetValue) => {
+        const asset = exactResolverRowWithKeys(assetValue, [
+          "sequence", "role", "path", "media_type", "bytes", "sha256",
+        ] as const);
+        if (typeof asset.sha256 !== "string" || !DIGEST.test(asset.sha256)) {
+          throw new ProductionPackageDownloadError(
+            "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+          );
+        }
+        return {
+          sequence: asset.sequence,
+          role: asset.role,
+          path: asset.path,
+          media_type: asset.media_type,
+          bytes: asset.bytes,
+        };
+      }),
+    };
+  });
+  return {
+    schema: root.schema,
+    campaign: { ...campaign },
+    production: { ...production },
+    release: { ...release },
+    slots,
+  };
+}
+
+export async function loadVerifiedProductionPackageManifest(
+  campaignId: string,
+): Promise<VerifiedProductionPackageManifest> {
+  const context = await getCurrentContext();
+  const admin = createStorageAdminClient();
+  const resolved = await admin.rpc(
+    "resolve_campaign_production_package_manifest_access",
+    {
+      p_org_id: context.organizationId,
+      p_campaign_id: campaignId,
+      p_actor_user_id: context.user.id,
+    },
+  );
+  if (resolved.error) throw mapDependencyError(resolved.error);
+  if (!Array.isArray(resolved.data) || resolved.data.length !== 1) {
+    throw new ProductionPackageDownloadError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+    );
+  }
+  const row = exactResolverRowWithKeys(
+    resolved.data[0],
+    ["manifest_json", "manifest_sha256_checksum"] as const,
+  );
+  if (
+    !row.manifest_json || typeof row.manifest_json !== "object"
+    || Array.isArray(row.manifest_json)
+    || typeof row.manifest_sha256_checksum !== "string"
+    || !DIGEST.test(row.manifest_sha256_checksum)
+  ) {
+    throw new ProductionPackageDownloadError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+    );
+  }
+  return {
+    manifest: row.manifest_json,
+    manifestSha256: row.manifest_sha256_checksum,
+  };
+}
+
+function exactResolverRowWithKeys<const K extends readonly string[]>(
+  value: unknown,
+  keys: K,
+): Record<K[number], unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ProductionPackageDownloadError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+    );
+  }
+  const prototype = Object.getPrototypeOf(value);
+  const ownKeys = Reflect.ownKeys(value);
+  if (
+    (prototype !== Object.prototype && prototype !== null)
+    || ownKeys.length !== keys.length
+    || ownKeys.some((key) => typeof key !== "string")
+    || !keys.every((key) => ownKeys.includes(key))
+  ) {
+    throw new ProductionPackageDownloadError(
+      "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+    );
+  }
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !("value" in descriptor) || descriptor.get || descriptor.set) {
+      throw new ProductionPackageDownloadError(
+        "CAMPAIGN_PRODUCTION_PACKAGE_INVARIANT_FAILURE",
+      );
+    }
+  }
+  return value as Record<K[number], unknown>;
+}
 
 export async function loadVerifiedProductionPackageAsset(
   campaignId: string,
