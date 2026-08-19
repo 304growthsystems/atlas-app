@@ -45,7 +45,7 @@ describe("Service Operational Attention route mapping", () => {
     });
   });
 
-  it("leaves configuration review as a non-link because no settings route exists", () => {
+  it("maps actionable timezone configuration to the selected Organization settings", () => {
     expect(getServiceOperationalAttentionRoute(attention({
       conditionCode: "service_operational_timezone_invalid",
       severity: "critical",
@@ -57,6 +57,25 @@ describe("Service Operational Attention route mapping", () => {
       scheduledOn: null,
       daysRelative: null,
       actionCode: "service_configuration_review",
+    }))).toEqual({
+      href: "/organizations/settings#timezone",
+      label: "Manage Timezone",
+    });
+  });
+
+  it("keeps unauthorized timezone configuration blocked", () => {
+    expect(getServiceOperationalAttentionRoute(attention({
+      conditionCode: "service_operational_timezone_invalid",
+      severity: "critical",
+      subject: {
+        type: "organization_configuration",
+        id: "70000000-0000-4000-8000-000000000001",
+      },
+      navigation: { clientId: null, clientServiceId: null, serviceObligationId: null },
+      scheduledOn: null,
+      daysRelative: null,
+      actionCode: "service_configuration_review",
+      canAct: false,
     }))).toBeNull();
   });
 

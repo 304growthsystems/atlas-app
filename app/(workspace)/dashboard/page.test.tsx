@@ -715,7 +715,7 @@ describe("dashboard command center page", () => {
     expect(criticalSection).toContain("Record the artwork version");
   });
 
-  it("shows a destination blocker for an actionable system condition without a route", async () => {
+  it("links actionable timezone attention to the selected Organization settings", async () => {
     mocks.loadOperationalAttention.mockResolvedValueOnce([
       attention({
         conditionCode: "organization_timezone_invalid",
@@ -733,7 +733,8 @@ describe("dashboard command center page", () => {
 
     const html = await renderPage();
     expect(html).toContain("Next action: Correct the organization timezone configuration");
-    expect(html).toContain("Blocked here: no in-app destination is available.");
+    expect(html).toContain('href="/organizations/settings#timezone"');
+    expect(html).toContain("Manage Timezone");
   });
 
   it("shows a safe truncation banner at the attention limit", async () => {
@@ -820,6 +821,10 @@ describe("dashboard command center page", () => {
     const html = await renderPage();
     expect(html).toContain("Receipt clearance required");
     expect(html).toContain("Financially satisfied placements");
+    expect(html).toContain('href="/payments?focus=ccn1_');
+    expect(html.replace(/<[^>]+>/g, " ")).not.toContain(
+      "00000000-0000-4000-8000-000000000221",
+    );
     expect(html).not.toContain("Open Artwork");
   });
 

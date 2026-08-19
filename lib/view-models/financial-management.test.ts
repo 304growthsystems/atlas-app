@@ -24,6 +24,7 @@ import {
   isPaymentReceiptSummaryRow,
   isPlacementFinancialStatusRow,
   loadFinancialManagementPageData,
+  loadPaymentNavigationFocus,
   type PaymentAdvertiserOptionRow,
   type PaymentAllocationSummaryRow,
   type PaymentReceiptSummaryRow,
@@ -502,5 +503,67 @@ describe("financial management loader", () => {
     expect(rpcCalls).toEqual([
       { name: "list_placement_financial_statuses", args: { p_org_id: organizationId } },
     ]);
+  });
+
+  it("strictly resolves a bounded payment focus through trusted context", async () => {
+    const receiptOne = "00000000-0000-4000-8000-000000000601";
+    const receiptTwo = "00000000-0000-4000-8000-000000000602";
+    const { supabase, rpcCalls, fromCalls } = createSupabaseStub({
+      resolve_command_center_payment_navigation: {
+        data: [
+          {
+            action_code: "financial_receipt_allocate",
+            placement_id: "00000000-0000-4000-8000-000000000101",
+            receipt_id: receiptOne,
+          },
+          {
+            action_code: "financial_receipt_allocate",
+            placement_id: "00000000-0000-4000-8000-000000000101",
+            receipt_id: receiptTwo,
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedGetCurrentContext.mockResolvedValue({
+      supabase,
+      organizationId,
+      membership: { id: "00000000-0000-4000-8000-000000000010", role: "finance", status: "active" },
+    } as never);
+
+    const key = `ccn1_${"d".repeat(64)}`;
+    await expect(loadPaymentNavigationFocus(key)).resolves.toEqual({
+      actionCode: "financial_receipt_allocate",
+      placementId: "00000000-0000-4000-8000-000000000101",
+      receiptIds: [receiptOne, receiptTwo],
+    });
+    expect(rpcCalls).toEqual([{
+      name: "resolve_command_center_payment_navigation",
+      args: { p_org_id: organizationId, p_navigation_key: key },
+    }]);
+    expect(fromCalls).toEqual([]);
+  });
+
+  it("rejects malformed payment focus DTOs and does not call the resolver for tampered keys", async () => {
+    const { supabase, rpcCalls } = createSupabaseStub({
+      resolve_command_center_payment_navigation: {
+        data: [{
+          action_code: "financial_receipt_clear",
+          placement_id: "00000000-0000-4000-8000-000000000101",
+          receipt_id: null,
+        }],
+        error: null,
+      },
+    });
+    mockedGetCurrentContext.mockResolvedValue({
+      supabase,
+      organizationId,
+      membership: { id: "00000000-0000-4000-8000-000000000010", role: "owner", status: "active" },
+    } as never);
+
+    await expect(loadPaymentNavigationFocus(`ccn1_${"d".repeat(64)}`))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+    await expect(loadPaymentNavigationFocus("tampered")).resolves.toBeNull();
+    expect(rpcCalls).toHaveLength(1);
   });
 });

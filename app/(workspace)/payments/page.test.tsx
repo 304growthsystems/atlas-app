@@ -10,6 +10,7 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   loadFinancialManagementPageData: vi.fn(),
+  loadPaymentNavigationFocus: vi.fn(),
   createClient: vi.fn(),
   ensureForm: vi.fn(),
   receiptForm: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/view-models/financial-management", () => ({
   loadFinancialManagementPageData: mocks.loadFinancialManagementPageData,
+  loadPaymentNavigationFocus: mocks.loadPaymentNavigationFocus,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -232,6 +234,7 @@ describe("payments page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.loadFinancialManagementPageData.mockResolvedValue(pageData());
+    mocks.loadPaymentNavigationFocus.mockResolvedValue(null);
   });
 
   it("calls the accepted loader exactly once and does not call Supabase directly", async () => {
@@ -239,6 +242,89 @@ describe("payments page", () => {
 
     expect(mocks.loadFinancialManagementPageData).toHaveBeenCalledTimes(1);
     expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("focuses every authoritative allocation candidate and preselects the Placement", async () => {
+    const focusedPlacement = placement({
+      requirementSatisfied: false,
+      managementState: "unpaid",
+      totals: {
+        grossAllocatedCents: "0",
+        formattedGrossAllocated: "USD 0.00",
+        clearedAllocatedCents: "0",
+        formattedClearedAllocated: "USD 0.00",
+        reversedCents: "0",
+        formattedReversed: "USD 0.00",
+        netClearedCents: "0",
+        formattedNetCleared: "USD 0.00",
+      },
+    });
+    const secondReceiptId = "00000000-0000-4000-8000-000000000602";
+    const focusedReceipts = [
+      receipt({
+        totalAllocated: { cents: "0", currency: "USD", formatted: "USD 0.00" },
+        remainingAllocatable: { cents: "10000", currency: "USD", formatted: "USD 100.00" },
+        allocationCount: 0,
+        allocationState: "unallocated",
+      }),
+      receipt({
+        receiptId: secondReceiptId,
+        totalAllocated: { cents: "0", currency: "USD", formatted: "USD 0.00" },
+        remainingAllocatable: { cents: "10000", currency: "USD", formatted: "USD 100.00" },
+        allocationCount: 0,
+        allocationState: "unallocated",
+      }),
+    ];
+    mocks.loadFinancialManagementPageData.mockResolvedValueOnce(pageData({
+      placements: [focusedPlacement],
+      receipts: focusedReceipts,
+    }));
+    mocks.loadPaymentNavigationFocus.mockResolvedValueOnce({
+      actionCode: "financial_receipt_allocate",
+      placementId: focusedPlacement.placementId,
+      receiptIds: focusedReceipts.map((row) => row.receiptId),
+    });
+
+    const focus = `ccn1_${"d".repeat(64)}`;
+    const html = renderToStaticMarkup(await PaymentsPage({
+      searchParams: Promise.resolve({ focus }),
+    }));
+
+    expect(mocks.loadPaymentNavigationFocus).toHaveBeenCalledWith(focus);
+    expect(html.match(/Resolution candidate from Command Center/g)).toHaveLength(2);
+    expect(html).toContain("Opened from Command Center");
+    expect(mocks.allocateForm).toHaveBeenCalledTimes(2);
+    for (const [props] of mocks.allocateForm.mock.calls) {
+      expect(props).toEqual(expect.objectContaining({
+        initialPlacementId: focusedPlacement.placementId,
+      }));
+    }
+    expect(html.replace(/<[^>]+>/g, " ")).not.toContain(focusedPlacement.placementId);
+  });
+
+  it("fails forged and stale focus references closed without exposing context", async () => {
+    const focus = `ccn1_${"f".repeat(64)}`;
+    const staleHtml = renderToStaticMarkup(await PaymentsPage({
+      searchParams: Promise.resolve({ focus }),
+    }));
+    expect(staleHtml).toContain("focused payment item is no longer available");
+    expect(staleHtml).not.toContain(focus);
+
+    mocks.loadPaymentNavigationFocus.mockResolvedValueOnce({
+      actionCode: "financial_receipt_clear",
+      placementId: placement().placementId,
+      receiptIds: [receipt().receiptId],
+    });
+    const racedHtml = renderToStaticMarkup(await PaymentsPage({
+      searchParams: Promise.resolve({ focus }),
+    }));
+    expect(racedHtml).toContain("focused payment item is no longer available");
+    expect(racedHtml).not.toContain("Resolution candidate from Command Center");
+
+    await PaymentsPage({
+      searchParams: Promise.resolve({ focus: "tampered" }),
+    });
+    expect(mocks.loadPaymentNavigationFocus).toHaveBeenCalledTimes(2);
   });
 
   it("does not convert loader failures into empty data and allows redirect propagation", async () => {

@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 import {
   OPERATIONAL_ATTENTION_ACTION_CODES,
   type OperationalAttentionActionCode,
+  type OperationalAttentionConditionCode,
 } from "@/lib/operational-attention";
 import { getOperationalAttentionRoute } from "@/lib/operational-attention-route";
 
@@ -16,6 +17,8 @@ function attention(
   overrides: Partial<{
     canAct: boolean;
     campaignId: string | null;
+    conditionCode: OperationalAttentionConditionCode;
+    navigationKey: string;
   }> = {},
 ) {
   const hasCampaignId = Object.prototype.hasOwnProperty.call(
@@ -25,7 +28,8 @@ function attention(
   return {
     actionCode,
     canAct: overrides.canAct ?? true,
-    navigationKey: `ccn1_${"e".repeat(64)}`,
+    conditionCode: overrides.conditionCode ?? "campaign_release_required",
+    navigationKey: overrides.navigationKey ?? `ccn1_${"e".repeat(64)}`,
     subject: {
       type: "campaign",
       id: "00000000-0000-4000-8000-000000000211",
@@ -60,6 +64,7 @@ describe("operational attention route mapping", () => {
       getOperationalAttentionRoute({
         actionCode: "open_external_url" as OperationalAttentionActionCode,
         canAct: true,
+        conditionCode: "campaign_release_required",
         navigationKey: `ccn1_${"e".repeat(64)}`,
         subject: {
           type: "campaign",
@@ -76,5 +81,29 @@ describe("operational attention route mapping", () => {
         attention("financial_resolve", { canAct: false }),
       ),
     ).toBeNull();
+  });
+
+  it("focuses financial actions with an opaque reference", () => {
+    expect(getOperationalAttentionRoute(attention("financial_receipt_clear")))
+      .toEqual({
+        href: `/payments?focus=ccn1_${"e".repeat(64)}`,
+        label: "Open Payments",
+      });
+    expect(getOperationalAttentionRoute(attention("financial_receipt_allocate", {
+      navigationKey: "not-a-focus-reference",
+    }))).toBeNull();
+  });
+
+  it("routes only actionable timezone configuration attention", () => {
+    expect(getOperationalAttentionRoute(attention("system_investigate", {
+      conditionCode: "organization_timezone_invalid",
+    }))).toEqual({
+      href: "/organizations/settings#timezone",
+      label: "Manage Timezone",
+    });
+    expect(getOperationalAttentionRoute(attention("system_investigate", {
+      conditionCode: "organization_timezone_invalid",
+      canAct: false,
+    }))).toBeNull();
   });
 });

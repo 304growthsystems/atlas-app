@@ -6,8 +6,8 @@ transcript or duplicate changelog.
 ## Current state
 
 - Branch: `feature/client-operations`
-- Accepted baseline: `b334d31 feat: add operator command center`
-- Current milestone: [Authoritative Attention Contract Hardening](ACTIVE_MILESTONE.md), completed by
+- Accepted baseline: `5e538d7 feat: harden operator attention contracts`
+- Current milestone: [Command Center Resolution Paths](ACTIVE_MILESTONE.md), completed by
   the commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -36,10 +36,10 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 ## Remaining contract work
 
 Correlation intentionally covers only proven workflow/Service Task lineage; arbitrary
-manual Tasks remain independent. Focused Artwork navigation now uses an opaque,
-presentation-safe reference resolved against current selected-Organization visibility;
-payment receipt and organization-timezone destinations remain generic or unavailable.
-The seven-day upcoming production window is intentionally limited to authoritative
-Campaign publication dates until other upcoming conditions have equally strong domain
-evidence. The recommended next milestone in [ROADMAP.md](ROADMAP.md) should finish the
-remaining destinations without turning correlation keys into URLs or authorization grants.
+manual Tasks remain independent. Focused Artwork and Payment navigation use opaque,
+presentation-safe references resolved against current selected-Organization visibility.
+Singleton timezone configuration uses a stable selected-Organization route rather than a
+record identifier. Organization creation still applies the legacy default timezone without
+asking the owner; a future configuration-integrity milestone should make that initial choice
+explicit without changing the accepted correction path. The seven-day upcoming production
+window remains limited to authoritative Campaign publication dates.

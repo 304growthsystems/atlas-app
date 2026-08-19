@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -31,6 +31,7 @@ export interface AllocatePaymentReceiptFormProps {
   formattedRemainingAllocatable: string;
   receiptCleared: boolean;
   placementOptions: AllocatePaymentReceiptPlacementOption[];
+  initialPlacementId?: string;
 }
 
 type AllocatePaymentReceiptLifecycle =
@@ -259,12 +260,18 @@ export function AllocatePaymentReceiptForm({
   formattedRemainingAllocatable,
   receiptCleared,
   placementOptions,
+  initialPlacementId,
 }: AllocatePaymentReceiptFormProps) {
   const router = useRouter();
   const baseId = useId();
   const operationLock = useRef(false);
   const attemptRef = useRef<AllocationAttemptRecord | null>(null);
-  const [placementId, setPlacementId] = useState("");
+  const trustedInitialPlacementId = initialPlacementId
+    && placementOptions.some((option) => option.placementId === initialPlacementId)
+    ? initialPlacementId
+    : "";
+  const [placementId, setPlacementId] = useState(trustedInitialPlacementId);
+  const appliedInitialPlacementId = useRef(trustedInitialPlacementId);
   const [allocatedAmount, setAllocatedAmount] = useState("");
   const [state, setState] = useState<AllocatePaymentReceiptState>({
     lifecycle: "idle",
@@ -280,6 +287,13 @@ export function AllocatePaymentReceiptForm({
   const amountHelpId = `${baseId}-amount-help`;
   const isPending = state.lifecycle === "submitting";
   const isTerminal = state.lifecycle === "terminal";
+
+  useEffect(() => {
+    if (state.lifecycle !== "idle"
+      || appliedInitialPlacementId.current === trustedInitialPlacementId) return;
+    appliedInitialPlacementId.current = trustedInitialPlacementId;
+    setPlacementId(trustedInitialPlacementId);
+  }, [state.lifecycle, trustedInitialPlacementId]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

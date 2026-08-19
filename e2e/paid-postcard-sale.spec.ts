@@ -74,7 +74,17 @@ test("owner completes a paid postcard sale through the real UI", async ({ page }
   await receiptForm.getByRole("button", { name: "Record payment receipt" }).click();
   await expect(receiptForm.getByRole("status")).toContainText("Payment receipt recorded");
 
-  await page.reload();
+  await page.goto("/dashboard");
+  const clearanceAttention = page.getByText("Receipt clearance required", { exact: true })
+    .locator("xpath=ancestor::li[1]")
+    .filter({ hasText: campaignName });
+  const clearanceLink = clearanceAttention.getByRole("link", { name: /Open Payments/ });
+  await expect(clearanceLink).toHaveAttribute("href", /^\/payments\?focus=ccn1_[0-9a-f]{64}$/);
+  await clearanceLink.click();
+  await expect(page).toHaveURL(/\/payments\?focus=ccn1_[0-9a-f]{64}$/);
+  await expect(page.getByText("Resolution candidate from Command Center", { exact: true })).toBeVisible();
+  await expect(page.getByText("Opened from Command Center", { exact: true })).toBeVisible();
+
   const unclearedReceipt = page.getByRole("heading", {
     level: 3,
     name: advertiserName,
@@ -85,14 +95,22 @@ test("owner completes a paid postcard sale through the real UI", async ({ page }
   await clearanceForm.getByRole("button", { name: "Record receipt clearance" }).click();
   await expect(clearanceForm.getByRole("status")).toContainText("Payment receipt cleared");
 
-  await page.reload();
+  await page.goto("/dashboard");
+  const allocationAttention = page.getByText("Receipt allocation required", { exact: true })
+    .locator("xpath=ancestor::li[1]")
+    .filter({ hasText: campaignName });
+  const allocationLink = allocationAttention.getByRole("link", { name: /Open Payments/ });
+  await expect(allocationLink).toHaveAttribute("href", /^\/payments\?focus=ccn1_[0-9a-f]{64}$/);
+  await allocationLink.click();
+  await expect(page).toHaveURL(/\/payments\?focus=ccn1_[0-9a-f]{64}$/);
+
   const clearedReceipt = page.getByRole("heading", {
     level: 3,
     name: advertiserName,
     exact: true,
   }).locator("xpath=ancestor::article[1]");
   const allocationForm = clearedReceipt.getByRole("heading", { name: "Allocate receipt to placement requirement" }).locator("..");
-  await allocationForm.getByLabel("Placement requirement").selectOption({ index: 1 });
+  await expect(allocationForm.getByLabel("Placement requirement")).not.toHaveValue("");
   await allocationForm.getByLabel("Allocation amount").fill("100.00");
   await allocationForm.getByRole("button", { name: "Allocate payment" }).click();
   await expect(allocationForm.getByRole("status")).toContainText("Payment allocated to the placement");
@@ -114,4 +132,17 @@ test("owner completes a paid postcard sale through the real UI", async ({ page }
   await expect(soldSlot.getByText(`${advertiserName} owns Slot 1.`)).toBeVisible();
   await expect(soldSlot.getByText("Placement Confirmed · Slot Sold · Opportunity Won")).toBeVisible();
   await expect(soldSlot.getByRole("link", { name: "obtain or complete artwork" })).toHaveAttribute("href", "/artwork");
+});
+
+test("owner can reach the selected Organization timezone correction screen", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/organizations/settings#timezone");
+
+  await expect(page.getByRole("heading", { level: 1, name: "Organization Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Timezone" })).toBeVisible();
+  const timezone = page.getByLabel("IANA timezone");
+  await expect(timezone).toHaveValue("America/New_York");
+  await page.getByRole("button", { name: "Save timezone" }).click();
+  await expect(page.getByRole("status")).toContainText("Timezone already set");
+  await expect(page.getByRole("button", { name: "Timezone saved" })).toBeDisabled();
 });

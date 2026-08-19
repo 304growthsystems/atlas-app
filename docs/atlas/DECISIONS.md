@@ -51,3 +51,14 @@ The Command Center's bounded upcoming production window is the next seven dates 
 selected Organization's valid IANA timezone. This transparent operator policy is not a
 severity score. Invalid timezone configuration emits one role-safe blocker instead of
 allowing server/browser-local date guesses.
+
+## 2026-08-19: Focus references are locators, not capabilities
+
+Record-specific Command Center destinations may use a domain-specific resolver over an
+opaque `ccn1_` reference only when PostgreSQL rechecks current selected-Organization
+visibility and actionability. The reference grants no authority and stale, forged, foreign,
+or resolved references return no destination. Singleton selected-Organization configuration,
+such as timezone, uses a stable route with server-derived Organization context instead of an
+opaque record key. This is a narrow navigation pattern, not a universal routing framework.
+Mutation forms for singleton configuration may carry an opaque render-time context key to
+detect selected-Organization changes across tabs; the server still derives all authority.

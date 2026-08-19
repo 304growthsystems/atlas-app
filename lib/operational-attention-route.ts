@@ -29,7 +29,7 @@ export const FINANCIAL_ACTION_CODES = [
 
 export type OperationalAttentionRoute = {
   href: string;
-  label: "Review" | "View Campaign" | "Open Artwork" | "Open Payments";
+  label: "Review" | "View Campaign" | "Open Artwork" | "Open Payments" | "Manage Timezone";
 };
 
 const CAMPAIGN_CODE_SET = new Set<string>(CAMPAIGN_ACTION_CODES);
@@ -40,9 +40,18 @@ const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export function getOperationalAttentionRoute(
   attention: Pick<
     OperationalAttention,
-    "actionCode" | "canAct" | "subject" | "navigationKey"
+    "actionCode" | "canAct" | "conditionCode" | "subject" | "navigationKey"
   >,
 ): OperationalAttentionRoute | null {
+  if (attention.conditionCode === "organization_timezone_invalid"
+    && attention.actionCode === "system_investigate"
+    && attention.canAct) {
+    return {
+      href: "/organizations/settings#timezone",
+      label: "Manage Timezone",
+    };
+  }
+
   if (CAMPAIGN_CODE_SET.has(attention.actionCode)) {
     const campaignId = attention.subject.campaignId;
     if (!campaignId || !CANONICAL_UUID.test(campaignId)) return null;
@@ -65,8 +74,9 @@ export function getOperationalAttentionRoute(
 
   if (FINANCIAL_CODE_SET.has(attention.actionCode)) {
     if (!attention.canAct) return null;
+    if (!/^ccn1_[0-9a-f]{64}$/.test(attention.navigationKey)) return null;
     return {
-      href: "/payments",
+      href: `/payments?focus=${attention.navigationKey}`,
       label: "Open Payments",
     };
   }

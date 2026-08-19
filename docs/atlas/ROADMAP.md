@@ -13,20 +13,22 @@
 - Authoritative attention hardening with lineage-bound correlation, organization-local
   urgency, fail-closed Task sensitivity, focused Artwork navigation, and defensible
   complete-window empty semantics.
+- Command Center resolution paths with selected-Organization Payment focus, exact timezone
+  correction, opaque route references, and fail-closed stale/tampered navigation.
 
 ## Recommended next
 
-Complete focused operator destinations where the authoritative domain can identify the
-exact safe target, especially payment receipt clearance/allocation and organization
-timezone settings. Extend the presentation-safe navigation-reference pattern now used by
-Artwork; do not use attention or correlation keys in URLs. Keep this a
-destination/security milestone, not printer, package, CRM, or notification expansion.
-Expand the upcoming window beyond Campaign publication dates only when an authoritative
-domain date and organization-local urgency contract are both proven.
+Harden Organization onboarding and configuration integrity. Require an explicit valid IANA
+timezone when an owner creates an Organization, preserve compatibility for trusted local
+bootstrap tooling, and audit other silently defaulted Organization settings before adding
+broader administration UI. Keep selected-Organization authority in PostgreSQL and do not
+turn this into a generic settings framework.
 
 ## Later, not implied by the active milestone
 
 - Production closeout and renewal behavior after validated printer/delivery evidence.
+- Expand the upcoming window beyond Campaign publication dates only when an authoritative
+  domain date and organization-local urgency contract are both proven.
 - Additional service-domain attention only as authoritative workflows support it.
 - External automation and integrations through explicit contracts.
 - Client-facing experiences and broader business capabilities after separate product,

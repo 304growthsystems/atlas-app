@@ -10,6 +10,7 @@ import { WaivePaymentRequirementForm } from "@/components/payments/waive-payment
 import { ConfirmSaleForm } from "@/components/campaigns/confirm-sale-form";
 import {
   loadFinancialManagementPageData,
+  loadPaymentNavigationFocus,
   type FinancialManagementSummary,
   type PlacementFinancialStatusViewModel,
   type ReceiptViewModel,
@@ -152,14 +153,59 @@ function canRenderAllocationReversalControl(row: AllocationViewModel): boolean {
     && isCanonicalUuid(row.paymentAllocationId);
 }
 
-export default async function PaymentsPage() {
+export default async function PaymentsPage({
+  searchParams = Promise.resolve({}),
+}: {
+  searchParams?: Promise<{ focus?: string | string[] }>;
+} = {}) {
+  const query = await searchParams;
   const page = await loadFinancialManagementPageData();
+  const requestedFocus = typeof query.focus === "string"
+    && /^ccn1_[0-9a-f]{64}$/.test(query.focus) ? query.focus : null;
+  const resolvedFocus = requestedFocus
+    ? await loadPaymentNavigationFocus(requestedFocus)
+    : null;
+  const focusedPlacement = resolvedFocus
+    && page.placements.some((row) => row.placementId === resolvedFocus.placementId)
+    ? resolvedFocus.placementId
+    : null;
+  const availableReceiptIds = new Set(page.receipts.map((row) => row.receiptId));
+  const focusedReceiptIds = new Set(
+    resolvedFocus?.receiptIds.filter((receiptId) => availableReceiptIds.has(receiptId)) ?? [],
+  );
+  const focusedPlacementRow = focusedPlacement
+    ? page.placements.find((row) => row.placementId === focusedPlacement) ?? null
+    : null;
+  const focusControlsRemainEligible = resolvedFocus?.actionCode === "financial_receipt_clear"
+    ? resolvedFocus.receiptIds.every((receiptId) => {
+      const row = page.receipts.find((receipt) => receipt.receiptId === receiptId);
+      return row ? canRenderClearanceControl(row) : false;
+    })
+    : resolvedFocus?.actionCode === "financial_receipt_allocate"
+      ? resolvedFocus.receiptIds.every((receiptId) => {
+        const row = page.receipts.find((receipt) => receipt.receiptId === receiptId);
+        if (!row) return false;
+        const options = buildAllocationPlacementOptions(row, page.placements);
+        return canRenderAllocationControl(row, options)
+          && options.some((option) => option.placementId === focusedPlacement);
+      })
+      : resolvedFocus?.actionCode === "financial_requirement_create"
+        ? focusedPlacementRow !== null && canRenderRequirementControl(focusedPlacementRow)
+        : resolvedFocus?.actionCode === "financial_resolve";
+  const focusAvailable = focusedPlacement !== null
+    && focusedReceiptIds.size === (resolvedFocus?.receiptIds.length ?? 0)
+    && focusControlsRemainEligible === true;
   const advertiserOptionCount = page.advertiserOptions.length;
 
   return (
     <>
       <ApplicationHeader title="Payments" />
       <PageContainer>
+        {requestedFocus && !focusAvailable ? (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+            The focused payment item is no longer available in this workspace.
+          </p>
+        ) : null}
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" aria-labelledby="payments-overview">
           <h2 id="payments-overview" className="text-lg font-bold text-slate-900">Financial management overview</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
@@ -183,8 +229,18 @@ export default async function PaymentsPage() {
                 const isHistorical = historicalPlacementStatuses.has(row.placementStatus);
 
                 return (
-                  <li key={row.placementId} className="rounded-xl border border-slate-200 p-4">
+                  <li
+                    key={row.placementId}
+                    className={focusAvailable && row.placementId === focusedPlacement
+                      ? "rounded-xl border border-amber-400 bg-amber-50/40 p-4 ring-2 ring-amber-200"
+                      : "rounded-xl border border-slate-200 p-4"}
+                  >
                     <article>
+                      {focusAvailable && row.placementId === focusedPlacement ? (
+                        <p className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-amber-800">
+                          Opened from Command Center
+                        </p>
+                      ) : null}
                       <h3 className="text-base font-semibold text-slate-900">
                         {row.advertiserName} · {row.campaignName} · Slot {row.slotIdentifier}
                       </h3>
@@ -287,8 +343,18 @@ export default async function PaymentsPage() {
               {page.receipts.map((row) => {
                 const placementOptions = buildAllocationPlacementOptions(row, page.placements);
                 return (
-                  <li key={row.receiptId} className="rounded-xl border border-slate-200 p-4">
+                  <li
+                    key={row.receiptId}
+                    className={focusAvailable && focusedReceiptIds.has(row.receiptId)
+                      ? "rounded-xl border border-amber-400 bg-amber-50/40 p-4 ring-2 ring-amber-200"
+                      : "rounded-xl border border-slate-200 p-4"}
+                  >
                     <article>
+                      {focusAvailable && focusedReceiptIds.has(row.receiptId) ? (
+                        <p className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-amber-800">
+                          Resolution candidate from Command Center
+                        </p>
+                      ) : null}
                       <h3 className="text-base font-semibold text-slate-900">{row.advertiserName}</h3>
                       <dl className="mt-3 grid gap-3 text-sm text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
                         <div>
@@ -335,6 +401,11 @@ export default async function PaymentsPage() {
                           formattedRemainingAllocatable={row.remainingAllocatable.formatted}
                           receiptCleared={row.cleared}
                           placementOptions={placementOptions}
+                          initialPlacementId={focusAvailable
+                            && focusedReceiptIds.has(row.receiptId)
+                            && resolvedFocus?.actionCode === "financial_receipt_allocate"
+                            ? focusedPlacement
+                            : undefined}
                         />
                       )}
                       {shouldShowNoEligiblePlacementMessage(row, placementOptions) && (

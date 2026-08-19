@@ -91,7 +91,8 @@ describe("Service Operational Attention section", () => {
     expect(html).toContain("2 days overdue · 2026-08-12");
     expect(html).toContain("Due today · 2026-08-14");
     expect(html).toContain("Next action: Correct the service attention configuration");
-    expect(html).toContain("Blocked here: no in-app destination is available.");
+    expect(html).toContain('href="/organizations/settings#timezone"');
+    expect(html).toContain("Manage Timezone");
   });
 
   it("shows the healthy empty state without client-side role guessing", () => {

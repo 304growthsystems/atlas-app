@@ -949,6 +949,25 @@ export type ActionState = {
   values?: Record<string, string | boolean>;
 };
 
+export const organizationTimezoneSchema = z.object({
+  contextKey: z
+    .string()
+    .regex(/^ccn1_[0-9a-f]{64}$/),
+  expectedTimezone: z
+    .string()
+    .min(1, "The current timezone is required.")
+    .max(100, "The current timezone is invalid."),
+  timezone: z
+    .string()
+    .trim()
+    .min(1, "Timezone is required.")
+    .max(100, "Timezone must be 100 characters or fewer.")
+    .regex(
+      /^[A-Za-z][A-Za-z0-9_+\-/]*$/,
+      "Enter a canonical IANA timezone such as America/New_York.",
+    ),
+}).strict();
+
 function safeIssueMessage(issue: z.core.$ZodIssue): string {
   if (issue.code === "unrecognized_keys") return "Unrecognized field.";
   if (

@@ -225,6 +225,18 @@ export interface FinancialManagementPageData {
   emptyState: FinancialManagementEmptyState;
 }
 
+export type PaymentNavigationActionCode =
+  | "financial_requirement_create"
+  | "financial_receipt_clear"
+  | "financial_receipt_allocate"
+  | "financial_resolve";
+
+export interface PaymentNavigationFocus {
+  actionCode: PaymentNavigationActionCode;
+  placementId: string;
+  receiptIds: string[];
+}
+
 const PLACEMENT_FINANCIAL_KEYS = [
   "placement_id",
   "advertiser_id",
@@ -286,6 +298,14 @@ const ALLOCATION_SUMMARY_KEYS = [
 ] as const;
 
 const ADVERTISER_OPTION_KEYS = ["advertiser_id", "advertiser_name"] as const;
+const PAYMENT_NAVIGATION_KEYS = ["action_code", "placement_id", "receipt_id"] as const;
+const PAYMENT_NAVIGATION_ACTIONS = new Set<PaymentNavigationActionCode>([
+  "financial_requirement_create",
+  "financial_receipt_clear",
+  "financial_receipt_allocate",
+  "financial_resolve",
+]);
+const COMMAND_CENTER_NAVIGATION_KEY = /^ccn1_[0-9a-f]{64}$/;
 
 const PAYMENT_METHOD_SET = new Set<PaymentMethod>(paymentMethods);
 const PLACEMENT_STATUS_SET = new Set<PlacementStatus>(placementStatuses);
@@ -818,4 +838,68 @@ export async function loadFinancialManagementPageData(): Promise<FinancialManage
     canConfirmSales:
       membership.role === "owner" || membership.role === "administrator",
   };
+}
+
+export async function loadPaymentNavigationFocus(
+  navigationKey: string,
+): Promise<PaymentNavigationFocus | null> {
+  if (!COMMAND_CENTER_NAVIGATION_KEY.test(navigationKey)) return null;
+
+  const { supabase, organizationId, membership } = await getCurrentContext();
+  if (!canViewCampaignFinancials(membership.role)) {
+    redirect("/payments?error=unauthorized");
+  }
+
+  const rows = requireQueryArrayData(
+    "payment navigation focus",
+    await supabase.rpc("resolve_command_center_payment_navigation", {
+      p_org_id: organizationId,
+      p_navigation_key: navigationKey,
+    }),
+  );
+  if (rows.length === 0) return null;
+  if (rows.length > 2000) {
+    throw new ApplicationQueryError("payment navigation focus");
+  }
+
+  let actionCode: PaymentNavigationActionCode | null = null;
+  let placementId: string | null = null;
+  const receiptIds = new Set<string>();
+
+  for (const value of rows) {
+    if (!hasExactOwnDataKeys(value, PAYMENT_NAVIGATION_KEYS)
+      || !PAYMENT_NAVIGATION_ACTIONS.has(value.action_code as PaymentNavigationActionCode)
+      || !isCanonicalUuid(value.placement_id)
+      || !(value.receipt_id === null || isCanonicalUuid(value.receipt_id))) {
+      throw new ApplicationQueryError("payment navigation focus");
+    }
+
+    const rowAction = value.action_code as PaymentNavigationActionCode;
+    if ((actionCode !== null && actionCode !== rowAction)
+      || (placementId !== null && placementId !== value.placement_id)) {
+      throw new ApplicationQueryError("payment navigation focus");
+    }
+    if ((rowAction === "financial_receipt_clear"
+      || rowAction === "financial_receipt_allocate") && value.receipt_id === null) {
+      throw new ApplicationQueryError("payment navigation focus");
+    }
+    if (rowAction !== "financial_receipt_clear"
+      && rowAction !== "financial_receipt_allocate"
+      && value.receipt_id !== null) {
+      throw new ApplicationQueryError("payment navigation focus");
+    }
+    if (value.receipt_id !== null && receiptIds.has(value.receipt_id)) {
+      throw new ApplicationQueryError("payment navigation focus");
+    }
+
+    actionCode = rowAction;
+    placementId = value.placement_id;
+    if (value.receipt_id !== null) receiptIds.add(value.receipt_id);
+  }
+
+  if (actionCode === null || placementId === null) {
+    throw new ApplicationQueryError("payment navigation focus");
+  }
+
+  return { actionCode, placementId, receiptIds: [...receiptIds] };
 }

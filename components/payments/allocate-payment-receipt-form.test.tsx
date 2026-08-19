@@ -25,6 +25,7 @@ vi.mock("next/navigation", () => ({
 
 import {
   AllocatePaymentReceiptForm,
+  type AllocatePaymentReceiptFormProps,
   performAllocatePaymentReceiptOperation,
   resolveAllocationAttemptOperationId,
   validateAllocatePaymentReceiptSubmission,
@@ -63,7 +64,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function renderForm(overrides: Partial<typeof props> = {}) {
+function renderForm(overrides: Partial<AllocatePaymentReceiptFormProps> = {}) {
   return render(<AllocatePaymentReceiptForm {...props} {...overrides} />);
 }
 
@@ -119,6 +120,28 @@ describe("AllocatePaymentReceiptForm rendering", () => {
 
     rerender(<AllocatePaymentReceiptForm {...props} receiptCleared={true} />);
     expect(screen.queryByText("This allocation will not count toward payment satisfaction until the receipt is cleared.")).toBeNull();
+  });
+
+  it("accepts only an eligible trusted initial Placement selection", () => {
+    const { rerender } = renderForm({
+      initialPlacementId: props.placementOptions[1].placementId,
+    });
+    expect((screen.getByRole("combobox", { name: /Placement requirement/i }) as HTMLSelectElement).value)
+      .toBe(props.placementOptions[1].placementId);
+
+    rerender(<AllocatePaymentReceiptForm
+      {...props}
+      initialPlacementId={props.placementOptions[0].placementId}
+    />);
+    expect((screen.getByRole("combobox", { name: /Placement requirement/i }) as HTMLSelectElement).value)
+      .toBe(props.placementOptions[0].placementId);
+
+    rerender(<AllocatePaymentReceiptForm
+      {...props}
+      initialPlacementId="00000000-0000-4000-8000-000000000999"
+    />);
+    expect((screen.getByRole("combobox", { name: /Placement requirement/i }) as HTMLSelectElement).value)
+      .toBe("");
   });
 });
 
