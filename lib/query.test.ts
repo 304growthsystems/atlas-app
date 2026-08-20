@@ -130,19 +130,14 @@ describe("getArtworkWorkspace", () => {
     expect(assetSelect).not.toContain("sha256_checksum");
   });
 
-  it("queries only organization-scoped membership role/status fields and never queries profiles", async () => {
-    const { supabase, records } = arrangeSupabase();
+  it("uses only the narrow attribution RPC and never reads Membership or Profile tables", async () => {
+    const { supabase, records, rpcRecords } = arrangeSupabase();
 
     await getArtworkWorkspace({ supabase, organizationId, membership });
 
-    const membershipRecord = records.find((record) => record.table === "organization_memberships");
-    expect(membershipRecord?.select).toBe("id,role,status");
-    expect(membershipRecord?.eq).toContainEqual(["organization_id", organizationId]);
-    expect(membershipRecord?.select).not.toContain("user_id");
-    expect(membershipRecord?.select).not.toContain("profiles(");
-    expect(membershipRecord?.select).not.toContain("display_name");
-    expect(membershipRecord?.select).not.toContain("email");
+    expect(records.some((record) => record.table === "organization_memberships")).toBe(false);
     expect(records.some((record) => record.table === "profiles")).toBe(false);
+    expect(rpcRecords.some((record) => record.functionName === displayRpcName)).toBe(true);
   });
 
   it("calls the narrow RPC with the trusted organization and deduplicated relationship membership IDs", async () => {
@@ -203,7 +198,6 @@ describe("getArtworkWorkspace", () => {
           { membership_id: "membership-owner", display_name: "Ada Artist", membership_status: "active" },
           { membership_id: "membership-sales", display_name: "Byron Buyer", membership_status: "active" },
           { membership_id: "membership-designer", display_name: "Dana Designer", membership_status: "active" },
-          { membership_id: "membership-not-requested", display_name: "Cross Attached", membership_status: "active" },
         ], error: null },
       },
     });
@@ -215,11 +209,47 @@ describe("getArtworkWorkspace", () => {
     expect(item.assignee).toBe("Byron Buyer");
     expect(item.package?.currentVersion?.submitter).toBe("Dana Designer");
     const serialized = JSON.stringify(workspace);
-    expect(serialized).not.toContain("Cross Attached");
     expect(serialized).not.toContain("membership-");
     expect(serialized).not.toContain("user-");
     expect(serialized).not.toContain("profile");
     expect(serialized).not.toContain("email");
+  });
+
+  it.each([
+    ["UUID", "20000000-0000-4000-8000-000000000001"],
+    ["email", "private@example.com"],
+    ["internal token", "membership_id secret"],
+    ["Storage locator", "artwork-assets/private"],
+    ["markup", "<unsafe>"],
+  ])("redacts %s-shaped attribution display names", async (_label, displayName) => {
+    const { supabase } = arrangeSupabase({
+      rpc: {
+        [displayRpcName]: { data: [{
+          membership_id: "membership-owner",
+          display_name: displayName,
+          membership_status: "active",
+        }], error: null },
+      },
+    });
+
+    const workspace = await getArtworkWorkspace({ supabase, organizationId, membership });
+    expect(workspace.placements[0].package?.requestedBy).toBe("Unavailable member");
+    expect(JSON.stringify(workspace)).not.toContain(displayName);
+  });
+
+  it.each([
+    [{ membership_id: "membership-owner", display_name: 42, membership_status: "active" }],
+    [{ membership_id: "membership-owner", display_name: "Owner", membership_status: "unknown" }],
+    [{ membership_id: "membership-owner", display_name: "Owner", membership_status: ["active"] }],
+    [{ membership_id: "membership-owner", display_name: "Owner", membership_status: "active", user_id: "private" }],
+    [{ membership_id: "membership-not-requested", display_name: "Owner", membership_status: "active" }],
+  ])("fails closed on malformed or expanded attribution rows %#", async (row) => {
+    const { supabase } = arrangeSupabase({
+      rpc: { [displayRpcName]: { data: [row], error: null } },
+    });
+
+    await expect(getArtworkWorkspace({ supabase, organizationId, membership }))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
   });
 
   it("uses Former member for inactive membership and Unavailable member for missing RPC rows", async () => {
@@ -291,18 +321,6 @@ describe("getArtworkWorkspace", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { supabase } = arrangeSupabase({
       tables: { campaigns: { data: null, error: { code: "PGRST", message: "broken" } } },
-    });
-
-    await expect(getArtworkWorkspace({ supabase, organizationId, membership }))
-      .rejects.toBeInstanceOf(ApplicationQueryError);
-
-    consoleError.mockRestore();
-  });
-
-  it("propagates membership query failures through the safe query error", async () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { supabase } = arrangeSupabase({
-      tables: { organization_memberships: { data: null, error: { code: "PGRST", message: "membership query failed" } } },
     });
 
     await expect(getArtworkWorkspace({ supabase, organizationId, membership }))

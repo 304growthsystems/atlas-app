@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, createOrganization, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reserveSlot, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, createOrganization, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reserveSlot, reviewCurrentArtworkVersion, setActiveOrganization, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -150,6 +150,65 @@ describe("createOrganization", () => {
     expect(mocks.redirect).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
+});
+
+describe("setActiveOrganization", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("switches through only an opaque self-choice key", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    mocks.createClient.mockResolvedValue({ rpc });
+    const form = new FormData();
+    const organizationKey = `org1_${"a".repeat(64)}`;
+    form.set("organizationKey", organizationKey);
+
+    await setActiveOrganization({}, form);
+
+    expect(rpc).toHaveBeenCalledWith("set_active_organization_by_key", {
+      p_organization_key: organizationKey,
+    });
+    expect(rpc).not.toHaveBeenCalledWith("set_active_organization", expect.anything());
+    expect(mocks.redirect).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("rejects raw UUID and malformed choices before creating a client", async () => {
+    const form = new FormData();
+    form.set("organizationKey", "20000000-0000-4000-8000-000000000001");
+    await expect(setActiveOrganization({}, form)).resolves.toEqual({
+      message: "Select a valid organization.",
+    });
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("redacts authoritative selection failures", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "42501", message: "INVALID_ACTIVE_ORGANIZATION: private membership detail" },
+    });
+    mocks.createClient.mockResolvedValue({ rpc });
+    const form = new FormData();
+    form.set("organizationKey", `org1_${"a".repeat(64)}`);
+    const result = await setActiveOrganization({}, form);
+    expect(result.message).toBe("You are not authorized to perform this action.");
+    expect(JSON.stringify(result)).not.toContain("private membership detail");
+    consoleError.mockRestore();
+  });
+
+  it.each([null, false, "true", { selected: true }])(
+    "fails closed when the selection result is malformed: %#",
+    async (data) => {
+      const rpc = vi.fn().mockResolvedValue({ data, error: null });
+      mocks.createClient.mockResolvedValue({ rpc });
+      const form = new FormData();
+      form.set("organizationKey", `org1_${"a".repeat(64)}`);
+
+      await expect(setActiveOrganization({}, form)).resolves.toEqual({
+        message: "The organization selection could not be verified. Please try again.",
+      });
+      expect(mocks.redirect).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("reserveSlot", () => {

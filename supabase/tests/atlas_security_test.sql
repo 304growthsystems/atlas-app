@@ -14,7 +14,7 @@ select policies_are('public','campaign_slots',array['slots_select_selected_inter
 select policies_are('public','opportunities',array[]::text[],'opportunities have no broad browser policies');
 select policies_are('public','placements',array[]::text[],'placements have no broad browser policies');
 select policies_are('public','audit_events',array['audit_select_admin'],'audit append-only');
-select policies_are('public','organization_memberships',array['memberships_select_internal'],'memberships cannot self-elevate');
+select policies_are('public','organization_memberships',array[]::text[],'memberships have no browser read policy');
 select policies_are('public','profiles',array['profiles_select_self','profiles_update_self'],'profiles expose self');
 select has_function('public','create_advertiser_with_details',array['uuid','jsonb'],'advertiser RPC');
 select has_function('public','set_active_organization',array['uuid'],'active org RPC');
@@ -56,7 +56,7 @@ select function_privs_are('public','reserve_campaign_slot',array['uuid','uuid','
 -- Structural privilege assertions: externally callable RPCs are authenticated-only.
 select ok(not pg_temp.public_can_execute('public.set_active_organization(uuid)'::regprocedure),'PUBLIC cannot execute active-org RPC');
 select ok(not has_function_privilege('anon','public.set_active_organization(uuid)','EXECUTE'),'anon cannot execute active-org RPC');
-select ok(has_function_privilege('authenticated','public.set_active_organization(uuid)','EXECUTE'),'authenticated can execute active-org RPC');
+select ok(not has_function_privilege('authenticated','public.set_active_organization(uuid)','EXECUTE'),'authenticated cannot execute raw-ID active-org RPC');
 select ok(not pg_temp.public_can_execute('public.create_organization_with_owner(text)'::regprocedure),'PUBLIC cannot execute onboarding RPC');
 select ok(not has_function_privilege('anon','public.create_organization_with_owner(text)','EXECUTE'),'anon cannot execute onboarding RPC');
 select ok(has_function_privilege('authenticated','public.create_organization_with_owner(text)','EXECUTE'),'authenticated can execute onboarding RPC');
@@ -155,8 +155,8 @@ select throws_ok($$update public.advertisers set name='Attack' where id='4000000
 select throws_ok($$delete from public.advertisers where id='40000000-0000-0000-0000-000000000002'$$,'42501',null,'cross-organization direct DELETE denied');
 select throws_ok($$update public.organization_memberships set role='owner' where id='30000000-0000-0000-0000-000000000001'$$,'42501',null,'self-role elevation denied');
 select throws_ok($$select public.create_organization_with_owner('Repeat')$$,'42501','ONBOARDING_ALREADY_COMPLETE','repeat onboarding denied');
-select throws_ok($$select public.set_active_organization('20000000-0000-0000-0000-000000000002')$$,'42501','INVALID_ACTIVE_ORGANIZATION','invalid active organization denied');
-select throws_ok($$select public.set_active_organization('20000000-0000-0000-0000-000000000003')$$,'42501','INVALID_ACTIVE_ORGANIZATION','archived organization selection denied');
+select throws_ok($$select public.set_active_organization_by_key('20000000-0000-0000-0000-000000000002')$$,'22023','INVALID_ACTIVE_ORGANIZATION','raw UUID active organization input is denied');
+select throws_ok($$select public.set_active_organization_by_key('org1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')$$,'42501','INVALID_ACTIVE_ORGANIZATION','forged opaque organization selection is denied');
 select results_eq($$select count(*)::bigint from public.advertisers where organization_id='20000000-0000-0000-0000-000000000003'$$,array[0::bigint],'archived organization read denied');
 select throws_ok($$select public.create_advertiser_with_details('20000000-0000-0000-0000-000000000003','{}'::jsonb)$$,'42501','NOT_AUTHORIZED','archived organization mutation denied');
 select throws_ok($$select public.create_advertiser_with_details('20000000-0000-0000-0000-000000000001',jsonb_build_object('name','Email Bad','category','Dental','contact_name','Person','email','bad @example.com','phone','','address_line_1','1 Main','city','Town','state','WV','postal_code','26000'))$$,'22023','INVALID_CONTACT_EMAIL','RPC rejects malformed email and rolls back advertiser aggregate');

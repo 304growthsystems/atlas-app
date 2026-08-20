@@ -6,12 +6,13 @@ transcript or duplicate changelog.
 ## Current state
 
 - Branch: `feature/client-operations`
-- Accepted predecessor: `f28c516 feat: harden organization onboarding`
+- Accepted predecessor: `ece2130 feat: link renewal opportunities to reservations`.
 - Renewal milestone: `b55d8e4 feat: add renewal candidate workflow`.
 - Service milestone: `053a178 feat: complete client service operations acceptance`.
 - Browser baseline: `af87b62 fix: restore full Atlas browser acceptance`.
 - Onboarding milestone: `f28c516 feat: harden organization onboarding`.
-- Current milestone: [Renewal Reservation Linkage V1](ACTIVE_MILESTONE.md), completed by the
+- Renewal linkage milestone: `ece2130 feat: link renewal opportunities to reservations`.
+- Current milestone: [Membership Read Boundary V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -77,8 +78,22 @@ to Playwright, and never printed or persisted. The accepted Chromium suite passe
 Onboarding, Paid Sale,
 Artwork, Production, Closeout, Renewal, and Client Service operations.
 
-The next milestone is the controlled Pilot Readiness audit and one safe blocker. Inspect initial
-Owner/Admin setup, memberships, selected-Organization consistency, first Client and Service setup,
-required configuration, role-safe visibility, and empty-state guidance. Resolve only the single
-highest-value blocker supported by existing product/security policy; park ownership transfer or
-membership-policy redesign if authority remains undecided.
+The controlled Pilot Readiness audit found Organization onboarding, atomic first Owner creation,
+timezone confirmation, first Client creation, selected-Organization context, and local browser
+bootstrap already complete. It found and repaired a higher-severity Membership read boundary:
+application roles now have no direct Membership table access, selected context is caller-only,
+Organization choices use opaque per-user keys, and Artwork attribution is role/lineage-bound.
+
+Final Membership-boundary validation passed: clean Supabase reset; all 55 pgTAP files with 5,624
+assertions; all 98 Vitest files with 3,062 tests; ESLint; TypeScript; production build; the dedicated
+two-session Membership/Organization archive race; Artwork and Renewal concurrency; and all 12
+secure Chromium journeys. The protected general concurrency harness still rejects the safe
+`RESERVATION_CONCURRENT_STATE_CHANGE` loser from its Campaign-transition race because its unchanged
+allowlist recognizes only `RESERVATION_UNAVAILABLE`. Do not absorb that Community Connect-owned
+harness edit into another milestone; reconcile its accepted loser tokens in its owning workstream.
+
+The next implementation-ready blocker is the missing Service Catalog UI. PostgreSQL, DAL, and
+Server Actions already authorize Owner/Administrator lifecycle and Sales Manager Draft creation,
+but no route lets a new operator create and activate the first Service Definition. Membership
+invitation/acceptance, role mutation, removal/history, first Administrator continuity, ownership
+transfer, and a generic readiness checklist remain parked pending explicit product/security policy.

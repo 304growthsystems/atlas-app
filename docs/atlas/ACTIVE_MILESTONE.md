@@ -1,64 +1,51 @@
-# Active Milestone: Renewal Reservation Linkage V1
+# Active Milestone: Membership Read Boundary V1
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Carry a deliberate renewal Opportunity from completed Campaign history into the established
-slot-reservation and paid-sale workflow without creating a duplicate Opportunity, changing
-unselected sales work, or copying prior lifecycle evidence.
+Close the controlled-pilot identity exposure that allowed an authenticated internal user to read
+raw Membership rows for every Organization they belonged to, regardless of selected-Organization
+context or documented member-view role.
 
 ## Authoritative contract
 
-The existing four-argument reservation RPC remains the general no-context path. It creates a new
-Opportunity only when PostgreSQL confirms that no eligible active Opportunity exists for the
-Advertiser and target Campaign. A separate replay-safe overload accepts opaque Opportunity and
-Advertiser keys plus an operation identity. It locks and revalidates the actor Profile and Membership, active assignee,
-Advertiser, selling Campaign, available slot, category compatibility, and selected Opportunity
-before creating one Placement and advancing that exact renewal Opportunity to `reserved`.
+Application roles have no direct `organization_memberships` table privilege or RLS policy. A
+caller resolves only their active selected internal Membership through a no-argument PostgreSQL
+projection. Onboarding and Organization selection consume a separate self-only choice projection;
+its browser values are deterministic per-user opaque keys, not Organization UUIDs.
 
-Owners, Administrators, and Sales Managers may select Organization-scoped eligible Opportunities.
-Salespeople may read and reserve only their assigned eligible Opportunity; they cannot use the
-general reservation path. PostgreSQL enforces at most one active Placement per renewal Opportunity
-without changing the accepted multi-slot general-sale model.
-Unselected Opportunities remain unchanged, and immutable source Campaign/Placement lineage remains
-terminal.
+The opaque selection command safely restores a missing Profile for an existing internal member,
+denies archived Profiles, and serializes the caller Profile, target Organization, and Membership
+before revalidating authority and changing selection.
+The former raw-UUID selection command is no longer executable by authenticated callers.
 
-Selected reservation operations use a private immutable replay ledger and request fingerprint.
-Exact retries return the historical success, changed reuse conflicts, and competing reservations
-cannot attach the Opportunity or slot twice. The private helper, ledger, and unredacted legacy sale
-projection are not executable or readable by application roles.
+Artwork presentation no longer reads Membership rows. Its existing display-name projection is
+restricted by documented role scope: Owner/Administrator may resolve same-Organization members,
+Sales Manager only the sales team, and Salesperson/Designer only identities in their authorized
+Artwork lineage. It returns no user ID, email, or role, and malformed or identifier-shaped
+presentation values fail closed or render as neutral labels.
 
 ## Operator experience
 
-An active renewal Opportunity now opens Campaign selection using only opaque references. Reserved
-Pipeline work resolves one opaque Campaign navigation key server-side to continue the exact sale.
-The
-target Campaign reservation form preselects exactly one eligible Opportunity, requires explicit
-human selection when several are eligible, and explains that alternatives remain unchanged. When
-none are eligible, the established direct-reservation behavior remains available.
-
-After reservation, Pipeline shows that work has entered the Campaign sale workflow. The Campaign
-page exposes sale pricing needed to reserve but PostgreSQL strips printing and postage cost inputs
-from Sales Manager and Salesperson projections. Existing payment, confirmation, Artwork,
-production, fulfillment, and closeout workflows remain the next authoritative steps.
+Auth-only users still reach first-run onboarding. Existing internal Memberships reach Organization
+selection, external-only Memberships receive the established safe workspace denial, and valid
+multi-Organization operators switch through named opaque choices. Current workspace consumers keep
+the established server context shape, so downstream selected-Organization behavior is unchanged.
 
 ## Acceptance
 
-Focused pgTAP proves zero/one/many behavior, selected-Organization and role isolation, assigned
-Salesperson scope, stale/foreign/mismatched rejection, exact replay, immutable evidence, unique
-active Placement linkage, unselected preservation, source-history isolation, and financial
-redaction. The dedicated harness races competing renewal creation, renewal creation against a
-general reservation, and competing selected reservations while proving lock-order safety and
-cleanup.
+Focused pgTAP proves zero direct Membership policies/grants, exact RPC ACLs, internal/external,
+multi-Membership, inactive and missing Profile behavior, inactive Membership/Organization,
+forged/foreign/raw choice rejection, selected context, and the full role/lineage attribution
+matrix. A dedicated two-session harness proves selection fails closed when Membership or
+Organization archival wins the race. Application tests prove strict DTO parsing, all routing
+branches, safe disambiguated labels, opaque DOM values, safe error redaction, and no Membership
+table fallback. Real Chromium acceptance switches a local Owner between two Organizations and
+verifies neither Organization nor Membership UUID appears in selector markup.
 
-Real Chromium acceptance starts from a completed Campaign, creates the renewal Opportunity, opens
-the target Campaign through opaque navigation, reserves the target slot against that same lineage,
-and creates the new Placement's payment requirement. The source sale stays completed and no prior
-Artwork or financial evidence is copied.
+## Parked
 
-## Out of scope
-
-No automatic Opportunity merge or loss transition, multi-Placement package-sale redesign,
-historical evidence copy, second reservation architecture, external renewal automation, or broader
-Pipeline taxonomy was introduced.
+Invitations, first Administrator creation, member removal, role changes, ownership transfer, and a
+generic pilot-readiness checklist remain separate product/security decisions. The audited missing
+Service Catalog UI is the next implementation-ready controlled-pilot blocker.

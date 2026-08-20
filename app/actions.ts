@@ -87,7 +87,28 @@ export async function createOrganization(_: ActionState, formData: FormData): Pr
   }
   redirect("/dashboard");
 }
-export async function setActiveOrganization(_:ActionState,f:FormData):Promise<ActionState>{const id=String(f.get("organizationId"));if(!/^[0-9a-f-]{36}$/i.test(id))return{message:"Select a valid organization."};const s=await createClient();const{error}=await s.rpc("set_active_organization",{org_id:id});if(error)return report("Organization selection",error);redirect("/dashboard")}
+export async function setActiveOrganization(
+  _: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const organizationKey = String(form.get("organizationKey"));
+  if (!/^org1_[0-9a-f]{64}$/.test(organizationKey)) {
+    return { message: "Select a valid organization." };
+  }
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("set_active_organization_by_key", {
+      p_organization_key: organizationKey,
+    });
+    if (error) return report("Organization selection", error);
+    if (data !== true) {
+      return { message: "The organization selection could not be verified. Please try again." };
+    }
+  } catch (error) {
+    return report("Organization selection", error);
+  }
+  redirect("/dashboard");
+}
 export async function createAdvertiser(_:ActionState,f:FormData):Promise<ActionState>{const p=advertiserSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the highlighted fields."};try{const{supabase,organizationId,membership}=await getCurrentContext();if(!canManageFirstSlice(membership.role))return{message:"You are not authorized to create advertisers."};const d=p.data;const{error}=await supabase.rpc("create_advertiser_with_details",{org_id:organizationId,payload:{name:d.businessName,category:d.category,contact_name:d.contactName,email:d.email,phone:d.phone,address_line_1:d.addressLine1,address_line_2:d.addressLine2,city:d.city,state:d.state,postal_code:d.postalCode}});if(error)return report("Advertiser creation",error)}catch(e){return report("Advertiser creation",e)}revalidatePath("/advertisers");redirect("/advertisers?created=1")}
 const campaignFieldNames=["name","territory","productType","publicationDate","salesDeadline","artworkDeadline","proofDeadline","printDeadline","mailingQuantity","estimatedPrintingCost","estimatedPostageCost","slotCount","standardSlotPrice"] as const;
 function campaignInput(f:FormData){const input=Object.fromEntries(campaignFieldNames.map(name=>[name,typeof f.get(name)==="string"?f.get(name):""])) as Record<(typeof campaignFieldNames)[number],string>;return{...input,categoryExclusivity:f.has("categoryExclusivity")}}

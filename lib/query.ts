@@ -29,6 +29,7 @@ import {
   validateCampaignProductionCloseoutResult,
   type CampaignProductionCloseoutViewModel,
 } from "@/lib/view-models/campaign-production-closeout";
+import { hasExactOwnDataKeys } from "@/lib/validation";
 
 export class ApplicationQueryError extends Error {
   constructor(public readonly operation: string) { super("APPLICATION_QUERY_FAILED"); this.name = "ApplicationQueryError"; }
@@ -167,17 +168,17 @@ export async function getArtworkWorkspace({ supabase, organizationId, membership
     ...versions.flatMap((version: { submitted_by_membership_id: string | null }) => [version.submitted_by_membership_id]),
     membership.id,
   ]);
-  const membershipRows = await fetchByIds<MembershipPersonRow>(supabase, "organization_memberships", "id,role,status", organizationId, membershipIds);
   const displayRows = membershipIds.length
-    ? requireQueryData<MemberDisplayRow[]>(
+    ? requireQueryArrayData(
       "artwork workspace member display names",
-      await queryRpc<MemberDisplayRow[]>(supabase, "get_organization_member_display_names", {
+      await queryRpc<unknown>(supabase, "get_organization_member_display_names", {
         p_org_id: organizationId,
         p_membership_ids: membershipIds,
       }),
+      membershipIds.length,
     )
     : [];
-  const memberships = mergeMembershipDisplayNames(membershipRows, displayRows);
+  const memberships = memberAttributions(displayRows, membershipIds);
 
   return buildArtworkWorkspace({ placements, campaigns, advertisers, opportunities, slots, packages, versions, assets, memberships } as ArtworkWorkspaceRawData, membership);
 }
@@ -246,17 +247,51 @@ export async function getArtworkAssetIntakeRecovery(
   }, new Map<string, ArtworkAssetIntakeRecoveryViewModel[]>());
 }
 
-type MembershipPersonRow = Omit<ArtworkWorkspaceRawMembership, "display_name">;
-type MemberDisplayRow = { membership_id: string; display_name: string | null; membership_status: string };
+const MEMBER_DISPLAY_KEYS = [
+  "membership_id", "display_name", "membership_status",
+] as const;
+const UNSAFE_MEMBER_NAME = /[<>\u0000-\u001f\u007f-\u009f]/u;
+const UUID_IN_MEMBER_NAME = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
+const INTERNAL_MEMBER_TOKEN = /(?:org1_[0-9a-f]{64}|[0-9a-f]{64}|organization_id|membership_id|profile_id|user_id|operation_id|storage\/|artwork-assets\/|artwork-intakes\/)/iu;
 
-function mergeMembershipDisplayNames(memberships: MembershipPersonRow[], displayRows: MemberDisplayRow[]): ArtworkWorkspaceRawMembership[] {
-  const displayByMembershipId = new Map(displayRows.map((display) => [display.membership_id, display]));
-  return memberships.map((membership) => {
-    const display = displayByMembershipId.get(membership.id);
+function safeMemberName(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    throw new ApplicationQueryError("artwork workspace member display names");
+  }
+  const normalized = value.normalize("NFKC").trim();
+  if ([...normalized].length < 1
+    || [...normalized].length > 160
+    || UNSAFE_MEMBER_NAME.test(normalized)
+    || UUID_IN_MEMBER_NAME.test(normalized)
+    || INTERNAL_MEMBER_TOKEN.test(normalized)
+    || normalized.includes("@")) {
+    return null;
+  }
+  return normalized;
+}
+
+function memberAttributions(
+  displayRows: unknown[],
+  requestedMembershipIds: string[],
+): ArtworkWorkspaceRawMembership[] {
+  const requested = new Set(requestedMembershipIds);
+  const seen = new Set<string>();
+  return displayRows.map((value) => {
+    if (!hasExactOwnDataKeys(value, MEMBER_DISPLAY_KEYS)
+      || typeof value.membership_id !== "string"
+      || !requested.has(value.membership_id)
+      || seen.has(value.membership_id)
+      || (value.membership_status !== "active"
+        && value.membership_status !== "archived")) {
+      throw new ApplicationQueryError("artwork workspace member display names");
+    }
+    seen.add(value.membership_id);
     return {
-      ...membership,
-      status: display?.membership_status ?? membership.status,
-      display_name: display?.display_name ?? null,
+      id: value.membership_id,
+      role: "",
+      status: value.membership_status,
+      display_name: safeMemberName(value.display_name),
     };
   });
 }

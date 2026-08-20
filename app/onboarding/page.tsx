@@ -1,21 +1,12 @@
 import { OrganizationOnboardingForm } from "@/components/organizations/organization-onboarding-form";
-import { requireQueryData } from "@/lib/query";
+import { loadOrganizationChoices } from "@/lib/membership-context";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 export default async function Onboarding() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const memberships = requireQueryData(
-    "onboarding memberships",
-    await supabase
-      .from("organization_memberships")
-      .select("id,organizations!inner(status)")
-      .eq("user_id", user.id)
-      .eq("status", "active")
-      .eq("organizations.status", "active")
-      .limit(1),
-  );
+  const memberships = await loadOrganizationChoices(supabase);
   if (memberships.length) redirect("/organizations/select");
 
   return (

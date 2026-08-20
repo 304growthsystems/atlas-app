@@ -34,13 +34,15 @@
 - Renewal Reservation Linkage V1 with opaque zero/one/many Opportunity selection, assigned
   Salesperson scope, transactional stale revalidation, exact replay, one-active-Placement
   enforcement, source-evidence isolation, and a completed-history-to-payment browser journey.
+- Membership Read Boundary V1 with zero direct Membership table access, caller-only selected
+  context, opaque multi-Organization selection, role/lineage-bound attribution, and real selector
+  acceptance.
 
 ## Recommended next
 
-Audit controlled-pilot readiness and complete the single highest-value safe blocker supported by
-authoritative repository evidence. Prioritize initial operator setup, memberships, selected
-Organization consistency, first Client/Service setup, required configuration, and role-safe empty
-states without deploying or introducing real customer data.
+Expose the accepted Service Definition catalog commands through a role-projected Service Catalog
+workspace. This is the next implementation-ready pilot blocker: a new Owner can create a Client
+but cannot create and activate the first offered Service through the application.
 
 ## Later, not implied by the active milestone
 
@@ -50,6 +52,8 @@ states without deploying or introducing real customer data.
 - External automation and integrations through explicit contracts.
 - Client-facing experiences and broader business capabilities after separate product,
   security, and tenancy decisions.
+- Membership invitation/acceptance, role changes, removal/history, and ownership transfer only
+  after their identity-binding and continuity policies are explicitly decided.
 
 Atlas Sites Studio remains a separate product and roadmap. A future integration must be
 approved and contract-based; it is not an Atlas application feature by default.

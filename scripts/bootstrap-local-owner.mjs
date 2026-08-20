@@ -14,14 +14,6 @@ export const LOCAL_OWNER = Object.freeze({
 
 const LOCAL_SUPABASE_PORT = "54321";
 const LOCAL_SUPABASE_HOSTS = new Set(["127.0.0.1", "localhost"]);
-const INTERNAL_ROLES = new Set([
-  "owner",
-  "administrator",
-  "sales_manager",
-  "salesperson",
-  "designer",
-  "finance",
-]);
 
 export class LocalBootstrapError extends Error {
   constructor(message) {
@@ -213,11 +205,6 @@ async function requireData(promise, message) {
     throw operationFailure(`${message}${code}`);
   }
   return data;
-}
-
-function joinedOrganization(value) {
-  if (Array.isArray(value)) return value[0] ?? null;
-  return value ?? null;
 }
 
 export function createBootstrapRepository({ adminClient, userClient, queryDatabase }) {
@@ -429,20 +416,20 @@ export function createBootstrapRepository({ adminClient, userClient, queryDataba
         throw operationFailure("Atlas current Profile context did not resolve.");
       }
 
-      // Keep this query aligned with lib/auth.ts:getCurrentContext.
+      // Keep this projection aligned with lib/auth.ts:getCurrentContext.
       const memberships = await requireData(
-        userClient.from("organization_memberships")
-          .select("id,organization_id,role,organizations!inner(id,name,status)")
-          .eq("user_id", userId)
-          .eq("status", "active")
-          .eq("organizations.status", "active"),
+        userClient.rpc("get_current_membership_context"),
         "Unable to resolve the Atlas current Membership context.",
       );
-      const membership = memberships
-        .filter((candidate) => INTERNAL_ROLES.has(candidate.role))
-        .find((candidate) => candidate.organization_id === organizationId);
-      const organization = joinedOrganization(membership?.organizations);
-      if (membership?.role !== "owner" || organization?.name !== organizationName) {
+      const membership = memberships.length === 1 ? memberships[0] : null;
+      const organization = membership ? {
+        id: membership.organization_id,
+        name: membership.organization_name,
+        status: "active",
+      } : null;
+      if (membership?.membership_role !== "owner"
+        || membership.organization_id !== organizationId
+        || organization?.name !== organizationName) {
         throw operationFailure("Atlas current workspace context did not resolve.");
       }
 

@@ -121,12 +121,12 @@ select ok((select organization.timezone_confirmed
   from public.organizations as organization
   where organization.id = (select explicit_organization_id from onboarding_results)),
   'explicit onboarding records confirmation evidence atomically');
-select is((select count(*) from public.organization_memberships as membership
+select is((select count(*) from public.get_current_membership_context() as membership
   where membership.organization_id = (
     select explicit_organization_id from onboarding_results
-  ) and membership.user_id = 'b0100000-0000-4000-8000-000000000001'
-    and membership.role = 'owner' and membership.status = 'active'),
-  1::bigint, 'explicit onboarding creates exactly one active Owner membership');
+  ) and membership.membership_role = 'owner'
+    and membership.membership_status = 'active'),
+  1::bigint, 'explicit onboarding projects exactly one active Owner context');
 select is((select count(*) from public.profiles as profile
   where profile.id = 'b0100000-0000-4000-8000-000000000001'
     and profile.active_organization_id = (

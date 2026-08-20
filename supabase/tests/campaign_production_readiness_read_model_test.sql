@@ -175,8 +175,8 @@ select policies_are(
 );
 select is(
   (select pg_catalog.count(*) from pg_catalog.pg_policies where schemaname = 'public'),
-  12::bigint,
-  'public RLS policy inventory reflects the five-table G1B read cutover'
+  11::bigint,
+  'public RLS policy inventory reflects G1B plus the Membership read cutover'
 );
 select is(
   (select pg_catalog.count(*) from pg_catalog.pg_policies where schemaname = 'storage'),

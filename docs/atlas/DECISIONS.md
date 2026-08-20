@@ -126,3 +126,17 @@ Campaign context uses opaque keys; narrow PostgreSQL resolvers restore authority
 Prior payment, Artwork, production, fulfillment, closeout, audit, and
 operation evidence is never copied. Campaign sale pricing remains available where required for the
 sale, while Campaign cost inputs stay projected only to Owner, Administrator, and Finance roles.
+
+## 2026-08-20: Membership tables are not application read models
+
+Organization Membership rows bind user identity, tenant authority, role, and lifecycle and therefore
+must not be directly selectable by application roles. Current workspace context is a caller-only,
+no-argument server projection. Organization selection uses a separate self-only projection with an
+opaque key bound to user and Organization; the key is only a locator and PostgreSQL revalidates the
+Profile lifecycle, internal Membership, and active Organization under serialized row locks. A
+missing Profile may be recreated only for an authenticated user with an already-active internal
+Membership; an archived Profile remains denied. Member labels remain
+available only through documented Owner/Administrator, Sales Manager sales-team, or authorized
+Artwork-lineage projections, with unsafe identity-shaped presentation values replaced by neutral,
+ordinally disambiguated labels. Invitation, removal, role mutation, and ownership transfer require
+separate identity and continuity contracts.
