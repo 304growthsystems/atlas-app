@@ -6,7 +6,7 @@ import { getCurrentContext } from "@/lib/auth";
 import {
   loadCampaignAdvertiserOptions,
 } from "@/lib/legacy-advertising-read-models";
-import { ApplicationQueryError, requireQueryData } from "@/lib/query";
+import { ApplicationQueryError, requireQueryArrayData, requireQueryData } from "@/lib/query";
 import { isCanonicalUuid } from "@/lib/validation";
 
 export type CampaignDetailRecord = {
@@ -42,6 +42,16 @@ export type CampaignAdvertiserOption = {
   name: string;
 };
 
+export type CampaignReservationOpportunity = {
+  opportunityKey: string;
+  advertiserRef: string;
+  advertiserName: string;
+  stage: string;
+  assignedOwnerName: string;
+  sourceCampaignName: string | null;
+  isRenewal: boolean;
+};
+
 export type CampaignPlacementRecord = {
   id: string;
   campaign_slot_id: string;
@@ -65,6 +75,7 @@ export type CampaignDetailPageData = {
   slots: CampaignSlotRecord[];
   advertisers: CampaignAdvertiserOption[];
   placements: CampaignPlacementRecord[];
+  reservationOpportunities: CampaignReservationOpportunity[];
   membershipRole: string;
 };
 
@@ -92,6 +103,15 @@ const placementKeys = [
 const confirmationStates = new Set([
   "eligible", "payment_required", "financial_review", "state_changed",
   "not_authorized", "confirmed",
+]);
+const reservationOpportunityKeys = [
+  "opportunity_key", "advertiser_key", "advertiser_name", "stage",
+  "assigned_owner_name", "source_campaign_name", "is_renewal",
+] as const;
+const reservationOpportunityKey = /^cc1_[0-9a-f]{64}$/u;
+const eligibleReservationStages = new Set([
+  "new_lead", "contacted", "follow_up", "interested", "proposal_sent",
+  "renewal_due",
 ]);
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -194,29 +214,85 @@ function parseCampaignDetail(value: unknown, campaignId: string): {
   return { campaign: campaign as CampaignDetailRecord, slots, placements };
 }
 
+function parseReservationOpportunities(
+  value: unknown,
+): CampaignReservationOpportunity[] {
+  const rows = requireQueryArrayData(
+    "campaign reservation opportunities",
+    { data: value, error: null },
+    1000,
+  );
+  const seen = new Set<string>();
+  return rows.map((row) => {
+    if (!exact(row, reservationOpportunityKeys)
+      || !reservationOpportunityKey.test(String(row.opportunity_key))
+      || seen.has(String(row.opportunity_key))
+      || !reservationOpportunityKey.test(String(row.advertiser_key))
+      || !text(row.advertiser_name, 160)
+      || !eligibleReservationStages.has(String(row.stage))
+      || !text(row.assigned_owner_name, 200)
+      || !(row.source_campaign_name === null || text(row.source_campaign_name, 160))
+      || typeof row.is_renewal !== "boolean"
+      || row.is_renewal !== (row.source_campaign_name !== null)) {
+      throw new ApplicationQueryError("campaign reservation opportunities");
+    }
+    const opportunityKey = row.opportunity_key as string;
+    seen.add(opportunityKey);
+    return {
+      opportunityKey,
+      advertiserRef: row.advertiser_key as string,
+      advertiserName: row.advertiser_name,
+      stage: row.stage as string,
+      assignedOwnerName: row.assigned_owner_name,
+      sourceCampaignName: row.source_campaign_name as string | null,
+      isRenewal: row.is_renewal,
+    };
+  });
+}
+
 export async function loadCampaignDetailPageData(
   campaignId: string,
 ): Promise<CampaignDetailPageData> {
   if (!isCanonicalUuid(campaignId)) notFound();
   const { supabase, organizationId, membership } = await getCurrentContext();
-  const [detailResponse, advertisers] = await Promise.all([
+  const [detailResponse, advertisers, opportunityResponse] = await Promise.all([
     (supabase as unknown as RpcClient).rpc("get_campaign_sale_detail", {
       p_org_id: organizationId,
       p_campaign_id: campaignId,
     }),
     loadCampaignAdvertiserOptions(),
+    (supabase as unknown as RpcClient).rpc("get_campaign_reservation_opportunities", {
+      p_org_id: organizationId,
+      p_campaign_id: campaignId,
+    }),
   ]);
   const detail = parseCampaignDetail(
     requireQueryData("campaign sale detail", detailResponse),
     campaignId,
   );
   if (!detail) notFound();
+  if (!["owner", "administrator", "finance"].includes(membership.role)
+    && (detail.campaign.estimated_printing_cost_cents !== null
+      || detail.campaign.estimated_postage_cost_cents !== null)) {
+    throw new ApplicationQueryError("campaign sale detail");
+  }
+  const reservationOpportunities = parseReservationOpportunities(
+    requireQueryData("campaign reservation opportunities", opportunityResponse),
+  );
+  const advertiserMap = new Map(advertisers.map((advertiser) => [advertiser.name, advertiser]));
+  for (const opportunity of reservationOpportunities) {
+    advertiserMap.set(opportunity.advertiserName, {
+      id: opportunity.advertiserRef,
+      name: opportunity.advertiserName,
+    });
+  }
 
   return {
     campaign: detail.campaign,
     slots: detail.slots,
-    advertisers,
+    advertisers: [...advertiserMap.values()],
     placements: detail.placements,
+    reservationOpportunities,
     membershipRole: membership.role,
   };
 }

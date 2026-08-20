@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { StartRenewalFollowUp } from "@/components/pipeline/start-renewal-follow-up";
@@ -105,6 +106,21 @@ export default async function PipelinePage({ searchParams }: PipelinePageProps) 
                     <div><dt className="font-bold text-slate-500">Assigned owner</dt><dd className="text-slate-800">{opportunity.assignedOwnerName}</dd></div>
                     <div><dt className="font-bold text-slate-500">Next follow-up</dt><dd className="text-slate-800">{formatDate(opportunity.nextFollowUpOn)}</dd></div>
                   </dl>
+                  {opportunity.stage === "reserved" ? (
+                    <Link
+                      href={`/campaigns?destination=${opportunity.campaignKey}`}
+                      className="mt-4 inline-flex rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-950 hover:border-emerald-500"
+                    >
+                      Reservation started. Continue the existing sale workflow from the Campaign.
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/campaigns?renewal=${opportunity.opportunityKey}`}
+                      className="mt-4 inline-flex rounded-lg bg-red-700 px-4 py-2 text-sm font-bold text-white"
+                    >
+                      Choose Campaign and reserve
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>

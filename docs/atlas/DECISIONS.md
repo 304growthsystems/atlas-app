@@ -111,3 +111,18 @@ Owners and Administrators may resolve it through selected-Organization, context-
 settings; other internal roles receive only coarse nonactionable attention. Date-relative workflow
 urgency and scheduled Service attention remain suppressed until confirmation; non-date workflow
 blockers and durable Task follow-up do not depend on calendar confirmation.
+
+## 2026-08-20: Reservations consume one eligible Opportunity deliberately
+
+The general reservation command remains compatible when no eligible active Opportunity exists.
+When one exists, Atlas may preselect it; when several exist, a human must choose one. PostgreSQL
+never auto-merges, closes, or marks alternatives lost. A selected reservation uses an opaque key
+and immutable operation identity, locks and revalidates Organization, actor role/assignment,
+Advertiser, Campaign, slot, category, and Opportunity state, then creates one Placement and moves
+only that Opportunity to `reserved`. One active Placement per renewal Opportunity is the database
+backstop; established general multi-slot sales remain compatible. Assigned Salespeople may complete their own renewal reservation but cannot perform a
+general direct reservation. Browser-facing Opportunity, selected Advertiser, and continuation
+Campaign context uses opaque keys; narrow PostgreSQL resolvers restore authority server-side.
+Prior payment, Artwork, production, fulfillment, closeout, audit, and
+operation evidence is never copied. Campaign sale pricing remains available where required for the
+sale, while Campaign cost inputs stay projected only to Owner, Administrator, and Finance roles.

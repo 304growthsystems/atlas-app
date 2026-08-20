@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, createOrganization, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, createOrganization, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reserveSlot, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -148,6 +148,171 @@ describe("createOrganization", () => {
     const malformed = await createOrganization({}, organizationForm());
     expect(malformed.message).toBe("The Organization could not be verified. Please try again.");
     expect(mocks.redirect).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});
+
+describe("reserveSlot", () => {
+  const organizationId = "10000000-0000-4000-8000-000000000001";
+  const campaignId = "20000000-0000-4000-8000-000000000001";
+  const slotId = "30000000-0000-4000-8000-000000000001";
+  const advertiserId = "40000000-0000-4000-8000-000000000001";
+  const advertiserKey = `cc1_${"b".repeat(64)}`;
+  const opportunityKey = `cc1_${"a".repeat(64)}`;
+  const operationId = "50000000-0000-4000-8000-000000000001";
+
+  function reservationForm(selected = false) {
+    const form = new FormData();
+    form.set("campaignId", campaignId);
+    form.set("slotId", slotId);
+    form.set("advertiserRef", selected ? advertiserKey : advertiserId);
+    form.set("salePrice", "125.00");
+    if (selected) {
+      form.set("opportunityKey", opportunityKey);
+      form.set("operationId", operationId);
+    }
+    return form;
+  }
+
+  function arrange(data: unknown, error: unknown = null, role = "owner") {
+    const rpc = vi.fn().mockResolvedValue({ data, error });
+    mocks.context.mockResolvedValue({
+      supabase: { rpc },
+      organizationId,
+      membership: { role },
+    });
+    return rpc;
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("preserves the exact general reservation signature when no Opportunity applies", async () => {
+    const rpc = arrange([{ placement_id: slotId, campaign_id: campaignId }]);
+
+    await expect(reserveSlot({}, reservationForm())).resolves.toEqual({
+      success: true,
+      message: "Slot reserved.",
+    });
+
+    expect(rpc).toHaveBeenCalledWith("reserve_campaign_slot", {
+      org_id: organizationId,
+      slot_id: slotId,
+      advertiser_id: advertiserId,
+      sale_price_cents: 12500,
+    });
+  });
+
+  it("sends the opaque Opportunity and operation identity and accepts exact replay", async () => {
+    const rpc = arrange([{
+      placement_id: slotId,
+      campaign_id: campaignId,
+      replayed: true,
+    }], null, "salesperson");
+
+    await expect(reserveSlot({}, reservationForm(true))).resolves.toEqual({
+      success: true,
+      message: "Slot reservation was already completed.",
+    });
+
+    expect(rpc).toHaveBeenCalledWith("reserve_campaign_slot", {
+      org_id: organizationId,
+      slot_id: slotId,
+      advertiser_key: advertiserKey,
+      sale_price_cents: 12500,
+      opportunity_key: opportunityKey,
+      operation_id: operationId,
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(`/campaigns/${campaignId}`);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/pipeline");
+  });
+
+  it("requires Opportunity and operation identity as one pair before authority lookup", async () => {
+    const form = reservationForm();
+    form.set("opportunityKey", opportunityKey);
+
+    const result = await reserveSlot({}, form);
+
+    expect(result.message).toBe("Review the reservation.");
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["RESERVATION_OPPORTUNITY_REQUIRED", "Choose the active Opportunity"],
+    ["RESERVATION_OPPORTUNITY_STALE", "selected Opportunity changed"],
+    ["RESERVATION_OPERATION_CONFLICT", "no longer matches"],
+    ["RESERVATION_CONCURRENT_STATE_CHANGE", "changed concurrently"],
+  ])("redacts authoritative %s failures", async (message, expected) => {
+    arrange(null, { code: "55000", message, details: "private database identity" });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await reserveSlot({}, reservationForm(true));
+
+    expect(result.message).toContain(expected);
+    expect(JSON.stringify(result)).not.toContain("private database identity");
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain("private database identity");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("fails closed on malformed selected-reservation success", async () => {
+    arrange([{ placement_id: slotId, campaign_id: campaignId }]);
+
+    const result = await reserveSlot({}, reservationForm(true));
+
+    expect(result).toEqual({
+      message: "The reservation completed but its campaign could not be refreshed.",
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["non-array", { placement_id: slotId, campaign_id: campaignId, replayed: false }],
+    ["empty array", []],
+    ["several rows", [
+      { placement_id: slotId, campaign_id: campaignId, replayed: false },
+      { placement_id: slotId, campaign_id: campaignId, replayed: false },
+    ]],
+    ["extra field", [{
+      placement_id: slotId,
+      campaign_id: campaignId,
+      replayed: false,
+      organization_id: organizationId,
+    }]],
+    ["invalid placement", [{
+      placement_id: "not-a-placement",
+      campaign_id: campaignId,
+      replayed: false,
+    }]],
+    ["wrong campaign", [{
+      placement_id: slotId,
+      campaign_id: "20000000-0000-4000-8000-000000000002",
+      replayed: false,
+    }]],
+  ])("fails closed on %s selected-reservation success", async (_label, data) => {
+    arrange(data);
+
+    const result = await reserveSlot({}, reservationForm(true));
+
+    expect(result).toEqual({
+      message: "The reservation completed but its campaign could not be refreshed.",
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("redacts thrown context failures and logs only a safe code", async () => {
+    mocks.context.mockRejectedValue({
+      code: "42501",
+      message: "NOT_AUTHORIZED private database identity",
+      details: "private membership identifier",
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await reserveSlot({}, reservationForm(true));
+
+    expect(result.message).toBe("You are not authorized to perform this action.");
+    expect(JSON.stringify(result)).not.toContain("private database identity");
+    expect(consoleError).toHaveBeenCalledWith("Reservation failed", { code: "42501" });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain("private database identity");
     consoleError.mockRestore();
   });
 });

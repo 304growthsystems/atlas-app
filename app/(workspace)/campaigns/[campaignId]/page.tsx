@@ -15,7 +15,7 @@ import {
   loadCampaignProductionPackage,
   loadCampaignProductionReadiness,
 } from "@/lib/query";
-import { canCancelCampaign, canConfirmReservedPlacement, canManageFirstSlice, permittedCampaignTransitions } from "@/lib/security";
+import { canCancelCampaign, canConfirmReservedPlacement, canManageFirstSlice, canReserveCampaignSlot, permittedCampaignTransitions } from "@/lib/security";
 import { formatCurrency } from "@/lib/money";
 import type { CampaignProductionPackageViewModel } from "@/lib/view-models/campaign-production-package";
 import type { CampaignProductionCloseoutViewModel } from "@/lib/view-models/campaign-production-closeout";
@@ -49,17 +49,28 @@ function formatByteString(totalBytes: string): string {
 
 export default async function CampaignDetail({
   params,
+  searchParams,
 }: {
   params: Promise<{ campaignId: string }>;
+  searchParams?: Promise<{ renewal?: string | string[] }>;
 }) {
   const { campaignId } = await params;
-  const { campaign, slots, advertisers, placements, membershipRole } =
+  const query = searchParams ? await searchParams : {};
+  const focusedOpportunityKey = typeof query.renewal === "string"
+    && /^cc1_[0-9a-f]{64}$/u.test(query.renewal)
+    ? query.renewal
+    : null;
+  const {
+    campaign, slots, advertisers, placements, reservationOpportunities,
+    membershipRole,
+  } =
     await loadCampaignDetailPageData(campaignId);
   const readiness = PRODUCTION_READINESS_ROLES.has(membershipRole)
     ? await loadCampaignProductionReadiness(campaignId)
     : null;
 
   const canManage = canManageFirstSlice(membershipRole);
+  const canReserve = canReserveCampaignSlot(membershipRole);
   const canConfirmSale = canConfirmReservedPlacement(membershipRole);
   const canManageProductionPackage = PRODUCTION_PACKAGE_ROLES.has(membershipRole);
   const canSubmitCampaignToPrinter = canManageProductionPackage;
@@ -667,13 +678,15 @@ export default async function CampaignDetail({
                         )}
                       </div>
                     )
-                    : canManage && campaign.status === "selling" && advertisers.length && slot.standard_price_cents !== null
+                    : canReserve && campaign.status === "selling" && advertisers.length && slot.standard_price_cents !== null
                     ? (
                       <ReserveForm
                         campaignId={campaignId}
                         slotId={slot.id}
                         price={slot.standard_price_cents}
                         advertisers={advertisers}
+                        opportunities={reservationOpportunities}
+                        focusedOpportunityKey={focusedOpportunityKey}
                       />
                     )
                     : <p className="mt-4 text-sm text-slate-500">No active reservation.</p>}

@@ -31,17 +31,19 @@
 - Organization Onboarding Integrity V1 with explicit PostgreSQL-validated IANA selection,
   atomic Owner/selection/confirmation evidence, legacy-safe confirmation, stale-tab protection,
   role-safe Command Center blocking, discoverable settings, and real first-run acceptance.
+- Renewal Reservation Linkage V1 with opaque zero/one/many Opportunity selection, assigned
+  Salesperson scope, transactional stale revalidation, exact replay, one-active-Placement
+  enforcement, source-evidence isolation, and a completed-history-to-payment browser journey.
 
 ## Recommended next
 
-Link one reservation to exactly one eligible active Opportunity through the existing reservation
-architecture. Preselect only when exactly one is eligible, require deliberate selection when
-several exist, revalidate in PostgreSQL, preserve unselected Opportunities, and prove the completed
-Campaign through renewed paid-sale browser path.
+Audit controlled-pilot readiness and complete the single highest-value safe blocker supported by
+authoritative repository evidence. Prioritize initial operator setup, memberships, selected
+Organization consistency, first Client/Service setup, required configuration, and role-safe empty
+states without deploying or introducing real customer data.
 
 ## Later, not implied by the active milestone
 
-- Pilot-readiness audit and one safe evidence-backed blocker after renewal reservation linkage.
 - Expand the upcoming window beyond Campaign publication dates only when an authoritative
   domain date and organization-local urgency contract are both proven.
 - Additional service-domain attention only as authoritative workflows support it.

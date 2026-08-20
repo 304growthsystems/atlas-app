@@ -6,11 +6,12 @@ transcript or duplicate changelog.
 ## Current state
 
 - Branch: `feature/client-operations`
-- Accepted predecessor: `af87b62 fix: restore full Atlas browser acceptance`
+- Accepted predecessor: `f28c516 feat: harden organization onboarding`
 - Renewal milestone: `b55d8e4 feat: add renewal candidate workflow`.
 - Service milestone: `053a178 feat: complete client service operations acceptance`.
 - Browser baseline: `af87b62 fix: restore full Atlas browser acceptance`.
-- Current milestone: [Organization Onboarding Integrity V1](ACTIVE_MILESTONE.md), completed by the
+- Onboarding milestone: `f28c516 feat: harden organization onboarding`.
+- Current milestone: [Renewal Reservation Linkage V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -42,11 +43,14 @@ Completed Campaign history now produces a derived, role-scoped renewal signal an
 path to a new lineage-bound `renewal_due` Opportunity. Candidate state is not persisted, prior
 Campaign/Placement history remains terminal, and receivables stay separate.
 
-Repeat-sale reservation policy is now established: one reservation may link to exactly one
-eligible active Opportunity. Exactly one eligible Opportunity may be preselected; several require
-explicit operator selection. PostgreSQL must revalidate the selected Opportunity and leave every
-unselected Opportunity unchanged. Never merge or silently close Opportunities, and never copy
-prior financial, Artwork, production, fulfillment, closeout, audit, or operation evidence.
+Repeat-sale reservation is now linked through the existing Campaign path. One eligible Opportunity
+is preselected, several require explicit selection, and no eligible Opportunity preserves direct
+reservation. PostgreSQL revalidates actor selection, role/assignment, Advertiser, Campaign, slot,
+category, and Opportunity state under lock. Browser-facing selected Advertiser and continuation
+Campaign context is opaque and resolved authoritatively server-side. Selected operations have
+exact replay and an immutable private ledger; one active Placement per renewal Opportunity prevents duplicate evidence without changing general multi-slot sales. Unselected
+Opportunities and all prior financial, Artwork, production, fulfillment, closeout, audit, and
+operation evidence remain unchanged.
 
 Client Service Operations now has real Chromium acceptance from recurring materialization through
 Command Center completion evidence while the next due Occurrence remains visible. The milestone
@@ -69,10 +73,12 @@ The full browser baseline is restored through the owned `npm run test:acceptance
 prior Artwork popup failure was missing transient `SUPABASE_SERVICE_ROLE_KEY` injection into an
 externally launched Next process, not an application or Storage-security regression. The key is
 now obtained from local Supabase status, restricted to bootstrap/server environments, never given
-to Playwright, and never printed or persisted. All ten Chromium tests pass through Paid Sale,
+to Playwright, and never printed or persisted. The accepted Chromium suite passes through first-run
+Onboarding, Paid Sale,
 Artwork, Production, Closeout, Renewal, and Client Service operations.
 
-The next milestone is Renewal Reservation Linkage V1. Extend the existing reservation architecture
-so one eligible active Opportunity can be preselected, several require explicit selection, and the
-chosen lineage is revalidated transactionally without changing unselected Opportunities or copying
-prior lifecycle evidence.
+The next milestone is the controlled Pilot Readiness audit and one safe blocker. Inspect initial
+Owner/Admin setup, memberships, selected-Organization consistency, first Client and Service setup,
+required configuration, role-safe visibility, and empty-state guidance. Resolve only the single
+highest-value blocker supported by existing product/security policy; park ownership transfer or
+membership-policy redesign if authority remains undecided.

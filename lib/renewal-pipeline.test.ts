@@ -10,6 +10,7 @@ const mockedGetCurrentContext = vi.mocked(getCurrentContext);
 const organizationId = "00000000-0000-4000-8000-000000000001";
 const candidateKey = `ccn1_${"a".repeat(64)}`;
 const opportunityKey = `cc1_${"b".repeat(64)}`;
+const campaignKey = `ccn1_${"c".repeat(64)}`;
 const candidate = {
   candidate_key: candidateKey,
   advertiser_name: "Atlas Dental",
@@ -27,6 +28,7 @@ const opportunity = {
   stage: "renewal_due",
   next_follow_up_on: "2026-08-25",
   assigned_owner_name: "Taylor Reed",
+  campaign_key: null,
 };
 
 function arrange(
@@ -70,6 +72,7 @@ describe("renewal pipeline read model", () => {
         stage: "renewal_due",
         nextFollowUpOn: "2026-08-25",
         assignedOwnerName: "Taylor Reed",
+        campaignKey: null,
       }],
     });
     expect(rpc.mock.calls).toEqual(expect.arrayContaining([
@@ -117,6 +120,8 @@ describe("renewal pipeline read model", () => {
     ["won opportunity", [], [{ ...opportunity, stage: "won" }]],
     ["invalid follow-up date", [], [{ ...opportunity, next_follow_up_on: "2026-02-30" }]],
     ["extra opportunity field", [], [{ ...opportunity, advertiser_id: organizationId }]],
+    ["reserved opportunity without destination", [], [{ ...opportunity, stage: "reserved" }]],
+    ["unreserved opportunity with destination", [], [{ ...opportunity, campaign_key: campaignKey }]],
   ])("rejects %s", async (_label, candidates, opportunities) => {
     arrange(candidates, opportunities);
     await expect(loadRenewalPipeline()).rejects.toBeInstanceOf(RenewalPipelineQueryError);

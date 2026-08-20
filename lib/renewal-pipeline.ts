@@ -24,6 +24,7 @@ export type ActiveRenewalOpportunity = {
     | "renewal_due";
   nextFollowUpOn: string;
   assignedOwnerName: string;
+  campaignKey: string | null;
 };
 
 export type RenewalPipeline = {
@@ -50,7 +51,7 @@ const CANDIDATE_KEYS = [
   "suggested_owner_name",
 ] as const;
 const OPPORTUNITY_KEYS = [
-  "advertiser_name",
+  "advertiser_name", "campaign_key",
   "assigned_owner_name",
   "next_follow_up_on",
   "opportunity_key",
@@ -59,6 +60,7 @@ const OPPORTUNITY_KEYS = [
 ] as const;
 const CANDIDATE_KEY = /^ccn1_[0-9a-f]{64}$/;
 const OPPORTUNITY_KEY = /^cc1_[0-9a-f]{64}$/;
+const CAMPAIGN_KEY = /^ccn1_[0-9a-f]{64}$/;
 const CANONICAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const EXPLICIT_OFFSET_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -200,6 +202,10 @@ function validateActiveOpportunities(
       || !safeText(candidate.assigned_owner_name, 200)
       || !ACTIVE_STAGES.has(candidate.stage as ActiveRenewalOpportunity["stage"])
       || !canonicalDate(candidate.next_follow_up_on)
+      || !(candidate.campaign_key === null || (
+        candidate.stage === "reserved" && CAMPAIGN_KEY.test(String(candidate.campaign_key))
+      ))
+      || (candidate.stage === "reserved") !== (candidate.campaign_key !== null)
       || keys.has(candidate.opportunity_key as string)
       || (previousDate !== "" && candidate.next_follow_up_on < previousDate)) {
       throw new RenewalPipelineQueryError();
@@ -214,6 +220,7 @@ function validateActiveOpportunities(
       stage: candidate.stage as ActiveRenewalOpportunity["stage"],
       nextFollowUpOn: candidate.next_follow_up_on,
       assignedOwnerName: candidate.assigned_owner_name,
+      campaignKey: candidate.campaign_key as string | null,
     };
   });
 }

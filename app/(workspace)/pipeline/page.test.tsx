@@ -20,6 +20,8 @@ import PipelinePage from "./page";
 const candidateKey = `ccn1_${"a".repeat(64)}`;
 const opportunityKey = `cc1_${"b".repeat(64)}`;
 const rawIdentifier = "00000000-0000-4000-8000-000000000123";
+const targetCampaignId = "20000000-0000-4000-8000-000000000001";
+const targetCampaignKey = `ccn1_${"d".repeat(64)}`;
 const pipeline = {
   candidates: [{
     candidateKey,
@@ -37,6 +39,7 @@ const pipeline = {
     stage: "renewal_due" as const,
     nextFollowUpOn: "2026-08-25",
     assignedOwnerName: "Taylor Reed",
+    campaignKey: null,
   }],
 };
 
@@ -58,7 +61,7 @@ describe("sales renewal pipeline page", () => {
     expect(html).toContain("Summer Guide");
     expect(html).toContain("Collections stay separate and continue in Payments");
     expect(html).not.toContain(candidateKey);
-    expect(html).not.toContain(opportunityKey);
+    expect(html).toContain(`/campaigns?renewal=${opportunityKey}`);
     expect(html).not.toContain(rawIdentifier);
     expect(html).not.toMatch(/\$\s*\d|\bcents\b|\b\d+\.\d{2}\b/i);
   });
@@ -85,5 +88,24 @@ describe("sales renewal pipeline page", () => {
     expect(html).toContain("No renewal attention required");
     expect(html).toContain("current role and Organization");
     expect(html).not.toContain("Opened from Command Center");
+  });
+
+  it("transitions reserved renewal work into the existing Campaign sale workflow", async () => {
+    mocks.load.mockResolvedValue({
+      candidates: [],
+      activeOpportunities: [{
+        ...pipeline.activeOpportunities[0],
+        stage: "reserved",
+        campaignKey: targetCampaignKey,
+      }],
+    });
+    const html = renderToStaticMarkup(await PipelinePage({
+      searchParams: Promise.resolve({}),
+    }));
+
+    expect(html).toContain("Reservation started");
+    expect(html).not.toContain(`/campaigns?renewal=${opportunityKey}`);
+    expect(html).toContain(`/campaigns?destination=${targetCampaignKey}`);
+    expect(html).not.toContain(targetCampaignId);
   });
 });

@@ -1,6 +1,7 @@
 export const MUTATION_ROLES = ["owner", "administrator", "sales_manager"] as const;
 export type InternalRole = "owner"|"administrator"|"sales_manager"|"salesperson"|"designer"|"finance";
 export function canManageFirstSlice(role: string): boolean { return (MUTATION_ROLES as readonly string[]).includes(role); }
+export function canReserveCampaignSlot(role: string): boolean { return [...MUTATION_ROLES, "salesperson"].includes(role); }
 export const CAMPAIGN_TRANSITIONS:Record<string,Partial<Record<InternalRole,string[]>>>={
   draft:{owner:["selling"],administrator:["selling"],sales_manager:["selling"]},
   selling:{owner:["artwork_collection"],administrator:["artwork_collection"],sales_manager:["artwork_collection"]},
@@ -40,6 +41,10 @@ export function safeErrorMessage(error: unknown): string {
   const message = typeof error === "object" && error && "message" in error ? String(error.message) : "";
   if (message.includes("DUPLICATE_ADVERTISER") || code === "23505") return "An advertiser with that name already exists in this organization.";
   if (message.includes("CATEGORY_CONFLICT")) return "Another advertiser in this category already has an active placement in this campaign.";
+  if (message.includes("RESERVATION_OPPORTUNITY_REQUIRED")) return "Choose the active Opportunity to use for this reservation.";
+  if (message.includes("RESERVATION_OPPORTUNITY_STALE")) return "The selected Opportunity changed and can no longer be reserved. Refresh and try again.";
+  if (message.includes("RESERVATION_OPERATION_CONFLICT")) return "This reservation attempt no longer matches the selected Opportunity. Try again.";
+  if (message.includes("RESERVATION_CONCURRENT_STATE_CHANGE")) return "The reservation changed concurrently. Refresh and try again.";
   if (message.includes("RESERVATION_UNAVAILABLE")) return "This slot cannot be reserved. Refresh the campaign and try again.";
   if (message.includes("ADVERTISER_HAS_ACTIVE_RESERVATIONS")) return "Cancel active reservations before archiving this advertiser.";
   if (message.includes("SLOT_COUNT_BELOW_OCCUPIED")) return "Slot count cannot be reduced below occupied inventory.";

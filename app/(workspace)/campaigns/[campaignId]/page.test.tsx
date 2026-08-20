@@ -154,6 +154,7 @@ function detailData(
         confirmation_state: "confirmed",
       },
     ],
+    reservationOpportunities: [],
     membershipRole: "owner",
     ...overrides,
   };
@@ -334,6 +335,36 @@ describe("campaign detail page", () => {
     expect(mocks.loadCampaignDetailPageData).toHaveBeenCalledWith(campaignId);
     expect(mocks.loadCampaignProductionReadiness).toHaveBeenCalledTimes(1);
     expect(mocks.loadCampaignProductionReadiness).toHaveBeenCalledWith(campaignId);
+  });
+
+  it("passes focused opaque renewal context to assigned Salesperson reservation controls", async () => {
+    const opportunityKey = `cc1_${"a".repeat(64)}`;
+    const reservationOpportunity = {
+      opportunityKey,
+      advertiserRef: `cc1_${"b".repeat(64)}`,
+      advertiserName: "Atlas Dental",
+      stage: "renewal_due",
+      assignedOwnerName: "Assigned Salesperson",
+      sourceCampaignName: "Prior Campaign",
+      isRenewal: true,
+    };
+    mocks.loadCampaignDetailPageData.mockResolvedValueOnce(detailData({
+      campaign: { ...detailData().campaign, status: "selling" },
+      membershipRole: "salesperson",
+      reservationOpportunities: [reservationOpportunity],
+    }));
+
+    renderToStaticMarkup(await CampaignDetail({
+      params: Promise.resolve({ campaignId }),
+      searchParams: Promise.resolve({ renewal: opportunityKey }),
+    }));
+
+    expect(mocks.reserveForm).toHaveBeenCalledTimes(1);
+    expect(mocks.reserveForm).toHaveBeenCalledWith(expect.objectContaining({
+      campaignId,
+      focusedOpportunityKey: opportunityKey,
+      opportunities: [reservationOpportunity],
+    }));
   });
 
   it("renders a fully ready production-readiness panel with safe counts", async () => {

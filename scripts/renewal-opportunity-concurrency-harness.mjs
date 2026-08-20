@@ -10,9 +10,13 @@ const fixture = {
   advertiserId: randomUUID(),
   campaignId: randomUUID(),
   slotId: randomUUID(),
+  targetCampaignId: randomUUID(),
+  targetSlotIds: [randomUUID(), randomUUID(), randomUUID()],
   sourceOpportunityId: randomUUID(),
   placementId: randomUUID(),
   operationIds: [randomUUID(), randomUUID()],
+  reservationOperationIds: [randomUUID(), randomUUID()],
+  triggerPlacementIds: [randomUUID(), randomUUID()],
 };
 
 const psql = (sql) => new Promise((resolve) => {
@@ -103,6 +107,12 @@ const setupSql = `
     'Renewal Concurrency Campaign', 'Test', 'Postcard', 'USD',
     '2026-08-10', '2026-08-01', '2026-08-02', '2026-08-03',
     '2026-08-04', 1000, 0, 0, 1, 10000, 'completed'
+  ), (
+    ${quote(fixture.targetCampaignId)}::uuid,
+    ${quote(fixture.organizationId)}::uuid,
+    'Renewal Reservation Target', 'Test', 'Postcard', 'USD',
+    '2027-08-10', '2027-08-01', '2027-08-02', '2027-08-03',
+    '2027-08-04', 1000, 0, 0, 3, 10000, 'selling'
   );
   insert into public.campaign_slots(
     id, organization_id, campaign_id, identifier, side_or_section,
@@ -112,6 +122,21 @@ const setupSql = `
     ${quote(fixture.organizationId)}::uuid,
     ${quote(fixture.campaignId)}::uuid,
     'Slot 1', 'Front', 'sold', 10000, 'USD'
+  ), (
+    ${quote(fixture.targetSlotIds[0])}::uuid,
+    ${quote(fixture.organizationId)}::uuid,
+    ${quote(fixture.targetCampaignId)}::uuid,
+    'Target 1', 'Front', 'available', 10000, 'USD'
+  ), (
+    ${quote(fixture.targetSlotIds[1])}::uuid,
+    ${quote(fixture.organizationId)}::uuid,
+    ${quote(fixture.targetCampaignId)}::uuid,
+    'Target 2', 'Back', 'available', 10000, 'USD'
+  ), (
+    ${quote(fixture.targetSlotIds[2])}::uuid,
+    ${quote(fixture.organizationId)}::uuid,
+    ${quote(fixture.targetCampaignId)}::uuid,
+    'Target 3', 'Back', 'available', 10000, 'USD'
   );
   insert into public.opportunities(
     id, organization_id, advertiser_id, campaign_id,
@@ -145,6 +170,7 @@ const cleanupSql = `
   begin;
   set local session_replication_role = replica;
   delete from public.audit_events where organization_id = ${quote(fixture.organizationId)}::uuid;
+  delete from public.reservation_opportunity_operations where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from public.renewal_opportunity_operations where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from public.placements where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from public.opportunities where organization_id = ${quote(fixture.organizationId)}::uuid;
@@ -186,9 +212,19 @@ try {
       current_date + 7
     );
   `);
-  const results = await Promise.all(
-    statements.map((statement) => psql(authenticatedSql(statement, true))),
-  );
+  const [results, generalReservationResult] = await Promise.all([
+    Promise.all(
+      statements.map((statement) => psql(authenticatedSql(statement, true))),
+    ),
+    psql(authenticatedSql(`
+      select * from public.reserve_campaign_slot(
+        ${quote(fixture.organizationId)}::uuid,
+        ${quote(fixture.targetSlotIds[0])}::uuid,
+        ${quote(fixture.advertiserId)}::uuid,
+        10000
+      );
+    `, true)),
+  ]);
   const successfulIndexes = results
     .map((result, index) => result.ok ? index : -1)
     .filter((index) => index >= 0);
@@ -199,6 +235,10 @@ try {
   }
   if (results.some((result) => /deadlock detected|lock timeout/i.test(result.stderr))) {
     throw new Error(`competing creation race hit a lock-order failure: ${JSON.stringify(results)}`);
+  }
+  if (!generalReservationResult.ok
+    && !generalReservationResult.stderr.includes("RESERVATION_OPPORTUNITY_REQUIRED")) {
+    throw new Error(`creation versus general reservation race failed: ${JSON.stringify(generalReservationResult)}`);
   }
 
   await must("renewal committed-state verification", `
@@ -259,6 +299,166 @@ try {
     throw new Error(`changed replay was not rejected: ${JSON.stringify(changedReplay)}`);
   }
 
+  const renewalOpportunityId = await must("renewal Opportunity identity lookup", `
+    select id from public.opportunities
+    where organization_id=${quote(fixture.organizationId)}::uuid
+      and renewal_source_placement_id=${quote(fixture.placementId)}::uuid;
+  `);
+  const triggerRaceStatements = fixture.triggerPlacementIds.map((placementId, index) => `
+    begin;
+    set local lock_timeout = '5s';
+    set local statement_timeout = '15s';
+    select pg_sleep(0.15);
+    insert into public.placements(
+      id, organization_id, campaign_id, campaign_slot_id, advertiser_id,
+      opportunity_id, assigned_membership_id, status, sale_price_cents,
+      currency, category
+    ) values (
+      ${quote(placementId)}::uuid,
+      ${quote(fixture.organizationId)}::uuid,
+      ${quote(fixture.targetCampaignId)}::uuid,
+      ${quote(fixture.targetSlotIds[index + 1])}::uuid,
+      ${quote(fixture.advertiserId)}::uuid,
+      ${quote(renewalOpportunityId)}::uuid,
+      ${quote(fixture.membershipId)}::uuid,
+      'reserved', 12500, 'USD', 'Test'
+    );
+    commit;
+  `);
+  const triggerRaceResults = await Promise.all(
+    triggerRaceStatements.map((statement) => psql(statement)),
+  );
+  const triggerRaceWinners = triggerRaceResults.filter((result) => result.ok);
+  const triggerRaceFailures = triggerRaceResults.filter((result) => !result.ok);
+  if (triggerRaceWinners.length !== 1 || triggerRaceFailures.length !== 1
+    || !triggerRaceFailures[0].stderr.includes("RENEWAL_PLACEMENT_ALREADY_ACTIVE")) {
+    throw new Error(`renewal Placement trigger race failed: ${JSON.stringify(triggerRaceResults)}`);
+  }
+  await must("renewal Placement trigger race verification and cleanup", `
+    do $verify$
+    begin
+      if (select count(*) from public.placements
+          where organization_id=${quote(fixture.organizationId)}::uuid
+            and opportunity_id=${quote(renewalOpportunityId)}::uuid
+            and status in ('held','reserved','confirmed')) <> 1
+      then raise exception 'renewal Placement trigger race left invalid state'; end if;
+    end
+    $verify$;
+    delete from public.placements
+    where organization_id=${quote(fixture.organizationId)}::uuid
+      and id in (
+        ${quote(fixture.triggerPlacementIds[0])}::uuid,
+        ${quote(fixture.triggerPlacementIds[1])}::uuid
+      );
+  `);
+
+  const opportunityReference = await must(
+    "renewal reservation Opportunity lookup",
+    authenticatedSql(`
+      select opportunity_key, advertiser_key
+      from public.get_campaign_reservation_opportunities(
+        ${quote(fixture.organizationId)}::uuid,
+        ${quote(fixture.targetCampaignId)}::uuid
+      );
+    `),
+  );
+  const [opportunityKey, advertiserKey] = opportunityReference.split("|");
+  if (!/^cc1_[0-9a-f]{64}$/.test(opportunityKey)
+    || !/^cc1_[0-9a-f]{64}$/.test(advertiserKey)) {
+    throw new Error("reservation lookup did not return opaque Opportunity and Advertiser keys");
+  }
+
+  const reservationSlotIds = fixture.targetSlotIds.slice(1);
+  const reservationStatements = reservationSlotIds.map((slotId, index) => `
+    select * from public.reserve_campaign_slot(
+      ${quote(fixture.organizationId)}::uuid,
+      ${quote(slotId)}::uuid,
+      ${quote(advertiserKey)},
+      12500,
+      ${quote(opportunityKey)},
+      ${quote(fixture.reservationOperationIds[index])}::uuid
+    );
+  `);
+  const reservationResults = await Promise.all(
+    reservationStatements.map((statement) => psql(authenticatedSql(statement, true))),
+  );
+  const reservationWinnerIndexes = reservationResults
+    .map((result, index) => result.ok ? index : -1)
+    .filter((index) => index >= 0);
+  const reservationFailures = reservationResults.filter((result) => !result.ok);
+  if (reservationWinnerIndexes.length !== 1 || reservationFailures.length !== 1
+    || !/RESERVATION_(?:OPPORTUNITY_STALE|CONCURRENT_STATE_CHANGE)/.test(
+      reservationFailures[0].stderr,
+    )) {
+    throw new Error(`competing reservation race failed: ${JSON.stringify(reservationResults)}`);
+  }
+  if (reservationResults.some((result) => /deadlock detected|lock timeout/i.test(result.stderr))) {
+    throw new Error(`competing reservation race hit a lock-order failure: ${JSON.stringify(reservationResults)}`);
+  }
+
+  await must("renewal reservation committed-state verification", `
+    do $verify$
+    begin
+      if (select count(*) from public.placements
+          where organization_id=${quote(fixture.organizationId)}::uuid
+            and campaign_id=${quote(fixture.targetCampaignId)}::uuid
+            and opportunity_id in (select opportunity_id
+              from public.reservation_opportunity_operations
+              where organization_id=${quote(fixture.organizationId)}::uuid)) <> 1
+      then raise exception 'reservation invariant failed: Placement count'; end if;
+      if (select count(*) from public.campaign_slots
+          where organization_id=${quote(fixture.organizationId)}::uuid
+            and campaign_id=${quote(fixture.targetCampaignId)}::uuid
+            and status='reserved') <> ${generalReservationResult.ok ? 2 : 1}
+        or (select count(*) from public.campaign_slots
+          where organization_id=${quote(fixture.organizationId)}::uuid
+            and campaign_id=${quote(fixture.targetCampaignId)}::uuid
+            and status='available') <> ${generalReservationResult.ok ? 1 : 2}
+      then raise exception 'reservation invariant failed: slot state'; end if;
+      if (select count(*) from public.reservation_opportunity_operations
+          where organization_id=${quote(fixture.organizationId)}::uuid) <> 1
+      then raise exception 'reservation invariant failed: operation count'; end if;
+      if not exists(select 1 from public.opportunities
+          where organization_id=${quote(fixture.organizationId)}::uuid
+            and renewal_source_campaign_id=${quote(fixture.campaignId)}::uuid
+            and campaign_id=${quote(fixture.targetCampaignId)}::uuid
+            and stage='reserved' and estimated_value_cents=12500)
+      then raise exception 'reservation invariant failed: Opportunity state'; end if;
+      if (select count(*) from public.audit_events
+          where organization_id=${quote(fixture.organizationId)}::uuid
+            and event_type='opportunity.status_changed') <> 1
+      then raise exception 'reservation invariant failed: audit count'; end if;
+      if not exists(select 1 from public.campaigns
+          where id=${quote(fixture.campaignId)}::uuid and status='completed')
+        or not exists(select 1 from public.placements
+          where id=${quote(fixture.placementId)}::uuid and status='completed')
+      then raise exception 'reservation invariant failed: source history changed'; end if;
+    end
+    $verify$;
+  `);
+
+  const reservationWinnerIndex = reservationWinnerIndexes[0];
+  const reservationReplay = await psql(authenticatedSql(
+    reservationStatements[reservationWinnerIndex],
+  ));
+  if (!reservationReplay.ok || reservationReplay.stdout.split("|").at(-1) !== "t") {
+    throw new Error(`reservation exact replay failed: ${JSON.stringify(reservationReplay)}`);
+  }
+  const changedReservationReplay = await psql(authenticatedSql(`
+    select * from public.reserve_campaign_slot(
+      ${quote(fixture.organizationId)}::uuid,
+      ${quote(reservationSlotIds[reservationWinnerIndex])}::uuid,
+      ${quote(advertiserKey)},
+      12501,
+      ${quote(opportunityKey)},
+      ${quote(fixture.reservationOperationIds[reservationWinnerIndex])}::uuid
+    );
+  `));
+  if (changedReservationReplay.ok
+    || !changedReservationReplay.stderr.includes("RESERVATION_OPERATION_CONFLICT")) {
+    throw new Error(`reservation changed replay was not rejected: ${JSON.stringify(changedReservationReplay)}`);
+  }
+
   await must("renewal replay residue verification", `
     do $verify$
     begin
@@ -275,8 +475,12 @@ try {
     $verify$;
   `);
   console.log("PASS: competing renewal creation permits one active Opportunity");
+  console.log("PASS: renewal creation and general reservation serialize without deadlock");
   console.log("PASS: exact replay is stable and changed reuse conflicts");
+  console.log("PASS: direct competing renewal Placements permit one active row");
   console.log("PASS: source history and financial isolation remain intact");
+  console.log("PASS: competing renewal reservation links one Placement and preserves one available slot");
+  console.log("PASS: renewal reservation exact replay is stable and changed reuse conflicts");
 } catch (error) {
   runError = error;
 } finally {

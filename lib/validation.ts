@@ -244,12 +244,47 @@ export const campaignSchema = z
   });
 
 export const reservationSchema = z.object({
+  campaignId: z.uuid(),
   slotId: z.uuid(),
-  advertiserId: z.uuid(),
+  advertiserRef: z.string().refine(
+    (value) => isCanonicalUuid(value) || /^cc1_[0-9a-f]{64}$/u.test(value),
+    "Choose a valid advertiser.",
+  ),
+  opportunityKey: z.preprocess(
+    (value) => value === "" || value === null ? undefined : value,
+    z.string().regex(/^cc1_[0-9a-f]{64}$/u).optional(),
+  ),
+  operationId: z.preprocess(
+    (value) => value === "" || value === null ? undefined : value,
+    z.uuid().optional(),
+  ),
 
   salePrice: z
     .string()
     .transform((value, context) => money(value, context)),
+}).superRefine((value, context) => {
+  if ((value.opportunityKey === undefined) !== (value.operationId === undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["opportunityKey"],
+      message: "Choose a valid Opportunity for this reservation.",
+    });
+  }
+  if (value.opportunityKey === undefined && !isCanonicalUuid(value.advertiserRef)) {
+    context.addIssue({
+      code: "custom",
+      path: ["advertiserRef"],
+      message: "Choose a valid advertiser.",
+    });
+  }
+  if (value.opportunityKey !== undefined
+    && !/^cc1_[0-9a-f]{64}$/u.test(value.advertiserRef)) {
+    context.addIssue({
+      code: "custom",
+      path: ["advertiserRef"],
+      message: "Choose a valid advertiser.",
+    });
+  }
 });
 
 export const cancellationSchema = z.object({
