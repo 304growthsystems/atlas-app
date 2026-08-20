@@ -21,6 +21,7 @@ export const OPERATIONAL_ATTENTION_QUEUE_SCOPES = [
 
 export const OPERATIONAL_ATTENTION_CONDITION_CODES = [
   "organization_timezone_invalid",
+  "organization_timezone_unconfirmed",
   "sales_inventory_overdue",
   "sales_inventory_due_today",
   "placement_confirmation_required",
@@ -216,6 +217,7 @@ const TIMESTAMP_TODAY_CODES = new Set<OperationalAttentionConditionCode>([
 
 const RULES: Record<OperationalAttentionConditionCode, RowRule> = {
   organization_timezone_invalid: rule("system", ["system_investigate"], "organization_configuration", "none", ["critical"]),
+  organization_timezone_unconfirmed: rule("system", ["system_investigate"], "organization_configuration", "none", ["critical"]),
   sales_inventory_overdue: rule("sales", ["campaign_fill_inventory"], "campaign", "date_overdue"),
   sales_inventory_due_today: rule("sales", ["campaign_fill_inventory"], "campaign", "date_today"),
   placement_confirmation_required: rule("sales", ["placement_confirm"], "placement"),
@@ -385,6 +387,16 @@ function isRoleSafeRow(
 
   if (row.queue_scope === "personal" && role !== "salesperson") return false;
   if (role === "salesperson" && row.queue_scope !== "personal") return false;
+
+  if (row.condition_code === "organization_timezone_unconfirmed") {
+    return role === "owner" || role === "administrator"
+      ? row.can_act
+        && row.display_title === "Organization timezone confirmation required"
+        && row.display_detail === "Confirm the Organization timezone before relying on local calendar urgency."
+      : !row.can_act
+        && row.display_title === "Organization setup requires administrator attention"
+        && row.display_detail === "An administrator must confirm Organization setup before Atlas can report a healthy workspace.";
+  }
 
   if (row.condition_code === "organization_timezone_invalid") {
     return role === "owner" || role === "administrator"

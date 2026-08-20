@@ -35,6 +35,7 @@ describe("Organization settings page", () => {
     async (role) => {
       const query = supabaseFor([{
         timezone: "Invalid/Primary",
+        timezone_confirmed: false,
         context_key: `ccn1_${"a".repeat(64)}`,
       }]);
       mocks.context.mockResolvedValue({
@@ -49,9 +50,10 @@ describe("Organization settings page", () => {
       expect(mocks.timezoneForm).toHaveBeenCalledWith({
         contextKey: `ccn1_${"a".repeat(64)}`,
         currentTimezone: "Invalid/Primary",
+        timezoneConfirmed: false,
       });
       expect(query.rpc).toHaveBeenCalledWith(
-        "get_selected_organization_timezone_settings",
+        "get_selected_organization_timezone_configuration",
         { p_org_id: "00000000-0000-4000-8000-000000000001" },
       );
     },
@@ -60,6 +62,7 @@ describe("Organization settings page", () => {
   it("fails unauthorized direct route access before reading settings", async () => {
     const query = supabaseFor([{
       timezone: "UTC",
+      timezone_confirmed: true,
       context_key: `ccn1_${"a".repeat(64)}`,
     }]);
     mocks.context.mockResolvedValue({
@@ -75,6 +78,7 @@ describe("Organization settings page", () => {
   it("fails closed on malformed or over-projected settings data", async () => {
     const query = supabaseFor([{
       timezone: "UTC",
+      timezone_confirmed: true,
       context_key: `ccn1_${"a".repeat(64)}`,
       organization_id: "hidden",
     }]);

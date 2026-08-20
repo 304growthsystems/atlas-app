@@ -99,3 +99,15 @@ Artwork, or financial state. Outstanding receivables remain a coarse separate wa
 block renewal follow-up. Opaque candidate references locate authoritative history but grant no
 authority. One active renewal per source Campaign and Advertiser, transactional replay evidence,
 and row/advisory locking define deduplication and concurrency behavior.
+
+## 2026-08-20: Timezone validity and confirmation are separate facts
+
+A valid Organization timezone value does not prove that an operator deliberately selected it.
+Atlas therefore stores confirmation evidence separately and clears it whenever the timezone later
+changes without fresh evidence. New onboarding records value and confirmation atomically through
+PostgreSQL; legacy values remain unchanged and unconfirmed unless matching immutable update audit
+evidence already exists. Unconfirmed configuration blocks complete-window healthy semantics.
+Owners and Administrators may resolve it through selected-Organization, context-keyed, stale-safe
+settings; other internal roles receive only coarse nonactionable attention. Date-relative workflow
+urgency and scheduled Service attention remain suppressed until confirmation; non-date workflow
+blockers and durable Task follow-up do not depend on calendar confirmation.

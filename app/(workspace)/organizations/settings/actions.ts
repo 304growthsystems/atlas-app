@@ -48,6 +48,7 @@ export async function updateOrganizationTimezone(
   const parsed = organizationTimezoneSchema.safeParse({
     contextKey: formData.get("contextKey"),
     expectedTimezone: formData.get("expectedTimezone"),
+    expectedConfirmed: formData.get("expectedConfirmed"),
     timezone: values.timezone,
   });
   if (!parsed.success) {
@@ -67,6 +68,7 @@ export async function updateOrganizationTimezone(
     p_org_id: organizationId,
     p_context_key: parsed.data.contextKey,
     p_expected_timezone: parsed.data.expectedTimezone,
+    p_expected_confirmed: parsed.data.expectedConfirmed,
     p_timezone: parsed.data.timezone,
   });
   if (error) {
@@ -105,7 +107,9 @@ export async function updateOrganizationTimezone(
   return {
     success: true,
     message: result.replayed
-      ? "Timezone already set. Command Center dates use this timezone."
-      : "Timezone updated. Command Center dates now use this timezone.",
+      ? "Timezone already confirmed. Command Center dates use this timezone."
+      : parsed.data.expectedConfirmed
+        ? "Timezone updated. Command Center dates now use this timezone."
+        : "Timezone confirmed. Command Center dates now use this timezone.",
   };
 }

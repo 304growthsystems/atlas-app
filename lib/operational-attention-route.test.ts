@@ -177,5 +177,15 @@ describe("operational attention route mapping", () => {
       conditionCode: "organization_timezone_invalid",
       canAct: false,
     }))).toBeNull();
+    expect(getOperationalAttentionRoute(attention("system_investigate", {
+      conditionCode: "organization_timezone_unconfirmed",
+    }))).toEqual({
+      href: "/organizations/settings#timezone",
+      label: "Manage Timezone",
+    });
+    expect(getOperationalAttentionRoute(attention("system_investigate", {
+      conditionCode: "organization_timezone_unconfirmed",
+      canAct: false,
+    }))).toBeNull();
   });
 });

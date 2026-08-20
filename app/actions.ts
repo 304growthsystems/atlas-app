@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation"; import { revalidatePath } from "next/cache"; import { createClient } from "@/lib/supabase/server"; import { getCurrentContext } from "@/lib/auth";
-import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkPrintReadyReleaseResultSchema,artworkPrintReadyReleaseSchema,artworkRequestSchema,artworkReviewResultSchema,artworkReviewSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canConfirmReservedPlacement,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
+import {advertiserSchema,advertiserStatusSchema,artworkAssetAccessSchema,artworkAssetIntakeLocatorSchema,artworkAssetUploadReservationSchema,artworkIntakeConsumptionSchema,artworkPrintReadyReleaseResultSchema,artworkPrintReadyReleaseSchema,artworkRequestSchema,artworkReviewResultSchema,artworkReviewSchema,artworkStatusSchema,campaignSchema,campaignCancellationSchema,campaignStatusSchema,cancellationSchema,loginSchema,organizationOnboardingSchema,reservationSchema,signupSchema,type ActionState,} from "@/lib/validation"; import { canCancelCampaign,canConfirmReservedPlacement,canManageFirstSlice,getAuthCallbackUrl,permittedArtworkTransitions,permittedCampaignTransitions,safeErrorMessage } from "@/lib/security";
 import {
   allocatePaymentReceiptSchema,
   clearPaymentReceiptSchema,
@@ -32,7 +32,61 @@ const fields=(f:FormData)=>Object.fromEntries(f.entries()); const report=(op:str
 export async function login(_:ActionState,f:FormData):Promise<ActionState>{const p=loginSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the sign-in details."};const s=await createClient();const{error}=await s.auth.signInWithPassword(p.data);if(error){console.error("Login failed",{code:error.code});return{message:"Unable to sign in. Check your credentials and try again."}}redirect("/dashboard")}
 export async function signup(_:ActionState,f:FormData):Promise<ActionState>{const p=signupSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the account details."};try{const s=await createClient();const{error}=await s.auth.signUp({...p.data,options:{emailRedirectTo:getAuthCallbackUrl()}});if(error){console.error("Signup failed",{code:error.code});return{message:"Unable to create the account. Check the form and try again."}}return{success:true,message:"If the account can be created, check your email for the next step."}}catch(e){return report("Signup",e)}}
 export async function signout(){const s=await createClient();await s.auth.signOut();redirect("/login")}
-export async function createOrganization(_:ActionState,f:FormData):Promise<ActionState>{const s=await createClient();const{error}=await s.rpc("create_organization_with_owner",{org_name:String(f.get("name"))});if(error)return report("Organization creation",error);redirect("/dashboard")}
+export async function createOrganization(_: ActionState, formData: FormData): Promise<ActionState> {
+  const values = {
+    name: typeof formData.get("name") === "string" ? String(formData.get("name")) : "",
+    timezone: typeof formData.get("timezone") === "string" ? String(formData.get("timezone")) : "",
+  };
+  const parsed = organizationOnboardingSchema.safeParse(values);
+  if (!parsed.success) {
+    return {
+      errors: parsed.error.flatten().fieldErrors,
+      values,
+      message: "Review the Organization setup details.",
+    };
+  }
+
+  let organizationId: unknown;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(
+      "create_organization_with_owner_and_timezone",
+      { org_name: parsed.data.name, org_timezone: parsed.data.timezone },
+    );
+    if (error) {
+      const token = typeof error === "object" && error !== null && "message" in error
+        ? String(error.message)
+        : "";
+      if (token.includes("INVALID_ORGANIZATION")) {
+        return {
+          errors: { timezone: ["Choose a timezone recognized by the database."] },
+          values,
+          message: "Review the Organization setup details.",
+        };
+      }
+      if (token.includes("ONBOARDING_ALREADY_COMPLETE")) {
+        return {
+          values,
+          message: "Organization setup was already completed. Refresh to continue.",
+        };
+      }
+      const code = typeof error === "object" && error !== null && "code" in error
+        ? String(error.code)
+        : "UNKNOWN";
+      console.error("Organization creation failed", { code });
+      return { values, message: "The Organization could not be created. Please try again." };
+    }
+    organizationId = data;
+  } catch {
+    console.error("Organization creation failed", { code: "UNEXPECTED" });
+    return { values, message: "The Organization could not be created. Please try again." };
+  }
+
+  if (!isCanonicalUuid(organizationId)) {
+    return { values, message: "The Organization could not be verified. Please try again." };
+  }
+  redirect("/dashboard");
+}
 export async function setActiveOrganization(_:ActionState,f:FormData):Promise<ActionState>{const id=String(f.get("organizationId"));if(!/^[0-9a-f-]{36}$/i.test(id))return{message:"Select a valid organization."};const s=await createClient();const{error}=await s.rpc("set_active_organization",{org_id:id});if(error)return report("Organization selection",error);redirect("/dashboard")}
 export async function createAdvertiser(_:ActionState,f:FormData):Promise<ActionState>{const p=advertiserSchema.safeParse(fields(f));if(!p.success)return{errors:p.error.flatten().fieldErrors,message:"Review the highlighted fields."};try{const{supabase,organizationId,membership}=await getCurrentContext();if(!canManageFirstSlice(membership.role))return{message:"You are not authorized to create advertisers."};const d=p.data;const{error}=await supabase.rpc("create_advertiser_with_details",{org_id:organizationId,payload:{name:d.businessName,category:d.category,contact_name:d.contactName,email:d.email,phone:d.phone,address_line_1:d.addressLine1,address_line_2:d.addressLine2,city:d.city,state:d.state,postal_code:d.postalCode}});if(error)return report("Advertiser creation",error)}catch(e){return report("Advertiser creation",e)}revalidatePath("/advertisers");redirect("/advertisers?created=1")}
 const campaignFieldNames=["name","territory","productType","publicationDate","salesDeadline","artworkDeadline","proofDeadline","printDeadline","mailingQuantity","estimatedPrintingCost","estimatedPostageCost","slotCount","standardSlotPrice"] as const;

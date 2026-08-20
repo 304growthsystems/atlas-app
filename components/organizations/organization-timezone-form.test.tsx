@@ -19,12 +19,15 @@ describe("OrganizationTimezoneForm", () => {
   it("renders the selected Organization value without exposing Organization authority fields", () => {
     mocks.useActionState.mockReturnValue([{}, vi.fn(), false]);
     const html = renderToStaticMarkup(
-      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="Invalid/Primary" />,
+      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="Invalid/Primary" timezoneConfirmed={false} />,
     );
 
     expect(html).toContain('name="expectedTimezone" value="Invalid/Primary"');
     expect(html).toContain(`name="contextKey" value="ccn1_${"a".repeat(64)}"`);
+    expect(html).toContain('name="expectedConfirmed" value="false"');
     expect(html).toContain('name="timezone"');
+    expect(html).toContain("Confirmation required");
+    expect(html).toContain("Confirm timezone");
     expect(html).not.toContain('name="organizationId"');
     expect(html).not.toContain('name="role"');
   });
@@ -32,7 +35,7 @@ describe("OrganizationTimezoneForm", () => {
   it("locks the form while pending and after authoritative success", () => {
     mocks.useActionState.mockReturnValueOnce([{}, vi.fn(), true]);
     const pending = renderToStaticMarkup(
-      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="UTC" />,
+      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="UTC" timezoneConfirmed />,
     );
     expect(pending).toContain("Saving...");
     expect(pending.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(2);
@@ -43,7 +46,7 @@ describe("OrganizationTimezoneForm", () => {
       false,
     ]);
     const terminal = renderToStaticMarkup(
-      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="UTC" />,
+      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="UTC" timezoneConfirmed />,
     );
     expect(terminal).toContain("Timezone saved");
     expect(terminal).toContain("Timezone updated.");
@@ -61,7 +64,7 @@ describe("OrganizationTimezoneForm", () => {
       false,
     ]);
     const html = renderToStaticMarkup(
-      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="Invalid/Primary" />,
+      <OrganizationTimezoneForm contextKey={`ccn1_${"a".repeat(64)}`} currentTimezone="Invalid/Primary" timezoneConfirmed={false} />,
     );
     expect(html).toContain("Choose a timezone recognized by the database.");
     expect(html).toContain("Review the timezone and try again.");

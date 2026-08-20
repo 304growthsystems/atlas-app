@@ -17,12 +17,15 @@ export default async function OrganizationSettingsPage() {
 
   const rows: unknown = requireQueryData<unknown>(
     "selected Organization timezone settings",
-    await supabase.rpc("get_selected_organization_timezone_settings", {
+    await supabase.rpc("get_selected_organization_timezone_configuration", {
       p_org_id: organizationId,
     }),
   );
   if (!Array.isArray(rows) || rows.length !== 1
-    || !hasExactOwnDataKeys(rows[0], ["timezone", "context_key"] as const)) {
+    || !hasExactOwnDataKeys(
+      rows[0],
+      ["timezone", "timezone_confirmed", "context_key"] as const,
+    )) {
     throw new ApplicationQueryError("selected Organization timezone settings");
   }
   const row = rows[0];
@@ -30,7 +33,8 @@ export default async function OrganizationSettingsPage() {
     || !/^ccn1_[0-9a-f]{64}$/.test(row.context_key)
     || typeof row.timezone !== "string"
     || row.timezone.length < 1
-    || row.timezone.length > 100) {
+    || row.timezone.length > 100
+    || typeof row.timezone_confirmed !== "boolean") {
     throw new ApplicationQueryError("selected Organization timezone settings");
   }
   const currentTimezone = row.timezone;
@@ -52,6 +56,7 @@ export default async function OrganizationSettingsPage() {
           <OrganizationTimezoneForm
             contextKey={row.context_key}
             currentTimezone={currentTimezone}
+            timezoneConfirmed={row.timezone_confirmed}
           />
         </section>
       </PageContainer>

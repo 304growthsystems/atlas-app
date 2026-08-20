@@ -122,11 +122,11 @@ insert into auth.users(
  ('b5100000-0000-4000-8000-000000000013','east-owner-g5a@example.com','x','{}',now(),now()),
  ('b5100000-0000-4000-8000-000000000014','west-owner-g5a@example.com','x','{}',now(),now());
 
-insert into public.organizations(id,name,timezone) values
- ('b5200000-0000-4000-8000-000000000001','G5A Primary','UTC'),
- ('b5200000-0000-4000-8000-000000000002','G5A Other','America/Chicago'),
- ('b5200000-0000-4000-8000-000000000003','G5A East','Pacific/Kiritimati'),
- ('b5200000-0000-4000-8000-000000000004','G5A West','Etc/GMT+12');
+insert into public.organizations(id,name,timezone,timezone_confirmed) values
+ ('b5200000-0000-4000-8000-000000000001','G5A Primary','UTC',true),
+ ('b5200000-0000-4000-8000-000000000002','G5A Other','America/Chicago',true),
+ ('b5200000-0000-4000-8000-000000000003','G5A East','Pacific/Kiritimati',true),
+ ('b5200000-0000-4000-8000-000000000004','G5A West','Etc/GMT+12',true);
 
 insert into public.organization_memberships(
   id,organization_id,user_id,role,status
@@ -267,6 +267,27 @@ insert into public.tasks(
  ('b5900000-0000-4000-8000-000000000008','b5200000-0000-4000-8000-000000000001','Old completed history one','completed','normal',null,'b5300000-0000-4000-8000-000000000001',now(),null,'service_obligation_occurrence','b5800000-0000-4000-8000-000000000013','service_occurrence'),
  ('b5900000-0000-4000-8000-000000000009','b5200000-0000-4000-8000-000000000001','Old canceled history two','canceled','normal',null,'b5300000-0000-4000-8000-000000000001',null,now(),'service_obligation_occurrence','b5800000-0000-4000-8000-000000000013','service_occurrence');
 
+set local role authenticated;
+set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000001';
+
+reset role;
+update public.organizations set timezone_confirmed=false
+where id='b5200000-0000-4000-8000-000000000001';
+set local role authenticated;
+set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000001';
+select is((select count(*) from public.get_service_operational_attention(
+  'b5200000-0000-4000-8000-000000000001'
+)),9::bigint,'raw Service due-work evidence remains authoritative while timezone is unconfirmed');
+select is((select count(*) from public.get_command_center_service_attention(
+  'b5200000-0000-4000-8000-000000000001',100
+)),0::bigint,'Command Center suppresses scheduled Service urgency while timezone is unconfirmed');
+select is((select count(*) from public.get_command_center_operational_attention(
+  'b5200000-0000-4000-8000-000000000001',100
+) where condition_code='organization_timezone_unconfirmed'),1::bigint,
+  'suppressed Service urgency is replaced by one authoritative configuration blocker');
+reset role;
+update public.organizations set timezone_confirmed=true
+where id='b5200000-0000-4000-8000-000000000001';
 set local role authenticated;
 set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000001';
 
@@ -424,6 +445,8 @@ set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000004';
 select is((select count(*) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001')),0::bigint,'invalid timezone leaks no configuration or UTC-fallback rows to Salesperson');
 reset role;
 update public.organizations set timezone='UTC'
+where id='b5200000-0000-4000-8000-000000000001';
+update public.organizations set timezone_confirmed=true
 where id='b5200000-0000-4000-8000-000000000001';
 
 set local role authenticated;

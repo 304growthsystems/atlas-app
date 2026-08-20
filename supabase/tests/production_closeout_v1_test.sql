@@ -37,9 +37,9 @@ select is((select proconfig from pg_catalog.pg_proc where oid='public.record_cam
 select is((select proconfig from pg_catalog.pg_proc where oid='public.complete_campaign_closeout(uuid,uuid,uuid)'::regprocedure),array['search_path=""']::text[],'completion RPC has empty search path');
 
 -- Rolled-back tenant, identity, and exact production-lineage fixtures.
-insert into public.organizations(id,name,status,timezone) values
- ('f4000000-0000-4000-8000-000000000001','Closeout Primary','active','Pacific/Kiritimati'),
- ('f4000000-0000-4000-8000-000000000002','Closeout Foreign','active','UTC');
+insert into public.organizations(id,name,status,timezone,timezone_confirmed) values
+ ('f4000000-0000-4000-8000-000000000001','Closeout Primary','active','Pacific/Kiritimati',true),
+ ('f4000000-0000-4000-8000-000000000002','Closeout Foreign','active','UTC',true);
 
 insert into auth.users(id,email,encrypted_password,raw_user_meta_data,created_at,updated_at)
 select ('f4100000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid,
@@ -314,6 +314,27 @@ select ok(exists(select 1 from public.get_command_center_operational_attention(
  'f4000000-0000-4000-8000-000000000001',200) where campaign_id=(select campaign_id from pc_cases where label='mailing_today')
  and condition_code='campaign_mailing_record_due_today'),'existing mailing attention still uses the Organization local date');
 reset role;
+update public.organizations set timezone_confirmed=false
+where id='f4000000-0000-4000-8000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','f4100000-0000-4000-8000-000000000001',true);
+select is((select count(*) from public.get_operational_attention(
+  'f4000000-0000-4000-8000-000000000001'
+) where campaign_id=(select campaign_id from pc_cases where label='mailing_today')
+  and condition_code='campaign_mailing_record_due_today'),1::bigint,
+  'raw workflow evidence remains authoritative while timezone is unconfirmed');
+select is((select count(*) from public.get_command_center_operational_attention(
+  'f4000000-0000-4000-8000-000000000001',200
+) where campaign_id=(select campaign_id from pc_cases where label='mailing_today')
+  and condition_code='campaign_mailing_record_due_today'),0::bigint,
+  'Command Center suppresses date-relative workflow urgency while timezone is unconfirmed');
+select is((select count(*) from public.get_command_center_operational_attention(
+  'f4000000-0000-4000-8000-000000000001',200
+) where condition_code='organization_timezone_unconfirmed'),1::bigint,
+  'suppressed workflow urgency is replaced by one configuration blocker');
+reset role;
+update public.organizations set timezone_confirmed=true
+where id='f4000000-0000-4000-8000-000000000001';
 
 -- Completion fails closed if evidence goes stale after fulfillment.
 set local role authenticated;

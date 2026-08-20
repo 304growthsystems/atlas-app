@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createConnection } from "node:net";
+import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
 
 import {
-  resolveLocalSupabaseConfiguration,
+  resolveLocalSupabaseConfigurationAsync,
   runLocalOwnerBootstrap,
 } from "./bootstrap-local-owner.mjs";
 
@@ -26,12 +28,51 @@ export function createAcceptanceEnvironment(
   };
 }
 
-export function createPlaywrightEnvironment(environment = process.env) {
+export function createPlaywrightEnvironment(environment = process.env, firstRunIdentity) {
   const childEnvironment = {
     ...withoutServiceRoleKey(environment),
     PLAYWRIGHT_BASE_URL: APPLICATION_ORIGIN,
   };
+  if (firstRunIdentity) {
+    childEnvironment.PLAYWRIGHT_ONBOARDING_EMAIL = firstRunIdentity.email;
+    childEnvironment.PLAYWRIGHT_ONBOARDING_PASSWORD = firstRunIdentity.password;
+    childEnvironment.PLAYWRIGHT_ONBOARDING_ORGANIZATION = firstRunIdentity.organizationName;
+    childEnvironment.PLAYWRIGHT_ONBOARDING_TIMEZONE = firstRunIdentity.timezone;
+  }
   return childEnvironment;
+}
+
+export function createFirstRunIdentity(id = randomUUID()) {
+  if (!/^[0-9a-f-]{36}$/u.test(id)) {
+    throw new LocalAcceptanceError("The first-run acceptance identity could not be prepared.");
+  }
+  return Object.freeze({
+    email: `onboarding-${id}@atlas-local.test`,
+    password: "AtlasFirstRun123!",
+    organizationName: `First Run Atlas ${id.slice(0, 8)}`,
+    timezone: "America/Chicago",
+  });
+}
+
+/**
+ * @param {{url: string, serviceRoleKey: string}} config
+ * @param {{email: string, password: string}} identity
+ * @param {(url: string, key: string, options: object) => any} clientFactory
+ */
+export async function provisionFirstRunUser(config, identity, clientFactory = createClient) {
+  const adminClient = clientFactory(config.url, config.serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  const { data, error } = await adminClient.auth.admin.createUser({
+    email: identity.email,
+    password: identity.password,
+    email_confirm: true,
+    user_metadata: { display_name: "First Run Owner" },
+  });
+  if (error || typeof data?.user?.id !== "string") {
+    throw new LocalAcceptanceError("The first-run acceptance identity could not be prepared.");
+  }
+  return identity;
 }
 
 function withoutServiceRoleKey(environment) {
@@ -170,7 +211,7 @@ export async function runLocalBrowserAcceptance(
   };
   let config;
   try {
-    config = resolveLocalSupabaseConfiguration(statusEnvironment);
+    config = await resolveLocalSupabaseConfigurationAsync(statusEnvironment);
   } catch {
     throw new LocalAcceptanceError(
       "Local Supabase is unavailable or is not configured for secure acceptance.",
@@ -180,11 +221,22 @@ export async function runLocalBrowserAcceptance(
     config,
     process.env,
   );
-  const playwrightEnvironment = createPlaywrightEnvironment(process.env);
+  const firstRunIdentity = createFirstRunIdentity();
+
+  console.log("Preparing a fresh first-run Atlas user...");
+  await provisionFirstRunUser(config, firstRunIdentity);
+  const playwrightEnvironment = createPlaywrightEnvironment(
+    process.env,
+    firstRunIdentity,
+  );
 
   console.log("Preparing the disposable local Atlas Owner...");
   try {
-    await runLocalOwnerBootstrap(acceptanceEnvironment);
+    await runLocalOwnerBootstrap(acceptanceEnvironment, () => ({
+      API_URL: config.url,
+      PUBLISHABLE_KEY: config.publishableKey,
+      SERVICE_ROLE_KEY: config.serviceRoleKey,
+    }));
   } catch {
     throw new LocalAcceptanceError(
       "The disposable local Atlas Owner could not be prepared.",

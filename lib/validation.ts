@@ -1061,6 +1061,32 @@ export type ActionState = {
   values?: Record<string, string | boolean>;
 };
 
+export const organizationOnboardingSchema = z.object({
+  name: z
+    .string({ error: "Organization name is required." })
+    .transform((value) => value.trim())
+    .refine(
+      (value) => codePointLength(value) >= 1,
+      "Organization name is required.",
+    )
+    .refine(
+      (value) => codePointLength(value) <= 160,
+      "Organization name must be 160 characters or fewer.",
+    ),
+  timezone: z
+    .string({ error: "Timezone is required." })
+    .transform((value) => value.trim())
+    .refine((value) => value.length >= 1, "Timezone is required.")
+    .refine(
+      (value) => codePointLength(value) <= 100,
+      "Timezone must be 100 characters or fewer.",
+    )
+    .refine(
+      (value) => value.length === 0 || /^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(value),
+      "Enter a canonical IANA timezone such as America/New_York.",
+    ),
+}).strict();
+
 export const organizationTimezoneSchema = z.object({
   contextKey: z
     .string()
@@ -1069,6 +1095,9 @@ export const organizationTimezoneSchema = z.object({
     .string()
     .min(1, "The current timezone is required.")
     .max(100, "The current timezone is invalid."),
+  expectedConfirmed: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true"),
   timezone: z
     .string()
     .trim()

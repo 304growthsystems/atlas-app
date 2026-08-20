@@ -7,9 +7,11 @@ import { updateOrganizationTimezone } from "@/app/(workspace)/organizations/sett
 export function OrganizationTimezoneForm({
   contextKey,
   currentTimezone,
+  timezoneConfirmed,
 }: {
   contextKey: string;
   currentTimezone: string;
+  timezoneConfirmed: boolean;
 }) {
   const [state, action, pending] = useActionState(updateOrganizationTimezone, {});
   const error = state.errors?.timezone?.[0];
@@ -19,6 +21,15 @@ export function OrganizationTimezoneForm({
     <form action={action} className="mt-5 max-w-xl space-y-4" noValidate>
       <input type="hidden" name="contextKey" value={contextKey} />
       <input type="hidden" name="expectedTimezone" value={currentTimezone} />
+      <input type="hidden" name="expectedConfirmed" value={String(timezoneConfirmed)} />
+      <p className={timezoneConfirmed
+        ? "rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800"
+        : "rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900"}
+      >
+        {timezoneConfirmed
+          ? "Timezone confirmed"
+          : "Confirmation required before Atlas can report a healthy workspace"}
+      </p>
       <label htmlFor="organization-timezone" className="grid gap-1.5 text-sm font-semibold text-slate-900">
         IANA timezone
         <input
@@ -58,7 +69,13 @@ export function OrganizationTimezoneForm({
         disabled={pending || state.success === true}
         className="rounded-lg bg-red-700 px-4 py-2.5 font-bold text-white disabled:opacity-60"
       >
-        {pending ? "Saving..." : state.success ? "Timezone saved" : "Save timezone"}
+        {pending
+          ? "Saving..."
+          : state.success
+            ? "Timezone saved"
+            : timezoneConfirmed
+              ? "Save timezone"
+              : "Confirm timezone"}
       </button>
     </form>
   );

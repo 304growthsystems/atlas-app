@@ -13,12 +13,18 @@ export const navigationItems = [
   { label: "Payments", href: "/payments" },
   { label: "Tasks", href: "/tasks" },
   { label: "Reports", href: "/reports" },
+  { label: "Organization Settings", href: "/organizations/settings" },
 ] as const satisfies readonly NavigationItem[];
 
 export function navigationItemsForRole(role: string): readonly NavigationItem[] {
-  return navigationItems.filter((item) =>
-    item.href !== "/clients"
-      || ["owner", "administrator", "sales_manager", "salesperson", "finance"]
-        .includes(role),
-  );
+  return navigationItems.filter((item) => {
+    if (item.href === "/clients") {
+      return ["owner", "administrator", "sales_manager", "salesperson", "finance"]
+        .includes(role);
+    }
+    if (item.href === "/organizations/settings") {
+      return role === "owner" || role === "administrator";
+    }
+    return true;
+  });
 }

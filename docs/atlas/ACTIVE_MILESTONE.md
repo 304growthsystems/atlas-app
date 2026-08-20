@@ -1,37 +1,50 @@
-# Active Milestone: Full Browser Baseline Restoration
+# Active Milestone: Organization Onboarding Integrity V1
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Restore the complete accepted local Chromium baseline without mocking secure Artwork access,
-weakening Storage controls, or persisting a service-role credential.
+Require deliberate Organization timezone configuration during first-run setup, preserve legacy
+Organizations without rewriting their timezone, and prevent Atlas from reporting a healthy
+workspace until the selected Organization's current IANA timezone has authoritative confirmation
+evidence.
 
-## Root cause and resolution
+## Authoritative contract
 
-The application and PostgreSQL secure-access contracts were correct. Playwright targeted an
-externally launched Next process whose environment lacked `SUPABASE_SERVICE_ROLE_KEY`, so the
-server-only Storage client failed closed before resolver or signing work. The generic redacted
-browser failure was therefore expected, but the launch path was incomplete.
+New onboarding uses one transactional PostgreSQL command to validate the exact IANA timezone,
+create the Organization and Owner Membership, select the Organization, record confirmation, and
+write safe creation evidence. The legacy one-argument command remains available for compatibility
+and creates an unconfirmed Organization rather than inventing evidence.
 
-`npm run test:acceptance` now owns the local acceptance lifecycle. It reuses the existing strict
-local-Supabase guard, obtains the service-role key transiently from `supabase status`, bootstraps
-the disposable local Owner, starts Next on exact loopback, and runs Chromium. The key exists only
-in bootstrap and server environments; Playwright never receives it. The launcher refuses an
-occupied port, never prints or persists credentials, redacts unexpected failures, and terminates
-children on success, failure, `SIGINT`, or `SIGTERM`.
+Owner and Administrator settings reads expose only the selected Organization's timezone,
+confirmation state, and opaque render-time context key. The confirmation-aware update command
+locks the active Profile and Organization, rejects stale selection/timezone/confirmation state,
+preserves exact replay, and records one immutable confirmation or update event. A later timezone
+change clears stale confirmation automatically.
+
+## Operator experience
+
+Auth-only users now enter a dedicated first-run form that requires both Organization name and IANA
+timezone. Invalid database timezone rejection retains safe values. Owner and Administrator
+navigation exposes Organization Settings, where legacy values can be confirmed unchanged or
+deliberately updated.
+
+An unconfirmed valid timezone produces one critical Command Center item. Owners and Administrators
+receive an actionable settings path; other internal roles receive coarse, non-actionable setup
+copy. The item participates in the existing configuration correlation family, receives first
+priority at the attention limit, and prevents complete-window healthy semantics until resolved.
+Date-relative workflow urgency and scheduled Service attention remain suppressed while
+unconfirmed; durable non-date workflow blockers and Task follow-up remain visible.
 
 ## Acceptance
 
-The complete ten-test Chromium suite passes through authenticated workspace smoke, responsive
-Client Operations, Paid Sale, Artwork request/private upload/version/revision/approval/print
-release, real secure signed access, Production Package, printer submission, fulfillment,
-closeout, Campaign completion, Renewal, and recurring Client Service completion. The previously
-blocked secure popup opens against the real local loopback Storage signed URL while private
-locators and the transient URL remain absent from persistent browser state.
+The real Chromium first-run journey provisions an Auth-only local user, signs in, proves invalid
+PostgreSQL timezone rejection and value retention, creates a confirmed Organization, observes a
+healthy empty Command Center, discovers Organization Settings, and verifies the confirmed value.
+The local Owner fixture also uses explicit timezone onboarding. Runtime credentials remain local,
+ignored, server-only, and absent from Playwright.
 
 ## Out of scope
 
-No application workflow, database contract, Storage authorization, signed-URL validation, HTTP
-exception, or production environment behavior changed. The runner is local-only test
-orchestration and cannot target a remote Supabase instance.
+No generic onboarding framework, ownership-transfer policy, membership invitation redesign,
+browser-authoritative timezone list, or destructive legacy data rewrite was introduced.

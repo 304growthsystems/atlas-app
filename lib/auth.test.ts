@@ -44,6 +44,18 @@ function arrangeContext({ profile }: { profile: { active_organization_id: string
 describe("getCurrentContext", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("routes an authenticated Auth-only user into first-run onboarding", async () => {
+    const redirectError = new Error("NEXT_REDIRECT");
+    mocks.redirect.mockImplementation(() => { throw redirectError; });
+    const { supabase, membershipQuery } = arrangeContext({ profile: null });
+
+    await expect(getCurrentContext()).rejects.toBe(redirectError);
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/onboarding");
+    expect(supabase.from).toHaveBeenCalledTimes(1);
+    expect(membershipQuery.select).not.toHaveBeenCalled();
+  });
+
   it("rejects an inactive profile before using otherwise active organization or membership context", async () => {
     const redirectError = new Error("NEXT_REDIRECT");
     mocks.redirect.mockImplementation(() => { throw redirectError; });

@@ -52,7 +52,8 @@ export function getOperationalAttentionRoute(
     "actionCode" | "canAct" | "conditionCode" | "subject" | "navigationKey"
   >,
 ): OperationalAttentionRoute | null {
-  if (attention.conditionCode === "organization_timezone_invalid"
+  if ((attention.conditionCode === "organization_timezone_invalid"
+    || attention.conditionCode === "organization_timezone_unconfirmed")
     && attention.actionCode === "system_investigate"
     && attention.canAct) {
     return {

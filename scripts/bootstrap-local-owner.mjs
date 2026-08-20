@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
@@ -8,6 +9,7 @@ export const LOCAL_OWNER = Object.freeze({
   password: "AtlasDev123!",
   organizationName: "304 Growth Systems",
   displayName: "Atlas Owner",
+  timezone: "America/New_York",
 });
 
 const LOCAL_SUPABASE_PORT = "54321";
@@ -71,10 +73,59 @@ function readLocalSupabaseStatus() {
   }
 }
 
-export function resolveLocalSupabaseConfiguration(env = process.env, getStatus = readLocalSupabaseStatus) {
-  // This guard deliberately runs before the CLI or any network/database operation.
+async function readLocalGeneratedSecrets() {
+  try {
+    const secretsRoot = fileURLToPath(new URL(
+      "../supabase/.temp/start-secrets/",
+      import.meta.url,
+    ));
+    const entries = await readdir(secretsRoot, { withFileTypes: true });
+    const edgeDirectories = entries.filter(
+      (entry) => entry.isDirectory()
+        && entry.name.startsWith("supabase_edge_runtime_"),
+    );
+    if (edgeDirectories.length !== 1) throw new Error("invalid local secret set");
+    const contents = await readFile(resolve(
+      secretsRoot,
+      edgeDirectories[0].name,
+      "env",
+      "docker.env",
+    ), "utf8");
+    if (contents.length > 1024 * 1024) throw new Error("invalid local secret set");
+
+    /** @type {Record<string, string>} */
+    const values = {};
+    for (const line of contents.split(/\r?\n/u)) {
+      if (!line || line.startsWith("#")) continue;
+      const separator = line.indexOf("=");
+      if (separator <= 0) throw new Error("invalid local secret set");
+      const key = line.slice(0, separator);
+      if (Object.hasOwn(values, key)) throw new Error("invalid local secret set");
+      values[key] = line.slice(separator + 1);
+    }
+    return {
+      PUBLISHABLE_KEY: values.SUPABASE_INTERNAL_PUBLISHABLE_KEY
+        ?? values.SUPABASE_ANON_KEY,
+      SERVICE_ROLE_KEY: values.SUPABASE_SERVICE_ROLE_KEY,
+    };
+  } catch {
+    throw new LocalBootstrapError("Local Supabase runtime credentials are unavailable.");
+  }
+}
+
+async function verifyLocalSupabaseHealth(url) {
+  try {
+    const response = await fetch(`${url}/auth/v1/health`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) throw new Error("local Auth unhealthy");
+  } catch {
+    throw new LocalBootstrapError("Local Supabase is not running.");
+  }
+}
+
+function configurationFromStatus(env, status) {
   const configuredUrl = requireLocalSupabaseUrl(env.NEXT_PUBLIC_SUPABASE_URL);
-  const status = getStatus();
   const statusUrl = status.API_URL ?? status.api_url;
   requireLocalSupabaseUrl(statusUrl);
 
@@ -92,6 +143,28 @@ export function resolveLocalSupabaseConfiguration(env = process.env, getStatus =
   }
 
   return { url: configuredUrl, publishableKey, serviceRoleKey };
+}
+
+export function resolveLocalSupabaseConfiguration(env = process.env, getStatus = readLocalSupabaseStatus) {
+  // This guard deliberately runs before the CLI or any network/database operation.
+  requireLocalSupabaseUrl(env.NEXT_PUBLIC_SUPABASE_URL);
+  const status = getStatus();
+  return configurationFromStatus(env, status);
+}
+
+export async function resolveLocalSupabaseConfigurationAsync(
+  env = process.env,
+  getStatus = readLocalGeneratedSecrets,
+  verifyHealth = verifyLocalSupabaseHealth,
+) {
+  requireLocalSupabaseUrl(env.NEXT_PUBLIC_SUPABASE_URL);
+  const status = {
+    ...await getStatus(),
+    API_URL: env.NEXT_PUBLIC_SUPABASE_URL,
+  };
+  const config = configurationFromStatus(env, status);
+  await verifyHealth(config.url);
+  return config;
 }
 
 function operationFailure(message) {
@@ -226,7 +299,8 @@ export function createBootstrapRepository({ adminClient, userClient, queryDataba
           'namedOrganizations', coalesce((
             select pg_catalog.json_agg(pg_catalog.row_to_json(organization_row))
             from (
-              select id, name, status, created_at from public.organizations
+              select id, name, status, timezone, timezone_confirmed, created_at
+              from public.organizations
               where name=${sqlLiteral(organizationName)} order by created_at, id
             ) as organization_row
           ), '[]'::json)
@@ -234,19 +308,23 @@ export function createBootstrapRepository({ adminClient, userClient, queryDataba
       `, "Unable to inspect local Atlas application records.");
     },
 
-    async createOrganizationWithOwner(organizationName) {
+    async createOrganizationWithOwner(organizationName, timezone) {
       const data = await requireData(
-        userClient.rpc("create_organization_with_owner", { org_name: organizationName }),
+        userClient.rpc("create_organization_with_owner_and_timezone", {
+          org_name: organizationName,
+          org_timezone: timezone,
+        }),
         "Unable to create the local Atlas Organization through onboarding.",
       );
       if (!data) throw operationFailure("Unable to create the local Atlas Organization through onboarding.");
       return data;
     },
 
-    async createOrganization(organizationName) {
+    async createOrganization(organizationName, timezone) {
       return queryDatabase(`
         with inserted as (
-          insert into public.organizations(name) values(${sqlLiteral(organizationName)})
+          insert into public.organizations(name,timezone,timezone_confirmed)
+          values(${sqlLiteral(organizationName)},${sqlLiteral(timezone)},true)
           returning id,name,status
         ) select pg_catalog.row_to_json(inserted)::text from inserted;
       `, "Unable to create the local Atlas Organization.");
@@ -261,6 +339,27 @@ export function createBootstrapRepository({ adminClient, userClient, queryDataba
           where id=${sqlLiteral(organization.id)}::uuid returning id,name,status
         ) select pg_catalog.row_to_json(updated)::text from updated;
       `, "Unable to activate the local Atlas Organization.");
+    },
+
+    async ensureOrganizationTimezone(organization, timezone) {
+      if (organization.timezone === timezone && organization.timezone_confirmed === true) {
+        return organization;
+      }
+      requireUuid(organization.id, "The local Atlas Organization identifier is invalid.");
+      if (organization.timezone !== timezone) {
+        await queryDatabase(`
+          update public.organizations set timezone=${sqlLiteral(timezone)}
+          where id=${sqlLiteral(organization.id)}::uuid;
+          select '{"updated":true}'::json::text;
+        `, "Unable to configure the local Atlas Organization timezone.");
+      }
+      return queryDatabase(`
+        with updated as (
+          update public.organizations set timezone_confirmed=true
+          where id=${sqlLiteral(organization.id)}::uuid
+          returning id,name,status,timezone,timezone_confirmed
+        ) select pg_catalog.row_to_json(updated)::text from updated;
+      `, "Unable to confirm the local Atlas Organization timezone.");
     },
 
     async ensureOwnerMembership(userId, organizationId, membership) {
@@ -388,9 +487,15 @@ export async function ensureLocalOwner(repository, identity = LOCAL_OWNER) {
       (membership) => membership.status === "active" && membership.organization?.status === "active",
     );
     if (hasActiveWorkspace) {
-      organization = await repository.createOrganization(identity.organizationName);
+      organization = await repository.createOrganization(
+        identity.organizationName,
+        identity.timezone,
+      );
     } else {
-      const organizationId = await repository.createOrganizationWithOwner(identity.organizationName);
+      const organizationId = await repository.createOrganizationWithOwner(
+        identity.organizationName,
+        identity.timezone,
+      );
       state = await repository.loadState(user.id, identity.organizationName);
       organization = state.namedOrganizations.find((candidate) => candidate.id === organizationId) ?? null;
       if (!organization) throw operationFailure("Unable to resolve the created local Atlas Organization.");
@@ -410,6 +515,7 @@ export async function ensureLocalOwner(repository, identity = LOCAL_OWNER) {
   if (!profileIsReady(state.profile, user.id, organization.id, identity)) {
     await repository.ensureProfile(user.id, organization.id, state.profile, identity);
   }
+  await repository.ensureOrganizationTimezone(organization, identity.timezone);
   await repository.verifyCurrentContext(user.id, organization.id, identity.organizationName);
 
   return {
@@ -425,8 +531,13 @@ export function safeCliError(error) {
     : "Local Owner bootstrap failed unexpectedly.";
 }
 
-export async function runLocalOwnerBootstrap(env = process.env) {
-  const config = resolveLocalSupabaseConfiguration(env);
+export async function runLocalOwnerBootstrap(
+  env = process.env,
+  getStatus,
+) {
+  const config = getStatus
+    ? resolveLocalSupabaseConfiguration(env, getStatus)
+    : await resolveLocalSupabaseConfigurationAsync(env);
   const clientOptions = {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   };

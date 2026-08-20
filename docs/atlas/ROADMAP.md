@@ -28,18 +28,20 @@
   recurrence, and an exact nullable Task-handoff projection.
 - Full local browser acceptance restored through a secret-safe owned launcher covering Paid Sale,
   secure Artwork access, Production, Closeout, Renewal, and Client Service operations.
+- Organization Onboarding Integrity V1 with explicit PostgreSQL-validated IANA selection,
+  atomic Owner/selection/confirmation evidence, legacy-safe confirmation, stale-tab protection,
+  role-safe Command Center blocking, discoverable settings, and real first-run acceptance.
 
 ## Recommended next
 
-Require explicit Organization timezone confirmation during onboarding without weakening the
-existing selected-Organization, replay, stale-context, or PostgreSQL IANA authority. Preserve a
-safe compatibility path for existing Organizations and the protected general concurrency harness;
-add first-run browser acceptance rather than a speculative readiness score.
+Link one reservation to exactly one eligible active Opportunity through the existing reservation
+architecture. Preselect only when exactly one is eligible, require deliberate selection when
+several exist, revalidate in PostgreSQL, preserve unselected Opportunities, and prove the completed
+Campaign through renewed paid-sale browser path.
 
 ## Later, not implied by the active milestone
 
-- Repeat-sale reservation linkage after product policy establishes how one reservation selects
-  among potentially multiple active renewal Opportunities.
+- Pilot-readiness audit and one safe evidence-backed blocker after renewal reservation linkage.
 - Expand the upcoming window beyond Campaign publication dates only when an authoritative
   domain date and organization-local urgency contract are both proven.
 - Additional service-domain attention only as authoritative workflows support it.

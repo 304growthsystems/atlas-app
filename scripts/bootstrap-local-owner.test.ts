@@ -5,6 +5,7 @@ import {
   ensureLocalOwner,
   requireLocalSupabaseUrl,
   resolveLocalSupabaseConfiguration,
+  resolveLocalSupabaseConfigurationAsync,
   safeCliError,
 } from "./bootstrap-local-owner.mjs";
 
@@ -13,6 +14,8 @@ const organization = {
   id: "20000000-0000-4000-8000-000000000001",
   name: LOCAL_OWNER.organizationName,
   status: "active",
+  timezone: LOCAL_OWNER.timezone,
+  timezone_confirmed: true,
 };
 const membership = {
   id: "30000000-0000-4000-8000-000000000001",
@@ -53,6 +56,7 @@ function repositoryFixture(overrides: Record<string, unknown> = {}) {
     activateOrganization: vi.fn().mockImplementation(async (value) => ({ ...value, status: "active" })),
     ensureOwnerMembership: vi.fn().mockResolvedValue(membership),
     ensureProfile: vi.fn().mockResolvedValue(profile),
+    ensureOrganizationTimezone: vi.fn().mockResolvedValue(organization),
     verifyCurrentContext: vi.fn().mockResolvedValue({ profile, membership, organization }),
   };
 }
@@ -85,6 +89,38 @@ describe("local Supabase guard", () => {
 
   it("accepts 127.0.0.1 on the expected port", () => {
     expect(requireLocalSupabaseUrl("http://127.0.0.1:54321/")).toBe("http://127.0.0.1:54321");
+  });
+
+  it("loads and health-checks async local runtime configuration", async () => {
+    const getStatus = vi.fn().mockResolvedValue({
+      PUBLISHABLE_KEY: "runtime-publishable",
+      SERVICE_ROLE_KEY: "runtime-service-role",
+    });
+    const verifyHealth = vi.fn().mockResolvedValue(undefined);
+
+    await expect(resolveLocalSupabaseConfigurationAsync({
+      NODE_ENV: "test",
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+    }, getStatus, verifyHealth)).resolves.toEqual({
+      url: "http://127.0.0.1:54321",
+      publishableKey: "runtime-publishable",
+      serviceRoleKey: "runtime-service-role",
+    });
+    expect(verifyHealth).toHaveBeenCalledWith("http://127.0.0.1:54321");
+  });
+
+  it("rejects remote async configuration before reading runtime secrets", async () => {
+    const getStatus = vi.fn();
+    const verifyHealth = vi.fn();
+
+    await expect(resolveLocalSupabaseConfigurationAsync({
+      NODE_ENV: "test",
+      NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co",
+    }, getStatus, verifyHealth)).rejects.toThrow(
+      "Configured Supabase URL is not local. Refusing bootstrap.",
+    );
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(verifyHealth).not.toHaveBeenCalled();
   });
 
   it("rejects the wrong local port", () => {
@@ -159,8 +195,26 @@ describe("Owner bootstrap idempotency", () => {
       .mockResolvedValueOnce({ profile: null, memberships: [], namedOrganizations: [] })
       .mockResolvedValue({ profile, memberships: [membership], namedOrganizations: [organization] });
     await ensureLocalOwner(repository);
-    expect(repository.createOrganizationWithOwner).toHaveBeenCalledWith(LOCAL_OWNER.organizationName);
+    expect(repository.createOrganizationWithOwner).toHaveBeenCalledWith(
+      LOCAL_OWNER.organizationName,
+      LOCAL_OWNER.timezone,
+    );
     expect(repository.createOrganization).not.toHaveBeenCalled();
+  });
+
+  it("repairs an existing unconfirmed local Organization", async () => {
+    const unconfirmed = { ...organization, timezone_confirmed: false };
+    const repository = repositoryFixture({
+      memberships: [{ ...membership, organization: unconfirmed }],
+      namedOrganizations: [unconfirmed],
+    });
+
+    await ensureLocalOwner(repository);
+
+    expect(repository.ensureOrganizationTimezone).toHaveBeenCalledWith(
+      unconfirmed,
+      LOCAL_OWNER.timezone,
+    );
   });
 });
 

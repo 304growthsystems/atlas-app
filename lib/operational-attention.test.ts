@@ -124,6 +124,7 @@ describe("operational attention taxonomy", () => {
     expect(isOperationalAttentionConditionCode("campaign_mailing_record_due_today")).toBe(true);
     expect(isOperationalAttentionConditionCode("campaign_completion_required")).toBe(true);
     expect(isOperationalAttentionConditionCode("campaign_renewal_candidate")).toBe(true);
+    expect(isOperationalAttentionConditionCode("organization_timezone_unconfirmed")).toBe(true);
   });
 });
 
@@ -573,5 +574,55 @@ describe("operational attention loader", () => {
       can_act: false,
     })], "sales_manager");
     await expect(loadOperationalAttention()).resolves.toHaveLength(1);
+  });
+
+  it.each([
+    ["owner", true],
+    ["administrator", true],
+    ["sales_manager", false],
+    ["designer", false],
+    ["finance", false],
+  ] as const)("accepts the role-safe unconfirmed timezone blocker for %s", async (role, canAct) => {
+    rpcContext([baseRow({
+      condition_code: "organization_timezone_unconfirmed",
+      kind: "system",
+      queue_scope: "organization",
+      subject_type: "organization_configuration",
+      subject_id: organizationId,
+      campaign_id: null,
+      display_title: canAct
+        ? "Organization timezone confirmation required"
+        : "Organization setup requires administrator attention",
+      display_detail: canAct
+        ? "Confirm the Organization timezone before relying on local calendar urgency."
+        : "An administrator must confirm Organization setup before Atlas can report a healthy workspace.",
+      context_label: null,
+      action_code: "system_investigate",
+      severity: "critical",
+      can_act: canAct,
+    })], role);
+
+    await expect(loadOperationalAttention()).resolves.toHaveLength(1);
+  });
+
+  it("rejects safe-looking unconfirmed timezone detail for the wrong role", async () => {
+    rpcContext([baseRow({
+      condition_code: "organization_timezone_unconfirmed",
+      kind: "system",
+      queue_scope: "organization",
+      subject_type: "organization_configuration",
+      subject_id: organizationId,
+      campaign_id: null,
+      display_title: "Organization timezone confirmation required",
+      display_detail: "Confirm the Organization timezone before relying on local calendar urgency.",
+      context_label: null,
+      action_code: "system_investigate",
+      severity: "critical",
+      can_act: false,
+    })], "sales_manager");
+
+    await expect(loadOperationalAttention()).rejects.toBeInstanceOf(
+      OperationalAttentionQueryError,
+    );
   });
 });

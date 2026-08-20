@@ -89,6 +89,9 @@ function formatNextAction(row: OperationalAttention): string {
 	if (row.conditionCode === "organization_timezone_invalid") {
 		return "Correct the organization timezone configuration";
 	}
+	if (row.conditionCode === "organization_timezone_unconfirmed") {
+		return "Confirm the organization timezone";
+	}
 	switch (row.actionCode) {
 		case "campaign_fill_inventory": return "Finalize campaign inventory";
 		case "placement_confirm": return "Confirm the placement";

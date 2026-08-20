@@ -50,7 +50,7 @@ npx supabase start
 npm run test:acceptance
 ```
 
-The launcher refuses an occupied app port or non-loopback Supabase, discovers the local service-role key transiently from `supabase status`, and injects it only into local Owner bootstrap and the owned Next server. It never prints or persists the key, and the Playwright process does not receive it. The launcher stops its server on success, failure, or interruption and runs the complete real Chromium suite by default. Pass a focused spec after `--` when diagnosing, for example `npm run test:acceptance -- e2e/atlas-runtime-smoke.spec.ts`.
+The launcher refuses an occupied app port or non-loopback Supabase, reads the service-role key transiently from Supabase CLI's ignored local runtime secret set, verifies local Auth health, and injects it only into local fixture bootstrap and the owned Next server. It never prints or writes the key, and the Playwright process does not receive it. The launcher stops its server on success, failure, or interruption and runs the complete real Chromium suite by default. Pass a focused spec after `--` when diagnosing, for example `npm run test:acceptance -- e2e/atlas-runtime-smoke.spec.ts`.
 
 No development pass is accepted unless the complete browser gate covers Paid Sale, Artwork revision and secure access, Production Package, printer submission, fulfillment, closeout, Renewal, and Client Service operations.
 

@@ -20,4 +20,23 @@ describe("role-aware workspace navigation", () => {
         .toBe(false);
     },
   );
+
+  it.each(["owner", "administrator"])(
+    "makes Organization Settings discoverable for %s",
+    (role) => {
+      expect(navigationItemsForRole(role)).toContainEqual({
+        label: "Organization Settings",
+        href: "/organizations/settings",
+      });
+    },
+  );
+
+  it.each(["sales_manager", "salesperson", "finance", "designer", "advertiser"])(
+    "does not expose Organization Settings to %s",
+    (role) => {
+      expect(navigationItemsForRole(role).some(
+        (item) => item.href === "/organizations/settings",
+      )).toBe(false);
+    },
+  );
 });

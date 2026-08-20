@@ -4,9 +4,11 @@ import { EventEmitter } from "node:events";
 import {
   LocalAcceptanceError,
   createAcceptanceEnvironment,
+  createFirstRunIdentity,
   createPlaywrightEnvironment,
   playwrightArguments,
   registerAcceptanceInterruption,
+  provisionFirstRunUser,
   safeAcceptanceError,
   terminateAcceptanceChildren,
 } from "./local-browser-acceptance.mjs";
@@ -50,16 +52,62 @@ describe("local browser acceptance runner", () => {
   });
 
   it("never exposes the service-role key to Playwright", () => {
+    const identity = createFirstRunIdentity("00000000-0000-4000-8000-000000000001");
     const child = createPlaywrightEnvironment({
       NODE_ENV: "test",
       SUPABASE_SERVICE_ROLE_KEY: "server-only-secret",
       Supabase_Service_Role_Key: "mixed-case-secret",
-    });
+    }, identity);
 
     expect(child.PLAYWRIGHT_BASE_URL).toBe("http://127.0.0.1:3001");
     expect(Object.keys(child).some(
       (key) => key.toUpperCase() === "SUPABASE_SERVICE_ROLE_KEY",
     )).toBe(false);
+    expect(child).toMatchObject({
+      PLAYWRIGHT_ONBOARDING_EMAIL: identity.email,
+      PLAYWRIGHT_ONBOARDING_PASSWORD: identity.password,
+      PLAYWRIGHT_ONBOARDING_ORGANIZATION: identity.organizationName,
+      PLAYWRIGHT_ONBOARDING_TIMEZONE: identity.timezone,
+    });
+  });
+
+  it("provisions an Auth-only first-run user with no Atlas authority payload", async () => {
+    const identity = createFirstRunIdentity("00000000-0000-4000-8000-000000000001");
+    const createUser = vi.fn().mockResolvedValue({
+      data: { user: { id: "10000000-0000-4000-8000-000000000001" } },
+      error: null,
+    });
+    const clientFactory = vi.fn(() => ({ auth: { admin: { createUser } } }));
+
+    await expect(provisionFirstRunUser({
+      url: "http://127.0.0.1:54321",
+      serviceRoleKey: "local-service-role",
+    }, identity, clientFactory)).resolves.toBe(identity);
+    expect(createUser).toHaveBeenCalledWith({
+      email: identity.email,
+      password: identity.password,
+      email_confirm: true,
+      user_metadata: { display_name: "First Run Owner" },
+    });
+    expect(JSON.stringify(createUser.mock.calls)).not.toContain("organizationId");
+    expect(JSON.stringify(createUser.mock.calls)).not.toContain("role");
+  });
+
+  it("redacts first-run provisioning failures", async () => {
+    const identity = createFirstRunIdentity("00000000-0000-4000-8000-000000000001");
+    const clientFactory = vi.fn(() => ({
+      auth: { admin: { createUser: vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "private provider detail" },
+      }) } },
+    }));
+
+    await expect(provisionFirstRunUser({
+      url: "http://127.0.0.1:54321",
+      serviceRoleKey: "local-service-role",
+    }, identity, clientFactory)).rejects.toThrow(
+      "The first-run acceptance identity could not be prepared.",
+    );
   });
 
   it("redacts unexpected launcher failures", () => {

@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, createOrganization, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -53,6 +53,104 @@ const advertiserForm = () => {
   }).forEach(([key, value]) => form.set(key, value));
   return form;
 };
+
+function organizationForm(name = "Atlas Local", timezone = "America/New_York") {
+  const form = new FormData();
+  form.set("name", name);
+  form.set("timezone", timezone);
+  form.set("organizationId", "00000000-0000-4000-8000-000000000999");
+  form.set("role", "owner");
+  return form;
+}
+
+describe("createOrganization", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("creates through only the explicit-timezone RPC and verifies its UUID", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: "00000000-0000-4000-8000-000000000001",
+      error: null,
+    });
+    mocks.createClient.mockResolvedValue({ rpc });
+
+    await createOrganization({}, organizationForm(" Atlas Local ", " America/Chicago "));
+
+    expect(rpc).toHaveBeenCalledWith(
+      "create_organization_with_owner_and_timezone",
+      { org_name: "Atlas Local", org_timezone: "America/Chicago" },
+    );
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.redirect).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("uses Unicode code-point bounds and rejects missing setup before the RPC", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: "00000000-0000-4000-8000-000000000001",
+      error: null,
+    });
+    mocks.createClient.mockResolvedValue({ rpc });
+
+    await expect(createOrganization({}, organizationForm("😀".repeat(160))))
+      .resolves.toBeUndefined();
+    expect(rpc).toHaveBeenCalledTimes(1);
+
+    vi.clearAllMocks();
+    const tooLong = await createOrganization({}, organizationForm("😀".repeat(161)));
+    expect(tooLong.errors?.name).toEqual([
+      "Organization name must be 160 characters or fewer.",
+    ]);
+    expect(mocks.createClient).not.toHaveBeenCalled();
+
+    const missing = await createOrganization({}, new FormData());
+    expect(missing.errors).toMatchObject({
+      name: ["Organization name is required."],
+      timezone: ["Timezone is required."],
+    });
+    expect(JSON.stringify(missing)).not.toContain("null");
+  });
+
+  it("maps authoritative timezone rejection without exposing backend details", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "22023", message: "INVALID_ORGANIZATION: private SQL context" },
+    });
+    mocks.createClient.mockResolvedValue({ rpc });
+
+    const result = await createOrganization({}, organizationForm("Atlas Local", "Not/A_Timezone"));
+
+    expect(result).toEqual({
+      errors: { timezone: ["Choose a timezone recognized by the database."] },
+      values: { name: "Atlas Local", timezone: "Not/A_Timezone" },
+      message: "Review the Organization setup details.",
+    });
+    expect(JSON.stringify(result)).not.toContain("private SQL context");
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("redacts unexpected failures and fails closed on malformed success", async () => {
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "XX000", message: "storage/private secret" },
+      })
+      .mockResolvedValueOnce({ data: "not-a-uuid", error: null });
+    mocks.createClient.mockResolvedValue({ rpc });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const failed = await createOrganization({}, organizationForm());
+    expect(failed.message).toBe("The Organization could not be created. Please try again.");
+    expect(JSON.stringify(failed)).not.toContain("storage/private");
+    expect(consoleError).toHaveBeenCalledWith(
+      "Organization creation failed",
+      { code: "XX000" },
+    );
+
+    const malformed = await createOrganization({}, organizationForm());
+    expect(malformed.message).toBe("The Organization could not be verified. Please try again.");
+    expect(mocks.redirect).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});
 
 describe("createAdvertiser", () => {
   beforeEach(() => vi.clearAllMocks());

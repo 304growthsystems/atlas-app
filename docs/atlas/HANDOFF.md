@@ -6,10 +6,11 @@ transcript or duplicate changelog.
 ## Current state
 
 - Branch: `feature/client-operations`
-- Accepted predecessor: `b55d8e4 feat: add renewal candidate workflow`
+- Accepted predecessor: `af87b62 fix: restore full Atlas browser acceptance`
 - Renewal milestone: `b55d8e4 feat: add renewal candidate workflow`.
 - Service milestone: `053a178 feat: complete client service operations acceptance`.
-- Current milestone: [Full Browser Baseline Restoration](ACTIVE_MILESTONE.md), completed by the
+- Browser baseline: `af87b62 fix: restore full Atlas browser acceptance`.
+- Current milestone: [Organization Onboarding Integrity V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -41,12 +42,11 @@ Completed Campaign history now produces a derived, role-scoped renewal signal an
 path to a new lineage-bound `renewal_due` Opportunity. Candidate state is not persisted, prior
 Campaign/Placement history remains terminal, and receivables stay separate.
 
-Repeat-sale follow-through was audited and parked on a genuine product choice. Reserving a new
-Campaign slot currently creates a new Opportunity, but one Advertiser may have several active
-renewal Opportunities from different completed Campaigns. Repository policy does not establish
-whether reservation should select one explicitly, choose one automatically, or close/merge
-several. Do not guess or silently orphan renewal lineage; resolve that selection policy before
-changing `reserve_campaign_slot`.
+Repeat-sale reservation policy is now established: one reservation may link to exactly one
+eligible active Opportunity. Exactly one eligible Opportunity may be preselected; several require
+explicit operator selection. PostgreSQL must revalidate the selected Opportunity and leave every
+unselected Opportunity unchanged. Never merge or silently close Opportunities, and never copy
+prior financial, Artwork, production, fulfillment, closeout, audit, or operation evidence.
 
 Client Service Operations now has real Chromium acceptance from recurring materialization through
 Command Center completion evidence while the next due Occurrence remains visible. The milestone
@@ -56,10 +56,14 @@ without that fix, a valid Occurrence with no Task handoff failed the whole Dashb
 Management-scale status was audited and does not support a generic six-state taxonomy yet.
 Human-required, blocked, and bounded upcoming evidence already exist; waiting-on-client and
 automatically-handled claims lack authoritative responsibility/execution evidence. Do not infer
-them. The next safe pilot-readiness priority is explicit Organization timezone confirmation:
-onboarding currently applies a valid `America/New_York` default without asking the Owner, so an
-incorrect local calendar can look healthy. Preserve compatibility with the protected dirty
-general concurrency harness when designing that migration.
+them.
+
+Organization Onboarding Integrity now requires explicit PostgreSQL-validated IANA selection for
+new Organizations. Legacy timezone values remain unchanged and unconfirmed unless existing audit
+evidence matches; Owners and Administrators can confirm or update them through stale-safe settings.
+Unconfirmed configuration emits one role-safe critical Command Center blocker and suppresses
+healthy semantics. Auth-only login reaches first-run setup, and real Chromium acceptance covers
+invalid selection, successful setup, health, settings discovery, and confirmation.
 
 The full browser baseline is restored through the owned `npm run test:acceptance` launcher. The
 prior Artwork popup failure was missing transient `SUPABASE_SERVICE_ROLE_KEY` injection into an
@@ -68,7 +72,7 @@ now obtained from local Supabase status, restricted to bootstrap/server environm
 to Playwright, and never printed or persisted. All ten Chromium tests pass through Paid Sale,
 Artwork, Production, Closeout, Renewal, and Client Service operations.
 
-The next milestone is Organization Onboarding Integrity V1: require explicit PostgreSQL-validated
-IANA timezone selection or confirmation, preserve legacy Organizations without destructive
-rewrites, expose actionable unconfirmed configuration safely, preserve selected-Organization and
-stale-tab authority, and add real first-run Chromium acceptance.
+The next milestone is Renewal Reservation Linkage V1. Extend the existing reservation architecture
+so one eligible active Opportunity can be preselected, several require explicit selection, and the
+chosen lineage is revalidated transactionally without changing unselected Opportunities or copying
+prior lifecycle evidence.

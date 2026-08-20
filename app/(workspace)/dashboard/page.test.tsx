@@ -737,6 +737,28 @@ describe("dashboard command center page", () => {
     expect(html).toContain("Manage Timezone");
   });
 
+  it("does not render a healthy state while timezone confirmation needs attention", async () => {
+    mocks.loadOperationalAttention.mockResolvedValueOnce([
+      attention({
+        conditionCode: "organization_timezone_unconfirmed",
+        kind: "system",
+        severity: "critical",
+        actionCode: "system_investigate",
+        canAct: true,
+        subject: {
+          type: "organization_configuration",
+          id: organizationId,
+          campaignId: null,
+        },
+      }),
+    ]);
+
+    const html = await renderPage();
+    expect(html).toContain("Next action: Confirm the organization timezone");
+    expect(html).toContain('href="/organizations/settings#timezone"');
+    expect(html).not.toContain("Nothing needs attention right now");
+  });
+
   it("shows a safe truncation banner at the attention limit", async () => {
     mocks.loadOperationalAttention.mockResolvedValueOnce(
       Array.from({ length: 100 }, (_, index) => attention({

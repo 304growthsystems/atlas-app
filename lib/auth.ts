@@ -9,7 +9,8 @@ export const getCurrentContext = cache(async () => {
   if (authError) { console.error("Current user lookup failed", { code: authError.code }); throw new Error("AUTH_CONTEXT_FAILED"); }
   if (!user) redirect("/login");
   const profile=requireQueryData("current profile",await supabase.from("profiles").select("active_organization_id, status").eq("id",user.id).maybeSingle()) as {active_organization_id:string|null;status:string}|null;
-  if (!profile||profile.status!=="active") redirect("/login?error=workspace_access");
+  if (!profile) redirect("/onboarding");
+  if (profile.status!=="active") redirect("/login?error=workspace_access");
   if (!profile.active_organization_id) redirect("/organizations/select");
   const memberships=requireQueryData("current memberships",await supabase.from("organization_memberships").select("id, organization_id, role, organizations!inner(id, name, status)").eq("user_id",user.id).eq("status","active").eq("organizations.status","active"));
   const internal=memberships.filter(m=>isInternalRole(m.role));

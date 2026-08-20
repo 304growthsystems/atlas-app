@@ -16,10 +16,12 @@ const contextKey = `ccn1_${"a".repeat(64)}`;
 function timezoneForm(
   timezone = "America/New_York",
   expectedTimezone = "Invalid/Timezone",
+  expectedConfirmed = false,
 ) {
   const form = new FormData();
   form.set("timezone", timezone);
   form.set("expectedTimezone", expectedTimezone);
+  form.set("expectedConfirmed", String(expectedConfirmed));
   form.set("contextKey", contextKey);
   form.set("organizationId", "00000000-0000-4000-8000-000000000999");
   form.set("role", "owner");
@@ -42,12 +44,13 @@ describe("updateOrganizationTimezone", () => {
 
     await expect(updateOrganizationTimezone({}, timezoneForm())).resolves.toEqual({
       success: true,
-      message: "Timezone updated. Command Center dates now use this timezone.",
+      message: "Timezone confirmed. Command Center dates now use this timezone.",
     });
     expect(rpc).toHaveBeenCalledWith("update_selected_organization_timezone", {
       p_org_id: organizationId,
       p_context_key: contextKey,
       p_expected_timezone: "Invalid/Timezone",
+      p_expected_confirmed: false,
       p_timezone: "America/New_York",
     });
     expect(mocks.revalidatePath.mock.calls).toEqual([
@@ -72,11 +75,14 @@ describe("updateOrganizationTimezone", () => {
       membership: { role: "administrator" },
     });
 
-    await expect(updateOrganizationTimezone({}, timezoneForm("UTC"))).resolves.toEqual({
+    await expect(updateOrganizationTimezone({}, timezoneForm("UTC", "Invalid/Timezone", true))).resolves.toEqual({
       success: true,
-      message: "Timezone already set. Command Center dates use this timezone.",
+      message: "Timezone already confirmed. Command Center dates use this timezone.",
     });
-    const stale = await updateOrganizationTimezone({}, timezoneForm("America/Chicago"));
+    const stale = await updateOrganizationTimezone(
+      {},
+      timezoneForm("America/Chicago", "Invalid/Timezone", true),
+    );
     expect(stale).toEqual({
       values: { timezone: "America/Chicago" },
       message: "The timezone changed in another session. Refresh and try again.",
@@ -98,6 +104,26 @@ describe("updateOrganizationTimezone", () => {
     const result = await updateOrganizationTimezone({}, timezoneForm());
     expect(result.message).toBe("The timezone changed in another session. Refresh and try again.");
     expect(JSON.stringify(result)).not.toContain("hidden org");
+  });
+
+  it("distinguishes a deliberate update from first confirmation", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: [{ timezone: "America/Chicago", changed: true, replayed: false }],
+      error: null,
+    });
+    mocks.context.mockResolvedValue({
+      supabase: { rpc },
+      organizationId,
+      membership: { role: "owner" },
+    });
+
+    await expect(updateOrganizationTimezone(
+      {},
+      timezoneForm("America/Chicago", "America/New_York", true),
+    )).resolves.toEqual({
+      success: true,
+      message: "Timezone updated. Command Center dates now use this timezone.",
+    });
   });
 
   it("rejects invalid input and unauthorized roles before the RPC", async () => {

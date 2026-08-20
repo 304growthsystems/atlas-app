@@ -143,6 +143,6 @@ test("owner can reach the selected Organization timezone correction screen", asy
   const timezone = page.getByLabel("IANA timezone");
   await expect(timezone).toHaveValue("America/New_York");
   await page.getByRole("button", { name: "Save timezone" }).click();
-  await expect(page.getByRole("status")).toContainText("Timezone already set");
+  await expect(page.getByRole("status")).toContainText("Timezone already confirmed");
   await expect(page.getByRole("button", { name: "Timezone saved" })).toBeDisabled();
 });
