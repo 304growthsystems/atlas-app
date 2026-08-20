@@ -282,6 +282,7 @@ export function RecordCampaignFulfillmentForm({
           Actual fulfillment date and time
           <input
             type="datetime-local"
+            step={1}
             value={occurredAt}
             onChange={(event) => setOccurredAt(event.target.value)}
             disabled={controlsDisabled}

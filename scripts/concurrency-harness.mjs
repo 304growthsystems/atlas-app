@@ -370,6 +370,22 @@ const printerSubmissionStatement = (fixture, operationId = fixture.submissionOpe
   'E6 Printer',
   'E6-REFERENCE'
 );`;
+const fulfillmentStatement = (fixture, operationId, occurredAt) => `select * from public.record_campaign_fulfillment(
+  ${quote(organizationId)}::uuid,
+  ${quote(fixture.campaignId)}::uuid,
+  ${quote(operationId)}::uuid,
+  'mailed',
+  ${quote(occurredAt)}::timestamptz,
+  null,
+  'E6 Mail House',
+  'E6-FULFILLMENT',
+  'E6 concurrency evidence differs from the planned publication date.'
+);`;
+const closeoutStatement = (fixture, operationId) => `select * from public.complete_campaign_closeout(
+  ${quote(organizationId)}::uuid,
+  ${quote(fixture.campaignId)}::uuid,
+  ${quote(operationId)}::uuid
+);`;
 const leaderSignal = (signalId) => `
   select pg_catalog.pg_advisory_xact_lock(8606,${signalId});
   select pg_catalog.pg_sleep(1.5);
@@ -1203,29 +1219,33 @@ try {
 
   const submissionMailed = productionFixtures.e6SubmissionMailed;
   const submissionMailedPayload = await preparePackagePayload(submissionMailed);
-  await createPackage("E6 mailed progression race package setup", submissionMailedPayload);
-  await orderedRace(
-    "E6 printer submission versus mailed progression",
-    10,
-    `reset role; begin;
-      select 1 from public.campaigns where id=${quote(submissionMailed.campaignId)}::uuid for update;
-      ${leaderSignal(10)}
-      set local role authenticated;
-      ${printerSubmissionStatement(submissionMailed)}
-      commit;`,
-    `select * from public.transition_campaign_status(${quote(organizationId)}::uuid,${quote(submissionMailed.campaignId)}::uuid,'mailed_or_published');`,
+  await createPackage("E6 fulfillment race package setup", submissionMailedPayload);
+  await must("E6 fulfillment race submission setup", concurrentSql(printerSubmissionStatement(submissionMailed)));
+  const fulfillmentRaceOccurredAt = (await must(
+    "E6 fulfillment race committed submission timestamp",
+    `select submitted_at from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid and campaign_id=${quote(submissionMailed.campaignId)}::uuid;`,
+  )).stdout;
+  const fulfillmentRaceOperationId = randomUUID();
+  const fulfillmentRaceStatement = fulfillmentStatement(
+    submissionMailed, fulfillmentRaceOperationId, fulfillmentRaceOccurredAt,
+  );
+  await race(
+    "E6 duplicate authoritative fulfillment",
+    [fulfillmentRaceStatement, fulfillmentRaceStatement],
     () => `do $verify$ begin
-      if not exists(select 1 from public.campaigns where id=${quote(submissionMailed.campaignId)}::uuid and status='mailed_or_published') then raise exception 'E6 mailed progression invariant failed: state'; end if;
-      if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionMailed.campaignId)}::uuid)<>1 then raise exception 'E6 mailed progression invariant failed: evidence'; end if;
-      if (select count(*) from public.audit_events where entity_id=${quote(submissionMailed.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 or (select count(*) from public.audit_events where entity_id=${quote(submissionMailed.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='mailed_or_published')<>1 then raise exception 'E6 mailed progression invariant failed: audit'; end if;
+      if not exists(select 1 from public.campaigns where id=${quote(submissionMailed.campaignId)}::uuid and status='mailed_or_published') then raise exception 'E6 fulfillment race invariant failed: state'; end if;
+      if (select count(*) from public.campaign_printer_submissions where campaign_id=${quote(submissionMailed.campaignId)}::uuid)<>1 or (select count(*) from public.campaign_fulfillment_evidence where campaign_id=${quote(submissionMailed.campaignId)}::uuid)<>1 then raise exception 'E6 fulfillment race invariant failed: evidence'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(submissionMailed.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 or (select count(*) from public.audit_events where entity_id=${quote(submissionMailed.campaignId)}::uuid and event_type='campaign.fulfillment_recorded')<>1 or exists(select 1 from public.audit_events where entity_id=${quote(submissionMailed.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='mailed_or_published') then raise exception 'E6 fulfillment race invariant failed: audit'; end if;
     end $verify$;`,
     [],
     (results) => {
-      if (results.some((result) => !result.ok)) throw new Error("E6 mailed progression race: submission must serialize before mailed progression");
+      if (results.some((result) => !result.ok)) throw new Error("E6 duplicate fulfillment: both exact commands must succeed");
+      const replayFlags = results.map((result) => result.stdout.split("|").at(-1)).sort();
+      if (replayFlags.join(",") !== "f,t") throw new Error(`E6 duplicate fulfillment replay flags invalid: ${replayFlags.join(",")}`);
     },
   );
-  const mailedReplay = await must("E6 submission replay after mailed progression", concurrentSql(printerSubmissionStatement(submissionMailed)));
-  if (!mailedReplay.stdout.endsWith("|t")) throw new Error(`E6 mailed progression replay was not historical: ${mailedReplay.stdout}`);
+  const mailedReplay = await must("E6 submission replay after fulfillment", concurrentSql(printerSubmissionStatement(submissionMailed)));
+  if (!mailedReplay.stdout.endsWith("|t")) throw new Error(`E6 post-fulfillment submission replay was not historical: ${mailedReplay.stdout}`);
 
   const lifecycleReplay = productionFixtures.e6LifecycleReplay;
   const lifecycleReplayPayload = await preparePackagePayload(lifecycleReplay);
@@ -1233,10 +1253,35 @@ try {
   await must("E6 lifecycle replay submission setup", concurrentSql(printerSubmissionStatement(lifecycleReplay)));
   const packageReplayAtSent = await must("E6 package replay at sent_to_printer", concurrentSql(finalizePackageStatement(lifecycleReplayPayload)));
   if (!packageReplayAtSent.stdout.endsWith("|t")) throw new Error("E6 package replay at sent_to_printer was not historical");
-  await must("E6 lifecycle replay mailed progression", concurrentSql(`select * from public.transition_campaign_status(${quote(organizationId)}::uuid,${quote(lifecycleReplay.campaignId)}::uuid,'mailed_or_published');`));
+  const lifecycleFulfillmentOperationId = randomUUID();
+  const lifecycleCloseoutOperationId = randomUUID();
+  const lifecycleFulfillmentOccurredAt = (await must(
+    "E6 lifecycle replay committed submission timestamp",
+    `select submitted_at from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid and campaign_id=${quote(lifecycleReplay.campaignId)}::uuid;`,
+  )).stdout;
+  const lifecycleFulfillmentStatement = fulfillmentStatement(
+    lifecycleReplay, lifecycleFulfillmentOperationId, lifecycleFulfillmentOccurredAt,
+  );
+  await must("E6 lifecycle replay fulfillment", concurrentSql(lifecycleFulfillmentStatement));
   const packageReplayAtMailed = await must("E6 package replay at mailed_or_published", concurrentSql(finalizePackageStatement(lifecycleReplayPayload)));
   if (!packageReplayAtMailed.stdout.endsWith("|t")) throw new Error("E6 package replay at mailed_or_published was not historical");
-  await must("E6 lifecycle replay completion", concurrentSql(`select * from public.transition_campaign_status(${quote(organizationId)}::uuid,${quote(lifecycleReplay.campaignId)}::uuid,'completed');`));
+  await race(
+    "E6 fulfillment replay versus authoritative closeout",
+    [lifecycleFulfillmentStatement, closeoutStatement(lifecycleReplay, lifecycleCloseoutOperationId)],
+    () => `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(lifecycleReplay.campaignId)}::uuid and status='completed') then raise exception 'E6 fulfillment-closeout race invariant failed: campaign'; end if;
+      if not exists(select 1 from public.placements where id=${quote(lifecycleReplay.placementId)}::uuid and status='completed') then raise exception 'E6 fulfillment-closeout race invariant failed: placement'; end if;
+      if (select count(*) from public.campaign_fulfillment_evidence where campaign_id=${quote(lifecycleReplay.campaignId)}::uuid)<>1 or (select count(*) from public.campaign_closeout_completions where campaign_id=${quote(lifecycleReplay.campaignId)}::uuid)<>1 then raise exception 'E6 fulfillment-closeout race invariant failed: evidence'; end if;
+      if (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.fulfillment_recorded')<>1 or (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.closeout_completed')<>1 or exists(select 1 from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status' in ('mailed_or_published','completed')) then raise exception 'E6 fulfillment-closeout race invariant failed: audit'; end if;
+    end $verify$;`,
+    [],
+    (results) => {
+      if (results.some((result) => !result.ok)) throw new Error("E6 fulfillment-closeout race: replay and closeout must both succeed");
+      if (!results[0].stdout.endsWith("|t") || !results[1].stdout.endsWith("|f")) throw new Error("E6 fulfillment-closeout race returned invalid replay flags");
+    },
+  );
+  const closeoutReplay = await must("E6 lifecycle closeout replay", concurrentSql(closeoutStatement(lifecycleReplay, lifecycleCloseoutOperationId)));
+  if (!closeoutReplay.stdout.endsWith("|t")) throw new Error("E6 lifecycle closeout replay was not historical");
   await must("E6 mutate Storage after completed package", `update storage.objects set version='e6-post-completion-version' where id=${quote(lifecycleReplayPayload.preflight[0].storage_object_id)}::uuid;`);
   const packageReplayAtCompleted = await must("E6 package replay at completed", concurrentSql(finalizePackageStatement(lifecycleReplayPayload)));
   const sourceReplayAtCompleted = await must("E6 package source replay at completed", `set role service_role; select replayed from public.resolve_campaign_production_package_source(${quote(organizationId)}::uuid,${quote(lifecycleReplay.campaignId)}::uuid,${quote(lifecycleReplay.packageOperationA)}::uuid,${quote(fixtureUserId)}::uuid); reset role;`);
@@ -1291,7 +1336,19 @@ try {
     exception when others then
       if sqlerrm<>'CAMPAIGN_PRINTER_SUBMISSION_IMMUTABLE' then raise; end if;
     end;
-    if (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 or (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 then raise exception 'E6 replay audit count changed'; end if;
+    begin
+      update public.campaign_fulfillment_evidence set evidence_reference='changed' where campaign_id=${quote(lifecycleReplay.campaignId)}::uuid;
+      raise exception 'E6_TERMINAL_FULFILLMENT_UPDATE_UNEXPECTEDLY_ALLOWED';
+    exception when others then
+      if sqlerrm<>'CAMPAIGN_FULFILLMENT_EVIDENCE_IMMUTABLE' then raise; end if;
+    end;
+    begin
+      delete from public.campaign_closeout_completions where campaign_id=${quote(lifecycleReplay.campaignId)}::uuid;
+      raise exception 'E6_TERMINAL_CLOSEOUT_DELETE_UNEXPECTEDLY_ALLOWED';
+    exception when others then
+      if sqlerrm<>'CAMPAIGN_CLOSEOUT_COMPLETION_IMMUTABLE' then raise; end if;
+    end;
+    if (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.production_package_created')<>1 or (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.printer_submitted')<>1 or (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.fulfillment_recorded')<>1 or (select count(*) from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.closeout_completed')<>1 then raise exception 'E6 replay audit count changed'; end if;
     if exists(select 1 from public.audit_events where entity_id=${quote(lifecycleReplay.campaignId)}::uuid and event_type='campaign.status_changed' and details->>'new_status'='sent_to_printer') then raise exception 'E6 protected transition created generic audit'; end if;
   end $verify$;`);
   console.log("PASS: E6 historical replays, canceled download denial, immutable snapshots, terminal evidence immutability, and audit invariants");
@@ -2620,6 +2677,8 @@ try {
       alter table public.client_location_events disable trigger client_location_events_reject_mutation;
       alter table public.task_operations disable trigger task_operations_reject_mutation;
       alter table public.task_events disable trigger task_events_reject_mutation;
+      alter table public.campaign_closeout_completions disable trigger campaign_closeout_completions_reject_mutation;
+      alter table public.campaign_fulfillment_evidence disable trigger campaign_fulfillment_evidence_reject_mutation;
       alter table public.campaign_printer_submissions disable trigger campaign_printer_submissions_reject_mutation;
       alter table public.campaign_production_package_assets disable trigger campaign_production_package_assets_reject_mutation;
       alter table public.campaign_production_packages disable trigger campaign_production_packages_reject_mutation;
@@ -2657,6 +2716,8 @@ try {
       delete from public.client_location_events where organization_id=${quote(organizationId)}::uuid;
       delete from public.client_operations where organization_id=${quote(organizationId)}::uuid;
       delete from public.client_events where organization_id=${quote(organizationId)}::uuid;
+      delete from public.campaign_closeout_completions where organization_id=${quote(organizationId)}::uuid;
+      delete from public.campaign_fulfillment_evidence where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid;
       delete from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid;
@@ -2690,6 +2751,8 @@ try {
       alter table public.campaign_production_packages enable trigger campaign_production_packages_reject_mutation;
       alter table public.campaign_production_package_assets enable trigger campaign_production_package_assets_reject_mutation;
       alter table public.campaign_printer_submissions enable trigger campaign_printer_submissions_reject_mutation;
+      alter table public.campaign_fulfillment_evidence enable trigger campaign_fulfillment_evidence_reject_mutation;
+      alter table public.campaign_closeout_completions enable trigger campaign_closeout_completions_reject_mutation;
       alter table public.task_events enable trigger task_events_reject_mutation;
       alter table public.task_operations enable trigger task_operations_reject_mutation;
       alter table public.service_obligation_occurrences enable trigger service_obligation_occurrences_validate_mutation;
@@ -2736,6 +2799,14 @@ try {
   if (fixtureUserId || organizationId) {
     const verify = await psql(`do $cleanup$ begin if ${fixtureUserId ? `exists(select 1 from auth.users where id=${quote(fixtureUserId)}::uuid) or exists(select 1 from auth.users where id=${quote(taskTargetUserId)}::uuid) or exists(select 1 from public.profiles where id=${quote(fixtureUserId)}::uuid) or` : ""} ${organizationId ? `exists(select 1 from public.organizations where id=${quote(organizationId)}::uuid) or exists(select 1 from public.organization_memberships where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_occurrences where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_occurrence_resolution_evidence where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_occurrence_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_occurrence_operation_results where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_obligation_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_services where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_service_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_service_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definitions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.service_definition_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.tasks where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.task_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_operations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_contact_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.client_location_purposes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.clients where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertisers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_contacts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.advertiser_locations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaigns where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_slots where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.opportunities where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_asset_intakes where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_versions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_review_decisions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.artwork_print_ready_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_requirements where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipts where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_receipt_clearances where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.payment_allocation_reversals where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_payment_waivers where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.placement_confirmations where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_releases where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_packages where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_production_package_assets where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.campaign_printer_submissions where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from public.audit_events where organization_id=${quote(organizationId)}::uuid) or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`d3b4-concurrency/${organizationId}/`)} || '%')` : "false"} then raise exception 'disposable fixtures remain'; end if; end $cleanup$;`);
     if (!verify.ok) cleanupErrors.push(`cleanup verification failed: ${verify.stderr}`);
+    if (organizationId) {
+      const closeoutVerify = await psql(`do $cleanup$ begin
+        if exists(select 1 from public.campaign_fulfillment_evidence where organization_id=${quote(organizationId)}::uuid)
+          or exists(select 1 from public.campaign_closeout_completions where organization_id=${quote(organizationId)}::uuid)
+        then raise exception 'closeout evidence fixtures remain'; end if;
+      end $cleanup$;`);
+      if (!closeoutVerify.ok) cleanupErrors.push(`closeout evidence cleanup verification failed: ${closeoutVerify.stderr}`);
+    }
   }
   if (cleanupErrors.length === 0 && (fixtureUserId || organizationId)) console.log("PASS: cleanup verified 0 Auth users and 0 rows across organization, membership, Service Obligation, Client Service, Service Definition, Client, Client/Contact/Location event and operation evidence, Client purposes, Advertiser, Task, campaign, Opportunity, Placement, artwork, financial, production, audit, and Storage fixture families; 0 temporary objects remain");
   if (cleanupErrors.length > 0) {

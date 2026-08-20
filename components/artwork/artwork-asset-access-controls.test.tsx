@@ -91,6 +91,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("mounted artwork asset access rendering", () => {
@@ -354,7 +355,8 @@ describe("mounted transient secure URL opening", () => {
     });
   });
 
-  it("permits a local-development HTTP Supabase URL", async () => {
+  it("permits a loopback HTTP Supabase URL from a production-built loopback app", async () => {
+    vi.stubEnv("NODE_ENV", "production");
     const localUrl =
       "http://127.0.0.1:54321/storage/v1/object/sign/private?token=local";
     mocks.createAccess.mockResolvedValue(success("inline", localUrl));

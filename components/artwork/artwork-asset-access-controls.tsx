@@ -141,11 +141,13 @@ function openTransientSecureUrl(value: unknown): void {
     throw new Error("INVALID_SECURE_ARTWORK_URL");
   }
 
-  const isLocalDevelopmentHttp =
-    process.env.NODE_ENV !== "production"
-    && parsed.protocol === "http:"
-    && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-  if (parsed.protocol !== "https:" && !isLocalDevelopmentHttp) {
+  const loopbackHosts = ["localhost", "127.0.0.1", "[::1]"];
+  const isLocalLoopbackHttp =
+    parsed.protocol === "http:"
+    && loopbackHosts.includes(parsed.hostname)
+    && window.location.protocol === "http:"
+    && loopbackHosts.includes(window.location.hostname);
+  if (parsed.protocol !== "https:" && !isLocalLoopbackHttp) {
     throw new Error("INVALID_SECURE_ARTWORK_URL");
   }
   if (parsed.username !== "" || parsed.password !== "") {

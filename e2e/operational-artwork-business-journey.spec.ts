@@ -121,6 +121,8 @@ async function recordArtworkVersion({
   await form.getByLabel("Submission source").selectOption(submissionSource);
   await form.getByLabel("Notes (optional)").fill(notes);
   await form.getByRole("button", { name: buttonName }).click();
+  await expect(form.getByRole("status")).toHaveText("Artwork version recorded.");
+  await page.reload();
   await expectArtworkStatus(page, campaignName, "Received");
 }
 
@@ -189,13 +191,24 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       .click();
     await expect(page).toHaveURL(/\/campaigns\/[0-9a-f-]{36}$/i);
     campaignUrl = page.url();
+    await expect(page.getByRole("heading", { level: 1, name: campaignName })).toBeVisible();
 
     const slotCard = page
       .getByRole("heading", { name: "Slot 1" })
       .locator("xpath=ancestor::article[1]");
     await slotCard.getByLabel("Advertiser").selectOption({ label: advertiserName });
+    const reservationResponse = page.waitForResponse((response) => (
+      response.request().method() === "POST"
+      && response.request().headers()["next-action"] !== undefined
+      && response.url() === campaignUrl
+    ));
     await slotCard.getByRole("button", { name: "Confirm reservation" }).click();
-    await expect(slotCard.getByText("Placement:").locator("strong")).toHaveText(
+    expect((await reservationResponse).ok()).toBe(true);
+    await page.reload();
+    const reservedSlot = page
+      .getByRole("heading", { name: "Slot 1" })
+      .locator("xpath=ancestor::article[1]");
+    await expect(reservedSlot.getByText("Placement:").locator("strong")).toHaveText(
       "reserved",
       { ignoreCase: true },
     );
@@ -315,9 +328,19 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       await expect(soldSlot.getByText("Sale price:").locator("strong")).toHaveText(
         "$100.00",
       );
-      await page
+      const artworkCollectionForm = page
+        .getByRole("button", { name: "Move to artwork collection" })
+        .locator("xpath=ancestor::form[1]");
+      const artworkCollectionResponse = page.waitForResponse((response) => (
+        response.request().method() === "POST"
+        && response.request().headers()["next-action"] !== undefined
+        && response.url() === campaignUrl
+      ));
+      await artworkCollectionForm
         .getByRole("button", { name: "Move to artwork collection" })
         .click();
+      expect((await artworkCollectionResponse).ok()).toBe(true);
+      await page.reload();
       await expect(
         page.getByRole("button", { name: "Move to proofing" }),
       ).toBeVisible();
@@ -335,7 +358,14 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       .fill("One print-ready postcard front panel with offer and contact details.");
     await requestForm.getByLabel("Required asset count").fill("1");
     await requestForm.getByLabel("Due date and time").fill("2028-03-02T12:00");
+    const artworkRequestResponse = page.waitForResponse((response) => (
+      response.request().method() === "POST"
+      && response.request().headers()["next-action"] !== undefined
+      && new URL(response.url()).pathname === "/artwork"
+    ));
     await requestForm.getByRole("button", { name: "Request artwork" }).click();
+    expect((await artworkRequestResponse).ok()).toBe(true);
+    await page.reload();
     await expectArtworkStatus(page, campaignName, "Requested");
 
     await uploadArtworkAsset({
@@ -384,6 +414,8 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       .getByLabel("Review notes")
       .fill("Replace the first offer with the approved summer offer.");
     await review.getByRole("button", { name: "Request revision" }).click();
+    await expect(review.getByRole("status")).toHaveText("Artwork revision was requested.");
+    await page.reload();
     await expectArtworkStatus(page, campaignName, "Revision required");
 
     await page.goto("/dashboard");
@@ -440,7 +472,14 @@ test("owner completes the paid Artwork journey with private immutable evidence",
 
   await test.step("enter proofing, approve Version 2, and release it print ready", async () => {
     await page.goto(campaignUrl);
+    const proofingResponse = page.waitForResponse((response) => (
+      response.request().method() === "POST"
+      && response.request().headers()["next-action"] !== undefined
+      && response.url() === campaignUrl
+    ));
     await page.getByRole("button", { name: "Move to proofing" }).click();
+    expect((await proofingResponse).ok()).toBe(true);
+    await page.reload();
     await expect(
       page.getByText("Status", { exact: true }).locator("..").getByText("proofing", {
         exact: true,
@@ -457,6 +496,8 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       .getByLabel("Review notes")
       .fill("Version 2 matches the approved offer and print specification.");
     await review.getByRole("button", { name: "Approve current version" }).click();
+    await expect(review.getByRole("status")).toHaveText("Artwork was approved.");
+    await page.reload();
     await expectArtworkStatus(page, campaignName, "Approved");
 
     await page.goto("/dashboard");
@@ -482,6 +523,10 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await release
       .getByRole("button", { name: "Mark current version print ready" })
       .click();
+    await expect(release.getByRole("status")).toHaveText(
+      "Artwork was released as print ready.",
+    );
+    await page.reload();
     await expectArtworkStatus(page, campaignName, "Print ready");
 
     await page.goto("/dashboard");
@@ -632,7 +677,16 @@ test("owner completes the paid Artwork journey with private immutable evidence",
 
   await test.step("release and create the immutable production package from Command Center", async () => {
     await page.goto(campaignUrl);
-    await page.getByRole("button", { name: "Release campaign to production" }).click();
+    const productionReleaseForm = page
+      .getByRole("button", { name: "Release campaign to production" })
+      .locator("xpath=ancestor::form[1]");
+    await productionReleaseForm
+      .getByRole("button", { name: "Release campaign to production" })
+      .click();
+    await expect(productionReleaseForm.getByRole("status")).toHaveText(
+      "Campaign released and is ready for print.",
+    );
+    await page.reload();
     await expect(
       page.getByText("Status", { exact: true }).locator("..").getByText(
         "ready for print",
@@ -668,6 +722,10 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       "Use the approved print-ready Artwork and preserve trim alignment.",
     );
     await packageForm.getByRole("button", { name: "Create production package" }).click();
+    await expect(packageForm.getByRole("status")).toHaveText(
+      "Production package created successfully.",
+    );
+    await page.reload();
 
     await expect(page.getByRole("heading", { level: 3, name: "Package summary" })).toBeVisible();
     await expect(page.getByText("Integrity verified", { exact: true })).toBeVisible();
@@ -703,6 +761,10 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await printerForm.getByLabel("Submission method").selectOption("printer_portal");
     await printerForm.getByLabel("External printer/job reference").fill("ATLAS-JOB-42");
     await printerForm.getByRole("button", { name: "Submit to printer" }).click();
+    await expect(printerForm.getByRole("status")).toHaveText(
+      "Campaign submitted to printer successfully.",
+    );
+    await page.reload();
 
     const evidence = page
       .getByRole("heading", { level: 3, name: "Printer submission recorded" })
@@ -734,10 +796,11 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       .getByRole("heading", { level: 3, name: "Record mailing or publication" })
       .locator("xpath=ancestor::section[1]");
     await fulfillmentForm.getByLabel("Fulfillment type").selectOption("mailed");
+    await page.waitForTimeout(2_000);
     const localNow = await page.evaluate(() => {
-      const date = new Date(Date.now() - 60_000);
+      const date = new Date(Date.now() - 1_000);
       const pad = (value: number) => String(value).padStart(2, "0");
-      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
     });
     await fulfillmentForm.getByLabel("Actual fulfillment date and time").fill(localNow);
     await fulfillmentForm.getByLabel("Actual quantity (optional)").fill("1000");
@@ -747,12 +810,18 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       "Acceptance test records the actual mail drop before the planned publication date.",
     );
     await fulfillmentForm.getByRole("button", { name: "Record fulfillment evidence" }).click();
+    await expect(fulfillmentForm.getByRole("status")).toHaveText(
+      "Fulfillment evidence recorded.",
+    );
+    await page.reload();
 
     await expect(
       page.getByRole("heading", { level: 3, name: /mailed evidence recorded/i }),
     ).toBeVisible();
     await expect(page.getByText("ATLAS-DROP-42", { exact: true })).toBeVisible();
-    await expect(page.getByText("mailed or published", { exact: true })).toBeVisible();
+    await expect(
+      page.locator("#production-closeout").getByText("mailed or published", { exact: true }),
+    ).toBeVisible();
 
     await page.goto("/dashboard");
     const completionAttention = page
@@ -763,9 +832,59 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await expect(completionLink).toHaveAttribute("href", `${campaignPath}#production-closeout`);
     await completionLink.click();
 
-    await page.getByRole("button", { name: "Complete campaign" }).click();
+    const closeoutForm = page
+      .getByRole("button", { name: "Complete campaign" })
+      .locator("xpath=ancestor::form[1]");
+    await closeoutForm.getByRole("button", { name: "Complete campaign" }).click();
+    await expect(closeoutForm.getByRole("status")).toHaveText("Campaign completed.");
+    await page.reload();
     await expect(page.getByRole("heading", { level: 3, name: "Campaign closeout complete" })).toBeVisible();
-    await expect(page.getByText("completed", { exact: true })).toBeVisible();
+    await expect(page.getByText("ATLAS-DROP-42", { exact: true })).toBeVisible();
+    await expect(
+      page.locator("#production-closeout").getByText("completed", { exact: true }),
+    ).toBeVisible();
+    await page.goto("/dashboard");
+    await expect(
+      page.getByText("Campaign closeout required", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: campaignName }),
+    ).toHaveCount(0);
+
+    await page.goto("/payments");
+    const completedAllocation = page
+      .getByRole("heading", {
+        level: 3,
+        name: new RegExp(`${advertiserName}.*${campaignName}.*Slot 1`),
+      })
+      .locator("xpath=ancestor::article[1]");
+    const reversalForm = completedAllocation
+      .getByRole("heading", { name: "Record allocation reversal evidence" })
+      .locator("xpath=ancestor::form[1]");
+    await reversalForm.getByLabel("Reversal type").selectOption("refund");
+    await reversalForm.getByLabel("Reversal amount").fill("1.00");
+    await reversalForm.getByLabel("Effective date and time").fill("2026-08-18T12:00");
+    await reversalForm.getByLabel("Reason").fill("Post-completion receivable acceptance proof");
+    await reversalForm.getByRole("button", { name: "Record reversal" }).click();
+    await expect(reversalForm.getByRole("status")).toContainText("Payment reversal recorded");
+
+    await page.reload();
+    const collectiblePlacement = page
+      .getByRole("heading", {
+        name: new RegExp(`${advertiserName}.*${campaignName}.*Slot 1`),
+      })
+      .locator("../..");
+    await expect(
+      collectiblePlacement.getByText("Partially satisfied", { exact: true }),
+    ).toBeVisible();
+    await expect(definitionValue(collectiblePlacement, "Net cleared")).toHaveText("USD 99.00");
+    await expect(definitionValue(collectiblePlacement, "Reversals")).toHaveText("USD 1.00");
+    await expect(
+      collectiblePlacement.locator("p").filter({ hasText: "Placement status:" }).locator("span"),
+    ).toHaveText("completed");
+    await expect(definitionValue(completedAllocation, "Remaining reversible")).toHaveText(
+      "USD 99.00",
+    );
+
     await page.goto("/dashboard");
     await expect(
       page.getByText("Campaign closeout required", { exact: true })

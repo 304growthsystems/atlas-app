@@ -93,6 +93,7 @@ describe("record campaign fulfillment form", () => {
     );
 
     expect(screen.getByRole("group", { name: "Record mailing or publication" })).toBeTruthy();
+    expect(screen.getByLabelText("Actual fulfillment date and time").getAttribute("step")).toBe("1");
     expect(screen.getByLabelText("Actual quantity (optional)")).toBeTruthy();
     expect(screen.getByLabelText(/^Schedule or quantity discrepancy note/)).toBeTruthy();
     expect(screen.getByText(/do not include passwords, access links, credentials/i)).toBeTruthy();
