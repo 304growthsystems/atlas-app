@@ -5,6 +5,7 @@ const OWNER_PASSWORD = "AtlasDev123!";
 const ROUTES = [
   { path: "/dashboard", heading: "Operations Command Center", extraCheck: "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now." },
   { path: "/clients", heading: "Clients", extraCheck: "Client directory" },
+  { path: "/services", heading: "Service Catalog", extraCheck: "What your Organization offers" },
   { path: "/advertisers", heading: "Advertisers" },
   { path: "/campaigns", heading: "Campaigns" },
   { path: "/artwork", heading: "Artwork" },
@@ -82,7 +83,7 @@ test("authenticated owner can reach the core workspace routes", async ({ page })
 
   const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(primaryNav).toBeVisible();
-  for (const linkName of ["Dashboard", "Clients", "Advertisers", "Campaigns", "Artwork", "Payments", "Tasks", "Reports"]) {
+  for (const linkName of ["Dashboard", "Clients", "Services", "Advertisers", "Campaigns", "Artwork", "Payments", "Tasks", "Reports"]) {
     await expect(primaryNav.getByRole("link", { name: linkName })).toBeVisible();
   }
 

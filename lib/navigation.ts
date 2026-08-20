@@ -6,6 +6,7 @@ export interface NavigationItem {
 export const navigationItems = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "Clients", href: "/clients" },
+  { label: "Services", href: "/services" },
   { label: "Campaigns", href: "/campaigns" },
   { label: "Advertisers", href: "/advertisers" },
   { label: "Sales Pipeline", href: "/pipeline" },
@@ -20,6 +21,10 @@ export function navigationItemsForRole(role: string): readonly NavigationItem[] 
   return navigationItems.filter((item) => {
     if (item.href === "/clients") {
       return ["owner", "administrator", "sales_manager", "salesperson", "finance"]
+        .includes(role);
+    }
+    if (item.href === "/services") {
+      return ["owner", "administrator", "sales_manager", "salesperson", "designer", "finance"]
         .includes(role);
     }
     if (item.href === "/organizations/settings") {

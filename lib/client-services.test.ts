@@ -6,6 +6,7 @@ vi.mock("@/lib/auth", () => ({ getCurrentContext: vi.fn() }));
 import { getCurrentContext } from "@/lib/auth";
 import {
   clientServiceCommandFailure,
+  executeCatalogClientServiceAssignment,
   executeClientServiceCommand,
   loadClientService,
   loadClientServiceOwnerOptions,
@@ -39,6 +40,42 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   can_resume: false,
   can_end: true,
   ...overrides,
+});
+
+describe("catalog Client Service assignment DAL", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("parses only the UUID-free assignment result", async () => {
+    const rpc = context([{
+      service_code: "website_care",
+      status: "draft",
+      replayed: true,
+    }]);
+    await expect(executeCatalogClientServiceAssignment({
+      p_client_id: clientId,
+      p_service_code: "website_care",
+    })).resolves.toEqual({
+      serviceCode: "website_care",
+      status: "draft",
+      replayed: true,
+    });
+    expect(rpc).toHaveBeenCalledWith("create_client_service_from_catalog", {
+      p_org_id: organizationId,
+      p_client_id: clientId,
+      p_service_code: "website_care",
+    });
+  });
+
+  it("rejects expanded assignment results containing private identity", async () => {
+    context([{
+      service_code: "website_care",
+      status: "draft",
+      replayed: false,
+      service_definition_id: serviceDefinitionId,
+    }]);
+    await expect(executeCatalogClientServiceAssignment({}))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+  });
 });
 
 const commandRow = (overrides: Record<string, unknown> = {}) => ({

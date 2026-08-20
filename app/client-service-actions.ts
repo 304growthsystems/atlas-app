@@ -4,15 +4,20 @@ import { z } from "zod";
 
 import {
   clientServiceCommandFailure,
+  executeCatalogClientServiceAssignment,
   executeClientServiceCommand,
   type ClientServiceCommandFailure,
   type ClientServiceCommandName,
   type ClientServiceCommandResult,
+  type CatalogClientServiceAssignmentResult,
 } from "@/lib/client-services";
 import { hasExactOwnDataKeys, isCanonicalUuid } from "@/lib/validation";
 
 export type ClientServiceActionResult =
   | { ok: true; clientService: ClientServiceCommandResult }
+  | { ok: false; code: ClientServiceCommandFailure };
+export type CatalogClientServiceAssignmentActionResult =
+  | { ok: true; clientService: CatalogClientServiceAssignmentResult }
   | { ok: false; code: ClientServiceCommandFailure };
 
 const uuid = z.string().refine(isCanonicalUuid);
@@ -20,6 +25,11 @@ const createInput = z.object({
   operationId: uuid,
   clientId: uuid,
   serviceDefinitionId: uuid,
+}).strict();
+const catalogCreateInput = z.object({
+  operationId: uuid,
+  clientId: uuid,
+  serviceCode: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
 }).strict();
 const ownerInput = z.object({
   operationId: uuid,
@@ -67,6 +77,25 @@ export async function createClientServiceAction(
     p_client_id: parsed.clientId,
     p_service_definition_id: parsed.serviceDefinitionId,
   });
+}
+
+export async function createClientServiceFromCatalogAction(
+  input: unknown,
+): Promise<CatalogClientServiceAssignmentActionResult> {
+  const parsed = safeInput(catalogCreateInput, input, [
+    "operationId", "clientId", "serviceCode",
+  ]);
+  if (!parsed) return { ok: false, code: "CLIENT_SERVICE_INVALID_INPUT" };
+  try {
+    const clientService = await executeCatalogClientServiceAssignment({
+      p_operation_id: parsed.operationId,
+      p_client_id: parsed.clientId,
+      p_service_code: parsed.serviceCode,
+    });
+    return { ok: true, clientService };
+  } catch (error) {
+    return { ok: false, code: clientServiceCommandFailure(error) };
+  }
 }
 
 export async function setClientServiceOwnerAction(

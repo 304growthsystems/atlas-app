@@ -13,6 +13,7 @@
     "test:concurrency:artwork": "node scripts/artwork-workflow-concurrency-harness.mjs",
     "test:concurrency:renewal": "node scripts/renewal-opportunity-concurrency-harness.mjs",
     "test:concurrency:membership": "node scripts/membership-boundary-concurrency-harness.mjs",
+    "test:concurrency:service-catalog": "node scripts/service-catalog-concurrency-harness.mjs",
     "test:acceptance": "node --env-file=.env.local scripts/local-browser-acceptance.mjs",
     "test:smoke": "playwright test --project=chromium e2e/atlas-runtime-smoke.spec.ts"
   },

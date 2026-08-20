@@ -21,6 +21,24 @@ describe("role-aware workspace navigation", () => {
     },
   );
 
+  it.each(["owner", "administrator", "sales_manager", "salesperson", "designer", "finance"])(
+    "includes Services for internal role %s",
+    (role) => {
+      expect(navigationItemsForRole(role)).toContainEqual({
+        label: "Services",
+        href: "/services",
+      });
+    },
+  );
+
+  it.each(["advertiser", "unknown"])(
+    "does not expose Services to %s",
+    (role) => {
+      expect(navigationItemsForRole(role).some((item) => item.href === "/services"))
+        .toBe(false);
+    },
+  );
+
   it.each(["owner", "administrator"])(
     "makes Organization Settings discoverable for %s",
     (role) => {

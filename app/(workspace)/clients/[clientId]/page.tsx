@@ -37,7 +37,7 @@ import {
 } from "@/lib/client-resources";
 import { ApplicationQueryError } from "@/lib/query";
 import { canAccessClientWorkspace, canManageFirstSlice } from "@/lib/security";
-import { loadServiceDefinitions } from "@/lib/service-definitions";
+import { loadServiceCatalog } from "@/lib/service-definitions";
 import { isCanonicalUuid } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "Client details" };
@@ -81,7 +81,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
       loadClientLocations(clientId),
       loadClientServices(clientId, serviceScope),
       canManageResources ? loadClientAccountOwnerOptions() : Promise.resolve([]),
-      canManageResources ? loadServiceDefinitions("active") : Promise.resolve([]),
+      canManageResources ? loadServiceCatalog("active") : Promise.resolve([]),
     ]);
   } catch (error) {
     if (error instanceof ApplicationQueryError) notFound();

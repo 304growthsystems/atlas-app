@@ -152,3 +152,18 @@ slot reduction and reservation still require exactly one winner. Campaign transi
 reservation may both commit when reservation completes first because the subsequent transition
 remains valid. Every outcome must preserve authoritative state, leave no orphaned Placement,
 Opportunity, audit, Task, or operation evidence, and clean up completely.
+
+## 2026-08-20: Service Catalog mutations use code plus rendered version
+
+The browser-facing Service Catalog never receives a Service Definition UUID. Its safe read model
+uses the immutable Organization-scoped Service code as a locator and PostgreSQL still resolves the
+selected Organization, actor, role, and current Definition under lock. Edit, activation, and
+retirement commands bind that code to the rendered `updated_at` version. Exact operation replay is
+checked before stale comparison so a retry preserves its first immutable snapshot after later
+state changes; changed reuse conflicts and stale failures consume no operation identity.
+
+Catalog lifecycle remains distinct from Client Service delivery. Owner and Administrator manage
+the full lifecycle, Sales Manager manages Draft identity only, Finance sees Active and Retired,
+Salesperson and Designer see Active only, and external roles are denied. Retirement is terminal
+and therefore requires explicit confirmation in the operator UI. Only roles already authorized to
+create Client Services receive the catalog-to-Client assignment path.

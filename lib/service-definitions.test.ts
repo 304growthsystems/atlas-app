@@ -9,7 +9,9 @@ vi.mock("next/navigation", () => ({
 
 import { getCurrentContext } from "@/lib/auth";
 import {
+  executeServiceCatalogCommand,
   executeServiceDefinitionCommand,
+  loadServiceCatalog,
   loadServiceDefinitions,
   serviceDefinitionCommandFailure,
 } from "./service-definitions";
@@ -37,6 +39,30 @@ const serviceRow = (overrides: Record<string, unknown> = {}) => ({
 const commandRow = (overrides: Record<string, unknown> = {}) => ({
   service_definition_id: serviceDefinitionId,
   code: "website_care",
+  name: "Website Care",
+  description: null,
+  status: "draft",
+  created_at: timestamp,
+  updated_at: timestamp,
+  replayed: false,
+  ...overrides,
+});
+
+const catalogRow = (overrides: Record<string, unknown> = {}) => ({
+  service_code: "website_care",
+  name: "Website Care",
+  description: "Managed website support",
+  status: "active",
+  created_at: timestamp,
+  updated_at: timestamp,
+  can_edit: true,
+  can_activate: false,
+  can_retire: true,
+  ...overrides,
+});
+
+const catalogCommandRow = (overrides: Record<string, unknown> = {}) => ({
+  service_code: "website_care",
   name: "Website Care",
   description: null,
   status: "draft",
@@ -226,5 +252,52 @@ describe("Service Definition command DAL", () => {
     expect(serviceDefinitionCommandFailure({
       message: "service_definition_operations_secret_constraint",
     })).toBe("SERVICE_DEFINITION_COMMAND_FAILED");
+  });
+});
+
+describe("browser-safe Service Catalog DAL", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("loads the UUID-free role projection from one trusted-context RPC", async () => {
+    const rpc = context([catalogRow()]);
+    await expect(loadServiceCatalog("all", 25)).resolves.toEqual([{
+      serviceCode: "website_care",
+      name: "Website Care",
+      description: "Managed website support",
+      status: "active",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      canEdit: true,
+      canActivate: false,
+      canRetire: true,
+    }]);
+    expect(rpc).toHaveBeenCalledWith("get_service_catalog", {
+      p_org_id: organizationId,
+      p_status: "all",
+      p_limit: 25,
+    });
+  });
+
+  it("rejects private identifiers or expanded catalog payloads", async () => {
+    context([catalogRow({ service_definition_id: serviceDefinitionId })]);
+    await expect(loadServiceCatalog()).rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
+  it("parses only the UUID-free command snapshot", async () => {
+    const rpc = context([catalogCommandRow({ replayed: true })]);
+    await expect(executeServiceCatalogCommand(
+      "activate_service_catalog_entry",
+      { p_service_code: "website_care" },
+    )).resolves.toMatchObject({ serviceCode: "website_care", replayed: true });
+    expect(rpc).toHaveBeenCalledWith("activate_service_catalog_entry", {
+      p_org_id: organizationId,
+      p_service_code: "website_care",
+    });
+
+    context([catalogCommandRow({ service_definition_id: serviceDefinitionId })]);
+    await expect(executeServiceCatalogCommand(
+      "retire_service_catalog_entry",
+      {},
+    )).rejects.toBeInstanceOf(ApplicationQueryError);
   });
 });

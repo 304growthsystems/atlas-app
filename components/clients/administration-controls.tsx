@@ -29,12 +29,13 @@ import {
 } from "@/app/client-resource-actions";
 import {
   activateClientServiceAction,
-  createClientServiceAction,
+  createClientServiceFromCatalogAction,
   endClientServiceAction,
   pauseClientServiceAction,
   resumeClientServiceAction,
   setClientServiceOwnerAction,
   type ClientServiceActionResult,
+  type CatalogClientServiceAssignmentActionResult,
 } from "@/app/client-service-actions";
 import type { ClientAccountOwnerOption, ClientRow } from "@/lib/client-access";
 import type {
@@ -44,10 +45,11 @@ import type {
   ClientLocationRow,
 } from "@/lib/client-resources";
 import type { ClientServiceOwnerOption, ClientServiceRow } from "@/lib/client-services";
-import type { ServiceDefinitionRow } from "@/lib/service-definitions";
+import type { ServiceCatalogRow } from "@/lib/service-definitions";
 
 type Result = ClientActionResult | ClientContactActionResult
-  | ClientLocationActionResult | ClientServiceActionResult;
+  | ClientLocationActionResult | ClientServiceActionResult
+  | CatalogClientServiceAssignmentActionResult;
 type Attempt = { fingerprint: string; operationId: string };
 
 const inputClass = "min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 disabled:bg-slate-100 disabled:text-slate-600";
@@ -385,12 +387,12 @@ export function LocationControls({ clientId, location }: { clientId: string; loc
   </div>;
 }
 
-export function CreateClientServiceControl({ clientId, definitions }: { clientId: string; definitions: ServiceDefinitionRow[] }) {
+export function CreateClientServiceControl({ clientId, definitions }: { clientId: string; definitions: ServiceCatalogRow[] }) {
   const command = useOperationCommand();
   return <details className={detailsClass}><summary className="cursor-pointer font-bold text-red-700">Add Service</summary>
     {definitions.length ? <form className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => {
       event.preventDefault(); const index = Number(new FormData(event.currentTarget).get("definition")); const definition = definitions[index]; if (!definition) return;
-      void command.run(definition.serviceDefinitionId, (operationId) => createClientServiceAction({ operationId, clientId, serviceDefinitionId: definition.serviceDefinitionId }));
+      void command.run(definition.serviceCode, (operationId) => createClientServiceFromCatalogAction({ operationId, clientId, serviceCode: definition.serviceCode }));
     }}>
       <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">Active Service Definition
         <select className={inputClass} name="definition" required disabled={command.pending}>{definitions.map((definition, index) => <option key={index} value={index}>{definition.name}</option>)}</select>

@@ -72,6 +72,12 @@ export type ClientServiceCommandResult = {
   replayed: boolean;
 };
 
+export type CatalogClientServiceAssignmentResult = {
+  serviceCode: string;
+  status: "draft";
+  replayed: boolean;
+};
+
 type RpcClient = {
   rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{
     data: unknown;
@@ -91,6 +97,7 @@ const COMMAND_KEYS = [
   "client_service_id", "service_definition_id", "status", "started_on",
   "ended_on", "has_primary_owner", "created_at", "updated_at", "replayed",
 ] as const;
+const CATALOG_ASSIGNMENT_KEYS = ["service_code", "status", "replayed"] as const;
 const STATUSES = new Set<ClientServiceStatus>([
   "draft", "active", "paused", "ended",
 ]);
@@ -384,4 +391,31 @@ export async function executeClientServiceCommand(
     throw new ApplicationQueryError("client service command");
   }
   return commandResult(result.data[0]);
+}
+
+export async function executeCatalogClientServiceAssignment(
+  args: Record<string, unknown>,
+): Promise<CatalogClientServiceAssignmentResult> {
+  const { supabase, organizationId } = await getCurrentContext();
+  const result = await (supabase as unknown as RpcClient).rpc(
+    "create_client_service_from_catalog",
+    { p_org_id: organizationId, ...args },
+  );
+  if (result.error) throw result.error;
+  if (!Array.isArray(result.data) || result.data.length !== 1) {
+    throw new ApplicationQueryError("catalog Client Service assignment");
+  }
+  const value = result.data[0];
+  if (!exactEnumerableObject(value, CATALOG_ASSIGNMENT_KEYS)
+    || typeof value.service_code !== "string"
+    || !SERVICE_CODE.test(value.service_code)
+    || value.status !== "draft"
+    || typeof value.replayed !== "boolean") {
+    throw new ApplicationQueryError("catalog Client Service assignment");
+  }
+  return {
+    serviceCode: value.service_code,
+    status: value.status,
+    replayed: value.replayed,
+  };
 }

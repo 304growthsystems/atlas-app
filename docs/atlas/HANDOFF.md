@@ -13,7 +13,8 @@ transcript or duplicate changelog.
 - Onboarding milestone: `f28c516 feat: harden organization onboarding`.
 - Renewal linkage milestone: `ece2130 feat: link renewal opportunities to reservations`.
 - Membership boundary milestone: `3bd85db feat: harden membership read boundary`.
-- Current milestone: [Reservation Concurrency Alignment](ACTIVE_MILESTONE.md), completed by the
+- Reservation concurrency milestone: `29587be fix: align reservation concurrency acceptance`.
+- Current milestone: [Role-Projected Service Catalog](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -40,6 +41,25 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+The Service Catalog now gives every internal role its authoritative read projection and gives
+Owner, Administrator, and Sales Manager only their permitted management controls. Browser-facing
+catalog data and action results omit private Service Definition UUIDs. Mutations use immutable
+Organization-scoped Service code plus rendered version; PostgreSQL resolves exact replay before
+stale comparison and retains one event/operation pair per first success. Terminal retirement is
+confirmed, and only Client Service management roles receive the assignment path. The accepted
+browser journey creates, edits, activates, and assigns one catalog Service without duplicating the
+downstream recurring Service Operations journey.
+
+Compatibility risk: the protected Community Connect adapter and accepted legacy Service
+architecture still require authenticated UUID-returning Service RPCs. The Service Catalog and its
+Client assignment path no longer call or serialize those contracts, but universal database-surface
+retirement requires a later coordinated migration that also updates the currently protected
+Community work. Do not describe the legacy functions as stale-safe or browser-safe in the interim.
+
+The next safe work is a controlled-pilot readiness audit for first-use configuration and empty-state
+guidance. Membership invitation, role mutation, removal/history, first-Administrator continuity,
+and ownership transfer remain parked pending explicit product/security decisions.
 
 Completed Campaign history now produces a derived, role-scoped renewal signal and one deliberate
 path to a new lineage-bound `renewal_due` Opportunity. Candidate state is not persisted, prior
@@ -99,8 +119,18 @@ scenarios verify outcome-specific aggregate and evidence state, unchanged unrela
 work, zero loser residue, and complete cleanup. The unrelated Community Connect harness hunks and
 its migration/test remain separately owned.
 
-The next implementation-ready blocker is the missing Service Catalog UI. PostgreSQL, DAL, and
-Server Actions already authorize Owner/Administrator lifecycle and Sales Manager Draft creation,
-but no route lets a new operator create and activate the first Service Definition. Membership
-invitation/acceptance, role mutation, removal/history, first Administrator continuity, ownership
-transfer, and a generic readiness checklist remain parked pending explicit product/security policy.
+The role-projected Service Catalog UI is complete: a new operator with sufficient authority can
+create and activate the first Service Definition, and eligible Client operators can assign it
+without receiving the private Definition identity. Membership invitation/acceptance, role mutation,
+removal/history, first Administrator continuity, and ownership transfer remain parked pending
+explicit product/security policy.
+
+Final validation in the current protected-work superset passed after a clean Supabase reset: all
+57 pgTAP files with 5,690 assertions; all 100 Vitest files with 3,093 tests; ESLint; TypeScript;
+production build; the general, Artwork, Renewal, Membership, and deterministic Service Catalog
+concurrency suites; and all 13 secure Chromium journeys. The 57th pgTAP file and the Community
+scenarios in the general harness belong to the protected Community Connect work and are not part of
+this commit. Commit-scoped evidence includes the 59-assertion Service Catalog contract, its
+deterministic concurrency harness, focused application coverage, and the Service Catalog Chromium
+journey. `git diff --check` also passed. The next autonomous starting point is the controlled-pilot
+first-use readiness and configuration-guidance audit named above.

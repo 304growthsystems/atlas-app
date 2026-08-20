@@ -7,6 +7,7 @@ vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.context }));
 import {
   activateClientServiceAction,
   createClientServiceAction,
+  createClientServiceFromCatalogAction,
   endClientServiceAction,
   pauseClientServiceAction,
   resumeClientServiceAction,
@@ -58,6 +59,32 @@ describe("Client Service Server Actions", () => {
       p_client_id: clientId,
       p_service_definition_id: serviceDefinitionId,
     });
+  });
+
+  it("assigns a catalog Service without accepting or returning its private UUID", async () => {
+    const rpc = arrange([{
+      service_code: "website_care",
+      status: "draft",
+      replayed: false,
+    }]);
+    const result = await createClientServiceFromCatalogAction({
+      operationId, clientId, serviceCode: "website_care",
+    });
+    expect(result).toEqual({
+      ok: true,
+      clientService: {
+        serviceCode: "website_care",
+        status: "draft",
+        replayed: false,
+      },
+    });
+    expect(rpc).toHaveBeenCalledWith("create_client_service_from_catalog", {
+      p_org_id: organizationId,
+      p_operation_id: operationId,
+      p_client_id: clientId,
+      p_service_code: "website_care",
+    });
+    expect(JSON.stringify(result)).not.toContain(serviceDefinitionId);
   });
 
   it("sets or unsets only the delivery owner through one RPC", async () => {

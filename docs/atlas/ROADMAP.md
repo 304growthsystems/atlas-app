@@ -40,12 +40,14 @@
 - Reservation Concurrency Alignment with exact operation-specific loser tokens, valid serialized
   transition/reservation outcomes, mutually exclusive slot-reduction enforcement,
   outcome-specific aggregate/evidence invariants, and complete cleanup across all concurrency gates.
+- Role-Projected Service Catalog with UUID-free browser reads, code-and-version stale-safe commands,
+  exact replay, role-specific lifecycle/status projection, confirmed terminal retirement, and a
+  real Catalog-to-Client assignment journey.
 
 ## Recommended next
 
-Expose the accepted Service Definition catalog commands through a role-projected Service Catalog
-workspace. This is the next implementation-ready pilot blocker: a new Owner can create a Client
-but cannot create and activate the first offered Service through the application.
+Audit the next independent controlled-pilot blocker, prioritizing first-use readiness,
+configuration checks, and actionable empty-state guidance supported by existing policy.
 
 ## Later, not implied by the active milestone
 

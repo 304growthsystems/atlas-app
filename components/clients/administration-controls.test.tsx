@@ -34,7 +34,7 @@ vi.mock("@/app/client-resource-actions", () => ({
   setClientPrimaryLocationAction: mocks.primaryLocation, archiveClientLocationAction: mocks.archiveLocation,
 }));
 vi.mock("@/app/client-service-actions", () => ({
-  createClientServiceAction: mocks.createService, setClientServiceOwnerAction: mocks.setServiceOwner,
+  createClientServiceFromCatalogAction: mocks.createService, setClientServiceOwnerAction: mocks.setServiceOwner,
   activateClientServiceAction: mocks.activateService, pauseClientServiceAction: mocks.pauseService,
   resumeClientServiceAction: mocks.resumeService, endClientServiceAction: mocks.endService,
 }));
@@ -63,7 +63,7 @@ const client = {
 };
 const contact = { contactId, name: "Alex Smith", email: "alex@example.com", phone: "555-0100", purposes: ["service" as const], isPrimary: false, canEdit: true, canDelete: true };
 const location = { locationId, addressLine1: "12 Main Street", addressLine2: null, city: "Morgantown", state: "WV", postalCode: "26501", purposes: ["mailing" as const], isPrimary: false, canEdit: true, canDelete: true };
-const definition = { serviceDefinitionId: definitionId, code: "website_care", name: "Website Care", description: null, status: "active" as const, createdAt: "2028-01-01T00:00:00.000Z", updatedAt: "2028-01-01T00:00:00.000Z", canEdit: false, canActivate: false, canRetire: false };
+const definition = { serviceCode: "website_care", name: "Website Care", description: null, status: "active" as const, createdAt: "2028-01-01T00:00:00.000Z", updatedAt: "2028-01-01T00:00:00.000Z", canEdit: false, canActivate: false, canRetire: false };
 function service(status: "draft" | "active" | "paused" | "ended") {
   return { clientServiceId: serviceId, serviceDefinitionId: definitionId, serviceCode: "website_care", serviceName: "Website Care", status,
     startedOn: status === "draft" ? null : "2028-01-01", endedOn: status === "ended" ? "2028-02-01" : null,
@@ -76,6 +76,7 @@ const clientSuccess = { ok: true as const, client: { clientId, name: client.name
 const contactSuccess = { ok: true as const, contact: { contactId, status: "active" as const, purposes: [], isPrimary: false, updatedAt: "2028-01-01T00:00:00.000Z", replayed: false } };
 const locationSuccess = { ok: true as const, location: { locationId, status: "active" as const, purposes: [], isPrimary: false, updatedAt: "2028-01-01T00:00:00.000Z", replayed: false } };
 const serviceSuccess = { ok: true as const, clientService: { clientServiceId: serviceId, serviceDefinitionId: definitionId, status: "draft" as const, startedOn: null, endedOn: null, hasPrimaryOwner: false, createdAt: "2028-01-01T00:00:00.000Z", updatedAt: "2028-01-01T00:00:00.000Z", replayed: false } };
+const catalogServiceSuccess = { ok: true as const, clientService: { serviceCode: "website_care", status: "draft" as const, replayed: false } };
 
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((done) => { resolve = done; }); return { promise, resolve }; }
 function submitFor(button: HTMLElement) { fireEvent.submit(button.closest("form") as HTMLFormElement); }
@@ -177,8 +178,8 @@ describe("Location administration controls", () => {
 
 describe("Client Service administration controls", () => {
   it("creates only a Draft Service from active projected definitions", async () => {
-    mocks.createService.mockResolvedValue(serviceSuccess); const user = userEvent.setup(); const { container } = render(<CreateClientServiceControl clientId={clientId} definitions={[definition]} />); await user.click(screen.getByText("Add Service")); await user.click(screen.getByRole("button", { name: "Add Draft Service" }));
-    expect(mocks.createService).toHaveBeenCalledWith({ operationId: operationOne, clientId, serviceDefinitionId: definitionId }); expect(screen.getByLabelText("Active Service Definition").textContent).toContain("Website Care"); expectSafeDom(container);
+    mocks.createService.mockResolvedValue(catalogServiceSuccess); const user = userEvent.setup(); const { container } = render(<CreateClientServiceControl clientId={clientId} definitions={[definition]} />); await user.click(screen.getByText("Add Service")); await user.click(screen.getByRole("button", { name: "Add Draft Service" }));
+    expect(mocks.createService).toHaveBeenCalledWith({ operationId: operationOne, clientId, serviceCode: "website_care" }); expect(screen.getByLabelText("Active Service Definition").textContent).toContain("Website Care"); expectSafeDom(container);
   });
 
   it("assigns and unassigns a draft Service owner", async () => {

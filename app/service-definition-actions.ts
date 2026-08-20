@@ -3,16 +3,16 @@
 import { z } from "zod";
 
 import {
-  executeServiceDefinitionCommand,
+  executeServiceCatalogCommand,
   serviceDefinitionCommandFailure,
   type ServiceDefinitionCommandFailure,
-  type ServiceDefinitionCommandName,
-  type ServiceDefinitionCommandResult,
+  type ServiceCatalogCommandName,
+  type ServiceCatalogCommandResult,
 } from "@/lib/service-definitions";
 import { hasExactOwnDataKeys, isCanonicalUuid } from "@/lib/validation";
 
 export type ServiceDefinitionActionResult =
-  | { ok: true; serviceDefinition: ServiceDefinitionCommandResult }
+  | { ok: true; serviceDefinition: ServiceCatalogCommandResult }
   | { ok: false; code: ServiceDefinitionCommandFailure };
 
 const uuid = z.string().refine(isCanonicalUuid);
@@ -35,13 +35,15 @@ const createInput = z.object({
 }).strict();
 const updateInput = z.object({
   operationId: uuid,
-  serviceDefinitionId: uuid,
+  serviceCode,
+  expectedUpdatedAt: z.iso.datetime({ offset: true }),
   name: canonicalText(120),
   description,
 }).strict();
 const lifecycleInput = z.object({
   operationId: uuid,
-  serviceDefinitionId: uuid,
+  serviceCode,
+  expectedUpdatedAt: z.iso.datetime({ offset: true }),
 }).strict();
 
 function safeInput<T extends z.ZodType>(
@@ -57,11 +59,11 @@ function safeInput<T extends z.ZodType>(
 }
 
 async function run(
-  rpcName: ServiceDefinitionCommandName,
+  rpcName: ServiceCatalogCommandName,
   args: Record<string, unknown>,
 ): Promise<ServiceDefinitionActionResult> {
   try {
-    const serviceDefinition = await executeServiceDefinitionCommand(
+    const serviceDefinition = await executeServiceCatalogCommand(
       rpcName,
       args,
     );
@@ -78,7 +80,7 @@ export async function createServiceDefinitionAction(
     "operationId", "code", "name", "description",
   ]);
   if (!parsed) return { ok: false, code: "SERVICE_DEFINITION_INVALID_INPUT" };
-  return run("create_service_definition", {
+  return run("create_service_catalog_entry", {
     p_operation_id: parsed.operationId,
     p_code: parsed.code,
     p_name: parsed.name,
@@ -90,11 +92,12 @@ export async function updateServiceDefinitionAction(
   input: unknown,
 ): Promise<ServiceDefinitionActionResult> {
   const parsed = safeInput(updateInput, input, [
-    "operationId", "serviceDefinitionId", "name", "description",
+    "operationId", "serviceCode", "expectedUpdatedAt", "name", "description",
   ]);
   if (!parsed) return { ok: false, code: "SERVICE_DEFINITION_INVALID_INPUT" };
-  return run("update_service_definition", {
-    p_service_definition_id: parsed.serviceDefinitionId,
+  return run("update_service_catalog_entry", {
+    p_service_code: parsed.serviceCode,
+    p_expected_updated_at: parsed.expectedUpdatedAt,
     p_operation_id: parsed.operationId,
     p_name: parsed.name,
     p_description: parsed.description,
@@ -102,15 +105,16 @@ export async function updateServiceDefinitionAction(
 }
 
 async function lifecycleAction(
-  rpcName: "activate_service_definition" | "retire_service_definition",
+  rpcName: "activate_service_catalog_entry" | "retire_service_catalog_entry",
   input: unknown,
 ): Promise<ServiceDefinitionActionResult> {
   const parsed = safeInput(lifecycleInput, input, [
-    "operationId", "serviceDefinitionId",
+    "operationId", "serviceCode", "expectedUpdatedAt",
   ]);
   if (!parsed) return { ok: false, code: "SERVICE_DEFINITION_INVALID_INPUT" };
   return run(rpcName, {
-    p_service_definition_id: parsed.serviceDefinitionId,
+    p_service_code: parsed.serviceCode,
+    p_expected_updated_at: parsed.expectedUpdatedAt,
     p_operation_id: parsed.operationId,
   });
 }
@@ -118,11 +122,11 @@ async function lifecycleAction(
 export async function activateServiceDefinitionAction(
   input: unknown,
 ): Promise<ServiceDefinitionActionResult> {
-  return lifecycleAction("activate_service_definition", input);
+  return lifecycleAction("activate_service_catalog_entry", input);
 }
 
 export async function retireServiceDefinitionAction(
   input: unknown,
 ): Promise<ServiceDefinitionActionResult> {
-  return lifecycleAction("retire_service_definition", input);
+  return lifecycleAction("retire_service_catalog_entry", input);
 }
