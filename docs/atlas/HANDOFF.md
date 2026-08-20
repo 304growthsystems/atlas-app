@@ -7,8 +7,9 @@ transcript or duplicate changelog.
 
 - Branch: `feature/client-operations`
 - Accepted predecessor: `b55d8e4 feat: add renewal candidate workflow`
-- Current milestone: [Client Service Operations Acceptance](ACTIVE_MILESTONE.md), completed by
-  the commit containing this handoff.
+- Renewal milestone: `b55d8e4 feat: add renewal candidate workflow`.
+- Current milestone: [Client Service Operations Acceptance](ACTIVE_MILESTONE.md), completed in
+  `053a178 feat: complete client service operations acceptance`.
 - Push status: no push is authorized by the active milestone.
 
 ## Protected pre-existing work

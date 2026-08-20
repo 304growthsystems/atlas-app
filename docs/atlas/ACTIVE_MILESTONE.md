@@ -1,6 +1,6 @@
 # Active Milestone: Client Service Operations Acceptance
 
-Status: completed by the milestone commit containing this document.
+Status: completed in `053a178 feat: complete client service operations acceptance`.
 
 ## Objective
 
