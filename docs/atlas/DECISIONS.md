@@ -87,3 +87,15 @@ submitted package before a separate atomic command can complete its fulfilled Pl
 Campaign. Open invoices remain collectible and do not block completion. Submitted package
 drift fails closed and requires investigation or cancellation; silent rebuild would rewrite
 historical handoff evidence and therefore requires a future explicit versioning contract.
+
+## 2026-08-19: Renewal candidates are derived; renewal Opportunities are deliberate
+
+A completed Campaign and completed Placement may produce one role-scoped renewal candidate for
+an active Advertiser, but the candidate is read-model evidence rather than a persisted workflow
+state. Atlas creates a new `renewal_due` Opportunity only after an authorized human selects a
+follow-up date. That Opportunity keeps immutable source Campaign and Placement lineage while
+leaving Campaign assignment and estimated value empty; it never reopens or copies production,
+Artwork, or financial state. Outstanding receivables remain a coarse separate warning and do not
+block renewal follow-up. Opaque candidate references locate authoritative history but grant no
+authority. One active renewal per source Campaign and Advertiser, transactional replay evidence,
+and row/advisory locking define deduplication and concurrency behavior.

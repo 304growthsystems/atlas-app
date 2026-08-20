@@ -6,8 +6,8 @@ transcript or duplicate changelog.
 ## Current state
 
 - Branch: `feature/client-operations`
-- Accepted baseline: `35b7d1c feat: complete production handoff workflow`
-- Current milestone: [Production Closeout V1](ACTIVE_MILESTONE.md), completed by
+- Accepted baseline: `6796b18 fix: complete production closeout acceptance`
+- Current milestone: [Renewal Candidate V1](ACTIVE_MILESTONE.md), completed by
   the commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -35,10 +35,11 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 
 ## Remaining contract work
 
-Production now reaches immutable mailing/publication evidence and atomic Campaign completion.
-Planned dates remain attention inputs only, open invoices remain collectible after completion,
-and submitted package drift blocks closeout without rewriting history. ZIP export, direct
-printer/carrier integrations, renewal automation, and controlled package version/rebuild remain
-deferred. The unresolved-Task closeout checklist remains a product-policy question and is
-surfaced rather than silently enforced. Organization creation still applies the legacy default
+Completed Campaign history now produces a derived, role-scoped renewal signal and one deliberate
+path to a new lineage-bound `renewal_due` Opportunity. Candidate state is not persisted, prior
+Campaign/Placement history remains terminal, and receivables stay separate. Automatic renewal,
+repeat-sale scoring, generic Opportunity editing, estimate copying, and external CRM automation
+remain deferred. The broader paid-Artwork browser journey currently stops at its pre-existing
+secure asset popup because local asset access fails safely before production; focused Renewal
+Chromium acceptance passes independently. Organization creation still applies the legacy default
 timezone without asking the owner; that separate configuration-integrity risk remains.

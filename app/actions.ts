@@ -2373,6 +2373,157 @@ export async function completeCampaignCloseout(
   } catch { return closeoutFailure(); }
 }
 
+export type CreateCampaignRenewalOpportunityInput = {
+  candidateKey: string;
+  operationId: string;
+  nextFollowUpOn: string;
+};
+
+export type CreateCampaignRenewalOpportunityActionResult =
+  | { ok: true; message: string; replayed: boolean; refreshRecommended: true }
+  | { ok: false; message: string; refreshRecommended: false };
+
+const renewalOpportunityInputFields = [
+  "candidateKey",
+  "operationId",
+  "nextFollowUpOn",
+] as const;
+const renewalOpportunityResultFields = [
+  "opportunity_key",
+  "advertiser_name",
+  "source_campaign_name",
+  "next_follow_up_on",
+  "assigned_owner_name",
+  "replayed",
+] as const;
+const renewalCandidateKey = /^ccn1_[0-9a-f]{64}$/;
+const renewalOpportunityKey = /^cc1_[0-9a-f]{64}$/;
+const canonicalDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
+const renewalUuidInText = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const unsafeRenewalDisplay = /(?:https?:\/\/|www\.)|(?:sqlstate|organization_id|membership_id|storage_object|receipt_id|allocation_id|waiver_id)/i;
+
+function isCanonicalDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = canonicalDatePattern.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(0, 0, 0, 0);
+  return year >= 1
+    && date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+}
+
+function renewalFailure(
+  message = "Renewal follow-up could not be started safely.",
+): CreateCampaignRenewalOpportunityActionResult {
+  return { ok: false, message, refreshRecommended: false };
+}
+
+function renewalErrorToken(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const descriptors = Object.getOwnPropertyDescriptors(error);
+  const code = descriptors.code;
+  const message = descriptors.message;
+  if (!code || !message || !("value" in code) || !("value" in message)
+    || !code.enumerable || !message.enumerable
+    || typeof code.value !== "string" || typeof message.value !== "string") {
+    return null;
+  }
+  const accepted = new Map<string, string>([
+    ["28000:AUTH_REQUIRED", "auth"],
+    ["42501:NOT_AUTHORIZED", "unauthorized"],
+    ["22023:RENEWAL_OPPORTUNITY_INVALID", "invalid"],
+    ["55000:RENEWAL_OPERATION_CONFLICT", "conflict"],
+    ["55000:RENEWAL_ALREADY_ACTIVE", "active"],
+    ["40001:RENEWAL_CONCURRENT_STATE_CHANGE", "concurrent"],
+  ]);
+  return accepted.get(`${code.value}:${message.value}`) ?? null;
+}
+
+function mapRenewalError(
+  error: unknown,
+): CreateCampaignRenewalOpportunityActionResult {
+  switch (renewalErrorToken(error)) {
+    case "auth":
+      return renewalFailure("Sign in again to start renewal follow-up.");
+    case "unauthorized":
+      return renewalFailure("This renewal candidate is no longer available to you.");
+    case "invalid":
+      return renewalFailure("Review the renewal follow-up date and try again.");
+    case "conflict":
+      return renewalFailure("This request conflicts with an earlier renewal operation.");
+    case "active":
+      return renewalFailure("Renewal follow-up is already active for this completed sale.");
+    case "concurrent":
+      return renewalFailure("The renewal candidate changed. Refresh the page and try again.");
+    default:
+      return renewalFailure();
+  }
+}
+
+function exactRenewalResult(data: unknown): { replayed: boolean } | null {
+  if (!Array.isArray(data) || data.length !== 1
+    || !exactEnumerableDataObject(data[0], renewalOpportunityResultFields)) {
+    return null;
+  }
+  const row = data[0] as Record<string, unknown>;
+  if (!renewalOpportunityKey.test(String(row.opportunity_key))
+    || !safeRenewalLabel(row.advertiser_name, 160)
+    || !safeRenewalLabel(row.source_campaign_name, 160)
+    || !safeRenewalLabel(row.assigned_owner_name, 200)
+    || !isCanonicalDate(row.next_follow_up_on)
+    || typeof row.replayed !== "boolean") {
+    return null;
+  }
+  return { replayed: row.replayed };
+}
+
+function safeRenewalLabel(value: unknown, maximum: number): value is string {
+  return normalizedCloseoutText(value, maximum) === value
+    && !renewalUuidInText.test(value as string)
+    && !unsafeRenewalDisplay.test(value as string);
+}
+
+export async function createCampaignRenewalOpportunity(
+  input: CreateCampaignRenewalOpportunityInput,
+): Promise<CreateCampaignRenewalOpportunityActionResult> {
+  if (!exactEnumerableDataObject(input, renewalOpportunityInputFields)
+    || !renewalCandidateKey.test(String(input.candidateKey))
+    || !isCanonicalUuid(input.operationId)
+    || !isCanonicalDate(input.nextFollowUpOn)) {
+    return renewalFailure("Review the renewal follow-up date and try again.");
+  }
+  try {
+    const { supabase, organizationId } = await getCurrentContext();
+    const { data, error } = await supabase.rpc("create_campaign_renewal_opportunity", {
+      p_org_id: organizationId,
+      p_candidate_key: input.candidateKey,
+      p_operation_id: input.operationId,
+      p_next_follow_up_on: input.nextFollowUpOn,
+    });
+    if (error) return mapRenewalError(error);
+    const result = exactRenewalResult(data);
+    if (!result) return renewalFailure();
+    revalidatePath("/dashboard");
+    revalidatePath("/pipeline");
+    return {
+      ok: true,
+      message: result.replayed
+        ? "Renewal follow-up was already started successfully."
+        : "Renewal follow-up started.",
+      replayed: result.replayed,
+      refreshRecommended: true,
+    };
+  } catch {
+    return renewalFailure();
+  }
+}
+
 export type EnsurePlacementPaymentRequirementInput = {
   placementId: string;
 };

@@ -20,11 +20,15 @@
   and exact Command Center destinations.
 - Production Closeout V1 with immutable actual mailing/publication evidence, evidence-gated
   lifecycle transitions, atomic Placement and Campaign completion, and focused attention.
+- Renewal Candidate V1 with derived completed-history signals, role-scoped Command Center and
+  Pipeline context, deliberate replay-safe Opportunity creation, immutable source lineage, and
+  strict production/financial isolation.
 
 ## Recommended next
 
-Define renewal-candidate behavior from completed Campaigns without turning closeout evidence
-into generic document storage or treating outstanding receivables as unfinished production.
+Audit repeat-sale candidate behavior across completed advertising and active Client Service
+history. Define transparent, authoritative evidence and deduplication before adding any score,
+suggestion, or Opportunity action; do not infer intent from names or free text.
 
 ## Later, not implied by the active milestone
 

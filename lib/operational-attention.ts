@@ -48,6 +48,7 @@ export const OPERATIONAL_ATTENTION_CONDITION_CODES = [
   "campaign_mailing_record_due_today",
   "campaign_mailing_record_upcoming",
   "campaign_completion_required",
+  "campaign_renewal_candidate",
 ] as const;
 
 export const OPERATIONAL_ATTENTION_ACTION_CODES = [
@@ -68,6 +69,7 @@ export const OPERATIONAL_ATTENTION_ACTION_CODES = [
   "campaign_record_mailing",
   "system_investigate",
   "campaign_complete_closeout",
+  "renewal_opportunity_create",
 ] as const;
 
 export type OperationalAttentionSeverity =
@@ -241,6 +243,7 @@ const RULES: Record<OperationalAttentionConditionCode, RowRule> = {
   campaign_mailing_record_due_today: rule("production", ["campaign_record_mailing"], "campaign", "date_today"),
   campaign_mailing_record_upcoming: rule("production", ["campaign_record_mailing"], "campaign", "date_upcoming"),
   campaign_completion_required: rule("production", ["campaign_complete_closeout"], "campaign"),
+  campaign_renewal_candidate: rule("sales", ["renewal_opportunity_create"], "placement"),
 };
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -399,6 +402,10 @@ function isRoleSafeRow(
 
   if ((role === "sales_manager" || role === "designer")
     && row.kind === "financial") return false;
+
+  if (role === "designer" && row.condition_code === "campaign_renewal_candidate") {
+    return false;
+  }
 
   if ((role === "sales_manager" || role === "designer")
     && row.condition_code === "campaign_production_blocked"

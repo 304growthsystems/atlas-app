@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reviewCurrentArtworkVersion, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -4840,5 +4840,114 @@ describe("production closeout actions", () => {
       p_org_id: organizationId, p_campaign_id: campaignId, p_operation_id: operationId,
     });
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain("transition_campaign_status");
+  });
+});
+
+describe("campaign renewal opportunity action", () => {
+  const organizationId = "22000000-0000-4000-8000-000000000001";
+  const operationId = "62000000-0000-4000-8000-000000000001";
+  const candidateKey = `ccn1_${"a".repeat(64)}`;
+  const opportunityKey = `cc1_${"b".repeat(64)}`;
+  const input = { candidateKey, operationId, nextFollowUpOn: "2026-08-25" };
+  const row = {
+    opportunity_key: opportunityKey,
+    advertiser_name: "Atlas Dental",
+    source_campaign_name: "Summer Guide",
+    next_follow_up_on: "2026-08-25",
+    assigned_owner_name: "Morgan Lee",
+    replayed: false,
+  };
+
+  function arrange(data: unknown, error: unknown = null) {
+    const rpc = vi.fn().mockResolvedValue({ data, error });
+    mocks.context.mockResolvedValue({
+      organizationId,
+      membership: { role: "owner" },
+      supabase: { rpc },
+    });
+    return rpc;
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("calls only the dedicated RPC with the exact trusted-context payload", async () => {
+    const rpc = arrange([row]);
+
+    await expect(createCampaignRenewalOpportunity(input)).resolves.toEqual({
+      ok: true,
+      message: "Renewal follow-up started.",
+      replayed: false,
+      refreshRecommended: true,
+    });
+    expect(rpc).toHaveBeenCalledWith("create_campaign_renewal_opportunity", {
+      p_org_id: organizationId,
+      p_candidate_key: candidateKey,
+      p_operation_id: operationId,
+      p_next_follow_up_on: "2026-08-25",
+    });
+    expect(mocks.revalidatePath.mock.calls).toEqual([
+      ["/dashboard"],
+      ["/pipeline"],
+    ]);
+  });
+
+  it("preserves authoritative replay behavior", async () => {
+    arrange([{ ...row, replayed: true }]);
+
+    await expect(createCampaignRenewalOpportunity(input)).resolves.toEqual({
+      ok: true,
+      message: "Renewal follow-up was already started successfully.",
+      replayed: true,
+      refreshRecommended: true,
+    });
+  });
+
+  it.each([
+    ["bad candidate", { ...input, candidateKey: "not-opaque" }],
+    ["bad operation", { ...input, operationId: "not-a-uuid" }],
+    ["noncanonical date", { ...input, nextFollowUpOn: "2026-8-25" }],
+    ["impossible date", { ...input, nextFollowUpOn: "2026-02-30" }],
+    ["extra authority", { ...input, role: "owner" }],
+  ])("rejects %s before resolving context", async (_label, candidate) => {
+    await expect(createCampaignRenewalOpportunity(candidate as never)).resolves.toMatchObject({
+      ok: false,
+      refreshRecommended: false,
+    });
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["changed operation", "55000", "RENEWAL_OPERATION_CONFLICT", "conflicts with an earlier renewal operation"],
+    ["active renewal", "55000", "RENEWAL_ALREADY_ACTIVE", "already active"],
+    ["concurrent change", "40001", "RENEWAL_CONCURRENT_STATE_CHANGE", "changed. Refresh"],
+    ["stale candidate", "42501", "NOT_AUTHORIZED", "no longer available"],
+  ])("maps %s without exposing database details", async (_label, code, message, expected) => {
+    arrange(null, { code, message, details: "private placement identifier" });
+
+    const result = await createCampaignRenewalOpportunity(input);
+
+    expect(result).toMatchObject({ ok: false, refreshRecommended: false });
+    expect(result.message).toContain(expected);
+    expect(JSON.stringify(result)).not.toContain("private placement identifier");
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["extra result key", [{ ...row, organization_id: organizationId }]],
+    ["raw opportunity key", [{ ...row, opportunity_key: organizationId }]],
+    ["unsafe display text", [{ ...row, advertiser_name: `Advertiser ${organizationId}` }]],
+    ["invalid result date", [{ ...row, next_follow_up_on: "2026-02-30" }]],
+    ["multiple rows", [row, row]],
+  ])("fails closed for %s", async (_label, data) => {
+    arrange(data);
+
+    const result = await createCampaignRenewalOpportunity(input);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Renewal follow-up could not be started safely.",
+      refreshRecommended: false,
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });

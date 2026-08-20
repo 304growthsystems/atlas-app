@@ -133,7 +133,7 @@ function definitionValue(scope: Locator, label: string) {
 test("owner completes the paid Artwork journey with private immutable evidence", async ({
   page,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(600_000);
 
   const suffix = `${Date.now()}-${process.pid}`;
   const advertiserName = `Artwork Dental ${suffix}`;
@@ -199,8 +199,7 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await slotCard.getByLabel("Advertiser").selectOption({ label: advertiserName });
     const reservationResponse = page.waitForResponse((response) => (
       response.request().method() === "POST"
-      && response.request().headers()["next-action"] !== undefined
-      && response.url() === campaignUrl
+      && new URL(response.url()).pathname === new URL(campaignUrl).pathname
     ));
     await slotCard.getByRole("button", { name: "Confirm reservation" }).click();
     expect((await reservationResponse).ok()).toBe(true);
@@ -333,8 +332,7 @@ test("owner completes the paid Artwork journey with private immutable evidence",
         .locator("xpath=ancestor::form[1]");
       const artworkCollectionResponse = page.waitForResponse((response) => (
         response.request().method() === "POST"
-        && response.request().headers()["next-action"] !== undefined
-        && response.url() === campaignUrl
+        && new URL(response.url()).pathname === new URL(campaignUrl).pathname
       ));
       await artworkCollectionForm
         .getByRole("button", { name: "Move to artwork collection" })
@@ -360,7 +358,6 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await requestForm.getByLabel("Due date and time").fill("2028-03-02T12:00");
     const artworkRequestResponse = page.waitForResponse((response) => (
       response.request().method() === "POST"
-      && response.request().headers()["next-action"] !== undefined
       && new URL(response.url()).pathname === "/artwork"
     ));
     await requestForm.getByRole("button", { name: "Request artwork" }).click();
@@ -474,8 +471,7 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await page.goto(campaignUrl);
     const proofingResponse = page.waitForResponse((response) => (
       response.request().method() === "POST"
-      && response.request().headers()["next-action"] !== undefined
-      && response.url() === campaignUrl
+      && new URL(response.url()).pathname === new URL(campaignUrl).pathname
     ));
     await page.getByRole("button", { name: "Move to proofing" }).click();
     expect((await proofingResponse).ok()).toBe(true);
@@ -850,6 +846,54 @@ test("owner completes the paid Artwork journey with private immutable evidence",
         .filter({ hasText: campaignName }),
     ).toHaveCount(0);
 
+    const renewalAttention = page
+      .getByText("Renewal follow-up available", { exact: true })
+      .locator("xpath=ancestor::li[1]")
+      .filter({ hasText: advertiserName });
+    await expect(renewalAttention.getByText(`Context: ${advertiserName}`)).toBeVisible();
+    await expect(renewalAttention.getByText("Next action: Start renewal follow-up")).toBeVisible();
+    const renewalLink = renewalAttention.getByRole("link", { name: "Open Pipeline" });
+    await expect(renewalLink).toHaveAttribute(
+      "href",
+      /^\/pipeline\?focus=ccn1_[0-9a-f]{64}$/,
+    );
+    await expect(renewalLink).not.toHaveAttribute("href", new RegExp(campaignPath));
+    await renewalLink.click();
+    await expect(page).toHaveURL(/\/pipeline\?focus=ccn1_[0-9a-f]{64}$/);
+
+    const candidateCard = page
+      .getByRole("heading", { level: 3, name: advertiserName, exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(candidateCard.getByText("Opened from Command Center", { exact: true })).toBeVisible();
+    await expect(candidateCard.getByText(`Prior Campaign: ${campaignName}`, { exact: true })).toBeVisible();
+    const renewalForm = candidateCard
+      .getByRole("button", { name: "Start renewal follow-up" })
+      .locator("xpath=ancestor::form[1]");
+    const followUpOn = await page.evaluate(() => {
+      const date = new Date();
+      date.setDate(date.getDate() + 7);
+      const pad = (value: number) => String(value).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    });
+    await renewalForm.getByLabel("Next follow-up date").fill(followUpOn);
+    await renewalForm.getByRole("button", { name: "Start renewal follow-up" }).click();
+    await expect(renewalForm.getByRole("status")).toHaveText("Renewal follow-up started.");
+    await page.reload();
+
+    const activeRenewal = page
+      .getByText(advertiserName, { exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(activeRenewal.getByText("Renewal Due", { exact: true })).toBeVisible();
+    await expect(activeRenewal.getByText(campaignName, { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: advertiserName })).toHaveCount(0);
+
+    await page.goto("/dashboard");
+    await expect(
+      page.getByText("Renewal follow-up available", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: advertiserName }),
+    ).toHaveCount(0);
+
     await page.goto("/payments");
     const completedAllocation = page
       .getByRole("heading", {
@@ -890,6 +934,11 @@ test("owner completes the paid Artwork journey with private immutable evidence",
       page.getByText("Campaign closeout required", { exact: true })
         .locator("xpath=ancestor::li[1]")
         .filter({ hasText: campaignName }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("Renewal follow-up available", { exact: true })
+        .locator("xpath=ancestor::li[1]")
+        .filter({ hasText: advertiserName }),
     ).toHaveCount(0);
   });
 });

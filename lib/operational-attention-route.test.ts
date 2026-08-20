@@ -43,7 +43,8 @@ describe("operational attention route mapping", () => {
     "maps only allowlisted action routes: %s",
     (actionCode) => {
       const route = getOperationalAttentionRoute(attention(actionCode));
-      if (actionCode === "system_investigate") {
+      if (actionCode === "system_investigate"
+        || actionCode === "renewal_opportunity_create") {
         expect(route).toBeNull();
       } else {
         expect(route).not.toBeNull();
@@ -99,6 +100,23 @@ describe("operational attention route mapping", () => {
       });
     },
   );
+
+  it("focuses renewal candidates on the pipeline using only the opaque key", () => {
+    expect(getOperationalAttentionRoute(attention("renewal_opportunity_create", {
+      conditionCode: "campaign_renewal_candidate",
+    }))).toEqual({
+      href: `/pipeline?focus=ccn1_${"e".repeat(64)}`,
+      label: "Open Pipeline",
+    });
+    expect(getOperationalAttentionRoute(attention("renewal_opportunity_create", {
+      conditionCode: "campaign_renewal_candidate",
+      canAct: false,
+    }))).toBeNull();
+    expect(getOperationalAttentionRoute(attention("renewal_opportunity_create", {
+      conditionCode: "campaign_renewal_candidate",
+      navigationKey: campaignId,
+    }))).toBeNull();
+  });
 
   it.each(["campaign_fill_inventory", "placement_confirm"] as const)(
     "preserves the base campaign destination for %s",

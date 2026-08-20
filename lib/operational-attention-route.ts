@@ -30,7 +30,7 @@ export const FINANCIAL_ACTION_CODES = [
 
 export type OperationalAttentionRoute = {
   href: string;
-  label: "Review" | "View Campaign" | "Open Artwork" | "Open Payments" | "Manage Timezone";
+  label: "Review" | "View Campaign" | "Open Artwork" | "Open Payments" | "Open Pipeline" | "Manage Timezone";
 };
 
 const CAMPAIGN_CODE_SET = new Set<string>(CAMPAIGN_ACTION_CODES);
@@ -58,6 +58,17 @@ export function getOperationalAttentionRoute(
     return {
       href: "/organizations/settings#timezone",
       label: "Manage Timezone",
+    };
+  }
+
+  if (attention.conditionCode === "campaign_renewal_candidate"
+    && attention.actionCode === "renewal_opportunity_create") {
+    if (!attention.canAct || !/^ccn1_[0-9a-f]{64}$/.test(attention.navigationKey)) {
+      return null;
+    }
+    return {
+      href: `/pipeline?focus=${attention.navigationKey}`,
+      label: "Open Pipeline",
     };
   }
 

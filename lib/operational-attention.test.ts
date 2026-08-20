@@ -119,9 +119,11 @@ describe("operational attention taxonomy", () => {
     expect(isOperationalAttentionActionCode("printer_submit")).toBe(true);
     expect(isOperationalAttentionActionCode("system_investigate")).toBe(true);
     expect(isOperationalAttentionActionCode("campaign_complete_closeout")).toBe(true);
+    expect(isOperationalAttentionActionCode("renewal_opportunity_create")).toBe(true);
     expect(isOperationalAttentionConditionCode("campaign_release_required")).toBe(true);
     expect(isOperationalAttentionConditionCode("campaign_mailing_record_due_today")).toBe(true);
     expect(isOperationalAttentionConditionCode("campaign_completion_required")).toBe(true);
+    expect(isOperationalAttentionConditionCode("campaign_renewal_candidate")).toBe(true);
   });
 });
 
@@ -247,6 +249,15 @@ describe("operational attention exact row validation", () => {
       display_title: "Campaign completion required",
       display_detail: "Production closeout evidence is ready for final completion.",
       action_code: "campaign_complete_closeout",
+    }))).toBe(true);
+  });
+
+  it("accepts the exact derived renewal candidate contract", () => {
+    expect(isOperationalAttentionRow(baseRow({
+      condition_code: "campaign_renewal_candidate",
+      display_title: "Renewal follow-up available",
+      display_detail: "A completed Campaign is ready for deliberate renewal follow-up.",
+      action_code: "renewal_opportunity_create",
     }))).toBe(true);
   });
 
@@ -467,6 +478,34 @@ describe("operational attention loader", () => {
       kind: "financial",
       action_code: "financial_requirement_create",
     })], "sales_manager");
+    await expect(loadOperationalAttention()).rejects.toBeInstanceOf(
+      OperationalAttentionQueryError,
+    );
+  });
+
+  it.each([
+    ["owner", "organization"],
+    ["administrator", "organization"],
+    ["sales_manager", "organization"],
+    ["salesperson", "personal"],
+  ] as const)("accepts role-scoped renewal attention for %s", async (role, queueScope) => {
+    rpcContext([baseRow({
+      condition_code: "campaign_renewal_candidate",
+      queue_scope: queueScope,
+      display_title: "Renewal follow-up available",
+      display_detail: "A completed Campaign is ready for deliberate renewal follow-up.",
+      action_code: "renewal_opportunity_create",
+    })], role);
+    await expect(loadOperationalAttention()).resolves.toHaveLength(1);
+  });
+
+  it("rejects renewal attention returned for Designer", async () => {
+    rpcContext([baseRow({
+      condition_code: "campaign_renewal_candidate",
+      display_title: "Renewal follow-up available",
+      display_detail: "A completed Campaign is ready for deliberate renewal follow-up.",
+      action_code: "renewal_opportunity_create",
+    })], "designer");
     await expect(loadOperationalAttention()).rejects.toBeInstanceOf(
       OperationalAttentionQueryError,
     );
