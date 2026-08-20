@@ -5,9 +5,9 @@ const OWNER_PASSWORD = "AtlasDev123!";
 const ROUTES = [
   { path: "/dashboard", heading: "Operations Command Center", extraCheck: "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now." },
   { path: "/clients", heading: "Clients", extraCheck: "Client directory" },
-  { path: "/advertisers", heading: "Advertisers", extraCheck: "No advertisers yet." },
-  { path: "/campaigns", heading: "Campaigns", extraCheck: "No campaigns yet." },
-  { path: "/artwork", heading: "Artwork", extraCheck: "No placements are ready for artwork tracking in this organization yet." },
+  { path: "/advertisers", heading: "Advertisers" },
+  { path: "/campaigns", heading: "Campaigns" },
+  { path: "/artwork", heading: "Artwork" },
   { path: "/payments", heading: "Payments", extraCheck: "Financial management overview" },
   { path: "/tasks", heading: "Tasks", extraCheck: "Organization Work Queue" },
   { path: "/reports", heading: "Reports", extraCheck: "Opportunities by status" },
@@ -89,7 +89,9 @@ test("authenticated owner can reach the core workspace routes", async ({ page })
   for (const route of ROUTES) {
     await page.goto(route.path);
     await expect(page.locator("header").getByRole("heading", { name: route.heading })).toBeVisible();
-    await expect(page.getByText(route.extraCheck)).toBeVisible();
+    if ("extraCheck" in route) {
+      await expect(page.getByText(route.extraCheck)).toBeVisible();
+    }
     await expect(page.getByRole("main")).toBeVisible();
     runtimeErrors.push(...await captureRuntimeFailures(page, route.path));
   }

@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+
+import {
+  LocalAcceptanceError,
+  createAcceptanceEnvironment,
+  createPlaywrightEnvironment,
+  playwrightArguments,
+  registerAcceptanceInterruption,
+  safeAcceptanceError,
+  terminateAcceptanceChildren,
+} from "./local-browser-acceptance.mjs";
+
+describe("local browser acceptance runner", () => {
+  it("injects transient local credentials only into the child environment", () => {
+    const parent = {
+      KEEP_ME: "yes",
+      NODE_ENV: "test" as const,
+      supabase_service_role_key: "stale-value",
+    };
+    const child = createAcceptanceEnvironment({
+      url: "http://127.0.0.1:54321",
+      publishableKey: "publishable-local",
+      serviceRoleKey: "service-role-local",
+    }, parent);
+
+    expect(child).toMatchObject({
+      KEEP_ME: "yes",
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "publishable-local",
+      PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3001",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-local",
+    });
+    expect(child).not.toHaveProperty("supabase_service_role_key");
+    expect(parent.supabase_service_role_key).toBe("stale-value");
+  });
+
+  it("pins Chromium while forwarding optional focused specs", () => {
+    expect(playwrightArguments([])).toEqual([
+      "node_modules/@playwright/test/cli.js",
+      "test",
+      "--project=chromium",
+    ]);
+    expect(playwrightArguments(["e2e/example.spec.ts"])).toEqual([
+      "node_modules/@playwright/test/cli.js",
+      "test",
+      "--project=chromium",
+      "e2e/example.spec.ts",
+    ]);
+  });
+
+  it("never exposes the service-role key to Playwright", () => {
+    const child = createPlaywrightEnvironment({
+      NODE_ENV: "test",
+      SUPABASE_SERVICE_ROLE_KEY: "server-only-secret",
+      Supabase_Service_Role_Key: "mixed-case-secret",
+    });
+
+    expect(child.PLAYWRIGHT_BASE_URL).toBe("http://127.0.0.1:3001");
+    expect(Object.keys(child).some(
+      (key) => key.toUpperCase() === "SUPABASE_SERVICE_ROLE_KEY",
+    )).toBe(false);
+  });
+
+  it("redacts unexpected launcher failures", () => {
+    expect(safeAcceptanceError(new Error("secret-value"))).toBe(
+      "Local browser acceptance failed unexpectedly.",
+    );
+    expect(safeAcceptanceError(new LocalAcceptanceError("Safe failure.")))
+      .toBe("Safe failure.");
+  });
+
+  it("terminates only acceptance children that are still running", () => {
+    const running = { exitCode: null, kill: vi.fn() };
+    const exited = { exitCode: 0, kill: vi.fn() };
+
+    terminateAcceptanceChildren([running, exited, undefined]);
+
+    expect(running.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(exited.kill).not.toHaveBeenCalled();
+  });
+
+  it("keeps interruption cleanup active until explicitly unregistered", () => {
+    const processTarget = new EventEmitter();
+    const running = { exitCode: null, kill: vi.fn() };
+    const onInterrupt = vi.fn();
+    const unregister = registerAcceptanceInterruption(
+      () => [running],
+      onInterrupt,
+      processTarget,
+    );
+
+    processTarget.emit("SIGINT");
+    processTarget.emit("SIGTERM");
+
+    expect(onInterrupt).toHaveBeenCalledTimes(2);
+    expect(running.kill).toHaveBeenCalledTimes(2);
+    unregister();
+    processTarget.emit("SIGINT");
+    expect(onInterrupt).toHaveBeenCalledTimes(2);
+  });
+});

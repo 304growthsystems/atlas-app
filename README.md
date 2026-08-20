@@ -41,18 +41,18 @@ npm.cmd run test:concurrency
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` may be supplied explicitly for a local stack; omitted values come from `supabase status`. The harness embeds and prints no credentials, uses the service role only for disposable local Auth-user administration, verifies committed authorization state before every race, and removes all Auth and database fixtures in `finally` after success or failure. It is excluded from `npm test`.
 
-## Runtime smoke gate
+## Browser acceptance gate
 
-For a local authenticated browser check of Atlas Core, start Supabase and the app, then run the smoke gate:
+Start local Supabase, then use the owned acceptance launcher:
 
 ```bash
 npx supabase start
-npm run dev:bootstrap-owner
-npm run dev -- --port 3001 --hostname 127.0.0.1
-npm run test:smoke
+npm run test:acceptance
 ```
 
-If the local database has been reset, rerun `npm run dev:bootstrap-owner` before the smoke gate. The smoke test uses the real `/login` UI with the local Owner account and verifies the authenticated shell plus the core routes listed above. No development pass should be considered accepted after R1 unless this browser gate passes.
+The launcher refuses an occupied app port or non-loopback Supabase, discovers the local service-role key transiently from `supabase status`, and injects it only into local Owner bootstrap and the owned Next server. It never prints or persists the key, and the Playwright process does not receive it. The launcher stops its server on success, failure, or interruption and runs the complete real Chromium suite by default. Pass a focused spec after `--` when diagnosing, for example `npm run test:acceptance -- e2e/atlas-runtime-smoke.spec.ts`.
+
+No development pass is accepted unless the complete browser gate covers Paid Sale, Artwork revision and secure access, Production Package, printer submission, fulfillment, closeout, Renewal, and Client Service operations.
 
 ## Quality checks
 

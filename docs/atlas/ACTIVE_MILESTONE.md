@@ -1,40 +1,37 @@
-# Active Milestone: Client Service Operations Acceptance
+# Active Milestone: Full Browser Baseline Restoration
 
-Status: completed in `053a178 feat: complete client service operations acceptance`.
+Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Prove one existing non-postcard Client Service workflow end to end without inventing a new
-service framework: an operator can materialize authoritative recurring work, discover it in
-Command Center, record completion evidence, and retain the next recurrence as visible work.
+Restore the complete accepted local Chromium baseline without mocking secure Artwork access,
+weakening Storage controls, or persisting a service-role credential.
 
-## Delivered contract
+## Root cause and resolution
 
-- A focused real-browser journey covers an active Website Care Client Service with a weekly
-  Obligation. The operator deliberately materializes two eligible dates; no browser date or
-  future horizon is trusted.
-- The overdue Occurrence appears in Command Center with safe Client context and routes to the
-  existing Obligation workspace. Satisfaction requires a canonical completion summary and
-  records one immutable `manual_completion` evidence row through the existing replay-safe RPC.
-- The satisfied Occurrence leaves Open attention and remains visible in terminal history with
-  its summary. The current recurring Occurrence remains Open and due today; parent Client
-  Service and Obligation lifecycles remain Active.
-- A forward migration repairs the Command Center Service projection so a row without an active
-  Task handoff returns the exact all-null handoff tuple. Active handoff content keeps the
-  existing role-based safe redaction. This prevents one valid unhanded-off Occurrence from
-  failing the entire Dashboard DTO closed.
+The application and PostgreSQL secure-access contracts were correct. Playwright targeted an
+externally launched Next process whose environment lacked `SUPABASE_SERVICE_ROLE_KEY`, so the
+server-only Storage client failed closed before resolver or signing work. The generic redacted
+browser failure was therefore expected, but the launch path was incomplete.
+
+`npm run test:acceptance` now owns the local acceptance lifecycle. It reuses the existing strict
+local-Supabase guard, obtains the service-role key transiently from `supabase status`, bootstraps
+the disposable local Owner, starts Next on exact loopback, and runs Chromium. The key exists only
+in bootstrap and server environments; Playwright never receives it. The launcher refuses an
+occupied port, never prints or persists credentials, redacts unexpected failures, and terminates
+children on success, failure, `SIGINT`, or `SIGTERM`.
 
 ## Acceptance
 
-Focused pgTAP proves the exact no-handoff tuple and retains the established role, timezone,
-deduplication, Task-handoff, terminal-state, and cross-tenant coverage. Focused Chromium proves
-materialization, Command Center routing, evidence-backed satisfaction, terminal history, next
-recurrence visibility, operation/evidence cardinality, and unchanged parent lifecycle against
-local PostgreSQL.
+The complete ten-test Chromium suite passes through authenticated workspace smoke, responsive
+Client Operations, Paid Sale, Artwork request/private upload/version/revision/approval/print
+release, real secure signed access, Production Package, printer submission, fulfillment,
+closeout, Campaign completion, Renewal, and recurring Client Service completion. The previously
+blocked secure popup opens against the real local loopback Storage signed URL while private
+locators and the transient URL remain absent from persistent browser state.
 
 ## Out of scope
 
-No automatic materialization, Task creation, satisfaction, external-delivery claim, automation
-status, generic service configuration, billing, or schedule reinterpretation was introduced.
-Definition-level `next_due_on` remains the accepted schedule-only projection; Occurrences remain
-authoritative for persisted due and terminal state.
+No application workflow, database contract, Storage authorization, signed-URL validation, HTTP
+exception, or production environment behavior changed. The runner is local-only test
+orchestration and cannot target a remote Supabase instance.

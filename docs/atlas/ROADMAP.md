@@ -26,6 +26,8 @@
 - Client Service Operations acceptance with recurring due-work materialization, Command Center
   discovery, immutable completion evidence, terminal history, preservation of the next
   recurrence, and an exact nullable Task-handoff projection.
+- Full local browser acceptance restored through a secret-safe owned launcher covering Paid Sale,
+  secure Artwork access, Production, Closeout, Renewal, and Client Service operations.
 
 ## Recommended next
 

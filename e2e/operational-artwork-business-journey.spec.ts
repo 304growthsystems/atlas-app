@@ -252,6 +252,9 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     await clearanceForm
       .getByRole("button", { name: "Record receipt clearance" })
       .click();
+    await expect(clearanceForm.getByRole("status")).toContainText(
+      "Payment receipt cleared",
+    );
 
     await page.reload();
     const clearedReceipt = page

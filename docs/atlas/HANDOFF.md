@@ -8,8 +8,9 @@ transcript or duplicate changelog.
 - Branch: `feature/client-operations`
 - Accepted predecessor: `b55d8e4 feat: add renewal candidate workflow`
 - Renewal milestone: `b55d8e4 feat: add renewal candidate workflow`.
-- Current milestone: [Client Service Operations Acceptance](ACTIVE_MILESTONE.md), completed in
-  `053a178 feat: complete client service operations acceptance`.
+- Service milestone: `053a178 feat: complete client service operations acceptance`.
+- Current milestone: [Full Browser Baseline Restoration](ACTIVE_MILESTONE.md), completed by the
+  commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
 ## Protected pre-existing work
@@ -60,6 +61,14 @@ onboarding currently applies a valid `America/New_York` default without asking t
 incorrect local calendar can look healthy. Preserve compatibility with the protected dirty
 general concurrency harness when designing that migration.
 
-The broader paid-Artwork browser journey still stops at its pre-existing secure asset popup
-because local asset access fails safely before production. Focused Renewal and Client Service
-Chromium journeys pass independently.
+The full browser baseline is restored through the owned `npm run test:acceptance` launcher. The
+prior Artwork popup failure was missing transient `SUPABASE_SERVICE_ROLE_KEY` injection into an
+externally launched Next process, not an application or Storage-security regression. The key is
+now obtained from local Supabase status, restricted to bootstrap/server environments, never given
+to Playwright, and never printed or persisted. All ten Chromium tests pass through Paid Sale,
+Artwork, Production, Closeout, Renewal, and Client Service operations.
+
+The next milestone is Organization Onboarding Integrity V1: require explicit PostgreSQL-validated
+IANA timezone selection or confirmation, preserve legacy Organizations without destructive
+rewrites, expose actionable unconfirmed configuration safely, preserve selected-Organization and
+stale-tab authority, and add real first-run Chromium acceptance.
