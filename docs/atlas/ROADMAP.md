@@ -23,17 +23,21 @@
 - Renewal Candidate V1 with derived completed-history signals, role-scoped Command Center and
   Pipeline context, deliberate replay-safe Opportunity creation, immutable source lineage, and
   strict production/financial isolation.
+- Client Service Operations acceptance with recurring due-work materialization, Command Center
+  discovery, immutable completion evidence, terminal history, preservation of the next
+  recurrence, and an exact nullable Task-handoff projection.
 
 ## Recommended next
 
-Audit repeat-sale candidate behavior across completed advertising and active Client Service
-history. Define transparent, authoritative evidence and deduplication before adding any score,
-suggestion, or Opportunity action; do not infer intent from names or free text.
+Require explicit Organization timezone confirmation during onboarding without weakening the
+existing selected-Organization, replay, stale-context, or PostgreSQL IANA authority. Preserve a
+safe compatibility path for existing Organizations and the protected general concurrency harness;
+add first-run browser acceptance rather than a speculative readiness score.
 
 ## Later, not implied by the active milestone
 
-- Organization onboarding and configuration integrity, including explicit valid IANA
-  timezone selection instead of the legacy creation default.
+- Repeat-sale reservation linkage after product policy establishes how one reservation selects
+  among potentially multiple active renewal Opportunities.
 - Expand the upcoming window beyond Campaign publication dates only when an authoritative
   domain date and organization-local urgency contract are both proven.
 - Additional service-domain attention only as authoritative workflows support it.

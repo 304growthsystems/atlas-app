@@ -7,6 +7,48 @@ select has_function(
   'public', 'get_service_operational_attention', array['uuid','integer'],
   'G5A Service Operational Attention read RPC exists'
 );
+select has_function(
+  'public', 'get_command_center_service_attention', array['uuid','integer'],
+  'Command Center Service attention wrapper exists'
+);
+select is(
+  pg_catalog.pg_get_function_result(
+    'public.get_command_center_service_attention(uuid,integer)'::regprocedure
+  ),
+  'TABLE(attention_key text, correlation_key text, urgency_window text, condition_code text, severity text, queue_scope text, subject_type text, subject_id uuid, client_id uuid, client_service_id uuid, service_obligation_id uuid, display_title text, display_detail text, context_label text, scheduled_on date, days_relative integer, has_active_task_handoff boolean, active_task_handoff_status text, active_task_handoff_title text, active_task_handoff_assignee_display_name text, action_code text, can_act boolean)',
+  'Command Center Service attention wrapper returns the exact DTO'
+);
+select is(
+  (
+    select pg_catalog.pg_get_userbyid(proowner)
+    from pg_catalog.pg_proc
+    where oid = 'public.get_command_center_service_attention(uuid,integer)'::regprocedure
+  ),
+  'postgres',
+  'Command Center Service attention wrapper is postgres-owned'
+);
+select ok(
+  (
+    select prosecdef and provolatile = 'v'
+      and proconfig = array['search_path=""']::text[]
+    from pg_catalog.pg_proc
+    where oid = 'public.get_command_center_service_attention(uuid,integer)'::regprocedure
+  ),
+  'Command Center Service attention wrapper is volatile SECURITY DEFINER with an empty search path'
+);
+select function_privs_are(
+  'public', 'get_command_center_service_attention', array['uuid','integer'],
+  'authenticated', array['EXECUTE'],
+  'authenticated callers retain wrapper execute privilege'
+);
+select function_privs_are(
+  'public', 'get_command_center_service_attention', array['uuid','integer'],
+  'anon', array[]::text[], 'anonymous callers have no wrapper privilege'
+);
+select function_privs_are(
+  'public', 'get_command_center_service_attention', array['uuid','integer'],
+  'service_role', array[]::text[], 'service role receives no wrapper authority'
+);
 select is(
   (
     select count(*)
@@ -235,8 +277,10 @@ select is((select count(*) from public.get_service_operational_attention('b52000
 select is((select count(*) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000004'),0::bigint,'satisfied occurrence is suppressed even with an active Task');
 select is((select count(*) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000005'),0::bigint,'waived occurrence is suppressed even with an active Task');
 select ok((select days_relative=-3 and severity='action_required' and can_act from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000001'),'overdue uses negative Organization-local days and advisory Owner action');
+select ok((select not has_active_task_handoff and active_task_handoff_status is null and active_task_handoff_title is null and active_task_handoff_assignee_display_name is null from public.get_command_center_service_attention('b5200000-0000-4000-8000-000000000001',100) where subject_id='b5800000-0000-4000-8000-000000000001'),'Command Center preserves the exact null handoff tuple when no active Task exists');
 select ok((select days_relative=0 and condition_code='service_occurrence_due_today' from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000002'),'today is due today, never overdue');
 select ok((select has_active_task_handoff and active_task_handoff_status='open' and active_task_handoff_title='Handle due review' and active_task_handoff_assignee_display_name='G5A Administrator' from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000002'),'due-today active handoff is projected on the one occurrence row');
+select ok((select has_active_task_handoff and active_task_handoff_status='open' and active_task_handoff_title='Handle due review' and active_task_handoff_assignee_display_name='G5A Administrator' from public.get_command_center_service_attention('b5200000-0000-4000-8000-000000000001',100) where subject_id='b5800000-0000-4000-8000-000000000002'),'Owner retains safe active-handoff content through the Command Center wrapper');
 select ok((select not has_active_task_handoff and active_task_handoff_status is null and active_task_handoff_title is null from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000006'),'completed historical Task does not resolve or actively hand off the occurrence');
 select ok((select not has_active_task_handoff from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000007'),'canceled historical Task does not resolve or actively hand off the occurrence');
 select ok((select has_active_task_handoff and active_task_handoff_status='in_progress' and active_task_handoff_title='Current active rehandoff' and active_task_handoff_assignee_display_name='G5A Inactive Member (inactive)' from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001') where subject_id='b5800000-0000-4000-8000-000000000008'),'terminal history plus active re-handoff projects only current bounded state');
@@ -328,6 +372,7 @@ select ok((select pg_catalog.bool_and(can_act) from public.get_service_operation
 set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000003';
 select is((select count(*) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001')),9::bigint,'Sales Manager receives accepted organization-wide operational visibility');
 select ok((select not pg_catalog.bool_or(can_act) and pg_catalog.bool_and(queue_scope='organization') from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001')),'Sales Manager visibility confers no occurrence mutation authority');
+select ok((select has_active_task_handoff and active_task_handoff_title='Restricted Task follow-up' and active_task_handoff_assignee_display_name is null from public.get_command_center_service_attention('b5200000-0000-4000-8000-000000000001',100) where subject_id='b5800000-0000-4000-8000-000000000002'),'non-supervisory Command Center readers receive fixed active-handoff redaction');
 
 set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000004';
 select is((select count(*) from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000001')),7::bigint,'Salesperson receives only accepted primary-account-owned active-Obligation scope');
@@ -357,6 +402,7 @@ select throws_ok($$select * from public.get_service_operational_attention('b5200
 
 set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000001';
 select throws_ok($$select * from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000002')$$,'42501','NOT_AUTHORIZED','cross-tenant request is denied before data disclosure');
+select throws_ok($$select * from public.get_command_center_service_attention('b5200000-0000-4000-8000-000000000002',100)$$,'42501','NOT_AUTHORIZED','Command Center wrapper denies a cross-tenant request before disclosure');
 
 set local "request.jwt.claim.sub" = 'b5100000-0000-4000-8000-000000000013';
 select is((select condition_code from public.get_service_operational_attention('b5200000-0000-4000-8000-000000000003')),'service_occurrence_due_today','UTC+14 Organization evaluates its local today');

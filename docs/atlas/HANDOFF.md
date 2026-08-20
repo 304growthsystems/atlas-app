@@ -6,8 +6,8 @@ transcript or duplicate changelog.
 ## Current state
 
 - Branch: `feature/client-operations`
-- Accepted baseline: `6796b18 fix: complete production closeout acceptance`
-- Current milestone: [Renewal Candidate V1](ACTIVE_MILESTONE.md), completed by
+- Accepted predecessor: `b55d8e4 feat: add renewal candidate workflow`
+- Current milestone: [Client Service Operations Acceptance](ACTIVE_MILESTONE.md), completed by
   the commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -37,9 +37,28 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 
 Completed Campaign history now produces a derived, role-scoped renewal signal and one deliberate
 path to a new lineage-bound `renewal_due` Opportunity. Candidate state is not persisted, prior
-Campaign/Placement history remains terminal, and receivables stay separate. Automatic renewal,
-repeat-sale scoring, generic Opportunity editing, estimate copying, and external CRM automation
-remain deferred. The broader paid-Artwork browser journey currently stops at its pre-existing
-secure asset popup because local asset access fails safely before production; focused Renewal
-Chromium acceptance passes independently. Organization creation still applies the legacy default
-timezone without asking the owner; that separate configuration-integrity risk remains.
+Campaign/Placement history remains terminal, and receivables stay separate.
+
+Repeat-sale follow-through was audited and parked on a genuine product choice. Reserving a new
+Campaign slot currently creates a new Opportunity, but one Advertiser may have several active
+renewal Opportunities from different completed Campaigns. Repository policy does not establish
+whether reservation should select one explicitly, choose one automatically, or close/merge
+several. Do not guess or silently orphan renewal lineage; resolve that selection policy before
+changing `reserve_campaign_slot`.
+
+Client Service Operations now has real Chromium acceptance from recurring materialization through
+Command Center completion evidence while the next due Occurrence remains visible. The milestone
+also repairs the exact null active-handoff tuple in the hardened Service attention projection;
+without that fix, a valid Occurrence with no Task handoff failed the whole Dashboard closed.
+
+Management-scale status was audited and does not support a generic six-state taxonomy yet.
+Human-required, blocked, and bounded upcoming evidence already exist; waiting-on-client and
+automatically-handled claims lack authoritative responsibility/execution evidence. Do not infer
+them. The next safe pilot-readiness priority is explicit Organization timezone confirmation:
+onboarding currently applies a valid `America/New_York` default without asking the Owner, so an
+incorrect local calendar can look healthy. Preserve compatibility with the protected dirty
+general concurrency harness when designing that migration.
+
+The broader paid-Artwork browser journey still stops at its pre-existing secure asset popup
+because local asset access fails safely before production. Focused Renewal and Client Service
+Chromium journeys pass independently.
