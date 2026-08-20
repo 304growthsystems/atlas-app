@@ -140,3 +140,15 @@ available only through documented Owner/Administrator, Sales Manager sales-team,
 Artwork-lineage projections, with unsafe identity-shaped presentation values replaced by neutral,
 ordinally disambiguated labels. Invitation, removal, role mutation, and ownership transfer require
 separate identity and continuity contracts.
+
+## 2026-08-20: Reservation transaction victims share one safe conflict contract
+
+Campaign transition and reservation may each hold valid authority while PostgreSQL resolves their
+concurrent lock conflict. A deadlock or serialization victim is therefore reported through the
+retryable `RESERVATION_CONCURRENT_STATE_CHANGE` contract rather than a raw database failure. This
+does not make the token successful or globally acceptable: each supported reservation race must
+prove its valid serialization outcomes and exact operation-specific loser token. Mutually exclusive
+slot reduction and reservation still require exactly one winner. Campaign transition and
+reservation may both commit when reservation completes first because the subsequent transition
+remains valid. Every outcome must preserve authoritative state, leave no orphaned Placement,
+Opportunity, audit, Task, or operation evidence, and clean up completely.

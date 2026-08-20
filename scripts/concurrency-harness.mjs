@@ -215,6 +215,13 @@ const concurrentSql = (statement) => `
   ${statement}
 `;
 
+const databaseErrorToken = (result) => {
+  const errorLine = result.stderr
+    .split(/\r?\n/u)
+    .find((line) => line.startsWith("ERROR:"));
+  return errorLine?.slice("ERROR:".length).trim() ?? null;
+};
+
 const validateRaceFailures = (name, results, acceptableFailures) => {
   for (const result of results.filter((item) => !item.ok)) {
     if (result.stderr.includes("deadlock detected") || result.stderr.includes("lock timeout")) {
@@ -599,18 +606,37 @@ try {
     `select * from public.transition_campaign_status(${quote(organizationId)},${quote(campaignId)},'artwork_collection');`,
     `select * from public.reserve_campaign_slot(${quote(organizationId)},${quote(slotB)},${quote(advertiserB)},10000);`,
   ]);
-  await race("campaign transition racing reservation", [
-    `select * from public.transition_campaign_status(${quote(organizationId)},${quote(campaignId)},'artwork_collection');`,
-    `select * from public.reserve_campaign_slot(${quote(organizationId)},${quote(slotB)},${quote(advertiserB)},10000);`,
-  ], (results) => {
-    const reserved = results[1].ok ? 1 : 0;
-    return `do $verify$ begin
-      if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and status='artwork_collection') then raise exception 'transition invariant failed: final campaign status'; end if;
-      if (select count(*) from public.placements where campaign_slot_id=${quote(slotB)}::uuid and status in ('held','reserved','confirmed'))<>${reserved} then raise exception 'transition invariant failed: reservation committed state'; end if;
-      if (select count(*) from public.audit_events where event_type='campaign.status_changed' and entity_id=${quote(campaignId)}::uuid and details->>'new_status'='artwork_collection')<>1 then raise exception 'transition invariant failed: transition audit count'; end if;
-      if (select count(*) from public.audit_events where event_type='slot.reserved' and entity_id=${quote(slotB)}::uuid)<>${reserved} then raise exception 'transition invariant failed: reservation audit count'; end if;
+  await orderedRace(
+    "campaign transition racing reservation",
+    31,
+    `reset role; set deadlock_timeout='5s'; begin;
+      select 1 from public.organizations where id=${quote(organizationId)}::uuid for update;
+      ${leaderSignal(31)}
+      set local role authenticated;
+      select * from public.reserve_campaign_slot(${quote(organizationId)},${quote(slotB)},${quote(advertiserB)},10000);
+      commit;`,
+    `reset role; set deadlock_timeout='2s'; set role authenticated;
+      select * from public.transition_campaign_status(${quote(organizationId)},${quote(campaignId)},'artwork_collection');`,
+    (results) => {
+      const reservationCommitted = results[0].ok;
+      const transitionCommitted = results[1].ok;
+      return `do $verify$ begin
+      if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and status='${transitionCommitted ? "artwork_collection" : "selling"}') then raise exception 'transition invariant failed: winner-specific Campaign state'; end if;
+      if not exists(select 1 from public.campaign_slots where id=${quote(slotB)}::uuid and status='${reservationCommitted ? "reserved" : "available"}') then raise exception 'transition invariant failed: winner-specific slot state'; end if;
+      if (select count(*) from public.placements where campaign_slot_id=${quote(slotB)}::uuid)<>${reservationCommitted ? 1 : 0} then raise exception 'transition invariant failed: winner-specific Placement count'; end if;
+      if (select count(*) from public.opportunities where organization_id=${quote(organizationId)}::uuid and campaign_id=${quote(campaignId)}::uuid and advertiser_id=${quote(advertiserB)}::uuid and stage='reserved')<>${reservationCommitted ? 1 : 0} then raise exception 'transition invariant failed: winner-specific Opportunity count'; end if;
+      if not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and advertiser_id=${quote(advertiserA)}::uuid and stage='reserved') then raise exception 'transition invariant failed: unrelated Opportunity changed'; end if;
+      if (select count(*) from public.audit_events where event_type='campaign.status_changed' and entity_id=${quote(campaignId)}::uuid and details->>'new_status'='artwork_collection')<>${transitionCommitted ? 1 : 0} then raise exception 'transition invariant failed: winner-specific transition audit count'; end if;
+      if (select count(*) from public.audit_events where event_type='opportunity.created' and details->>'campaign_id'=${quote(campaignId)})<>${reservationCommitted ? 1 : 0} then raise exception 'transition invariant failed: winner-specific Opportunity audit count'; end if;
+      if (select count(*) from public.audit_events where event_type='placement.created' and details->>'slot_id'=${quote(slotB)})<>${reservationCommitted ? 1 : 0} then raise exception 'transition invariant failed: winner-specific Placement audit count'; end if;
+      if (select count(*) from public.audit_events where event_type='slot.reserved' and entity_id=${quote(slotB)}::uuid)<>${reservationCommitted ? 1 : 0} then raise exception 'transition invariant failed: winner-specific slot audit count'; end if;
+      if exists(select 1 from public.reservation_opportunity_operations where campaign_slot_id=${quote(slotB)}::uuid) then raise exception 'transition invariant failed: losing reservation left operation residue'; end if;
+      if exists(select 1 from public.tasks where related_entity_id=${quote(slotB)}::uuid) then raise exception 'transition invariant failed: losing reservation left Task residue'; end if;
     end $verify$;`;
-  }, ["RESERVATION_UNAVAILABLE"], (results) => { if (!results[0].ok) throw new Error("campaign transition racing reservation: transition did not commit"); });
+  }, ["RESERVATION_CONCURRENT_STATE_CHANGE"], (results) => {
+    if (!results[0].ok || results[1].ok) throw new Error("campaign transition racing reservation: expected reservation to commit and transition to be the transaction victim");
+    if (databaseErrorToken(results[1]) !== "RESERVATION_CONCURRENT_STATE_CHANGE") throw new Error("campaign transition racing reservation: transition loser did not report the exact concurrent-state token");
+  });
 
   await must("slot reduction race reset", `begin; delete from public.audit_events where organization_id=${quote(organizationId)}::uuid and event_type<>'organization.created'; delete from public.placements where campaign_slot_id=${quote(slotB)}::uuid; delete from public.opportunities where campaign_id=${quote(campaignId)}::uuid and advertiser_id=${quote(advertiserB)}::uuid; update public.campaign_slots set status='available' where id=${quote(slotB)}::uuid; update public.campaigns set status='selling',configured_slot_count=2 where id=${quote(campaignId)}::uuid; commit;`);
   await preflight("slot reduction racing reservation", campaignRecords, [
@@ -621,9 +647,13 @@ try {
     `select public.update_campaign_with_slots(${quote(organizationId)},${quote(campaignId)},${jsonb(campaignPayload(1))});`,
     `select * from public.reserve_campaign_slot(${quote(organizationId)},${quote(slotB)},${quote(advertiserB)},10000);`,
   ], (results) => results[0].ok
-    ? `do $verify$ begin if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and configured_slot_count=1) or (select count(*) from public.campaign_slots where campaign_id=${quote(campaignId)}::uuid)<>1 or exists(select 1 from public.placements where campaign_slot_id=${quote(slotB)}::uuid) then raise exception 'resize invariant failed: committed reduction'; end if; if (select count(*) from public.audit_events where event_type='campaign.updated' and entity_id=${quote(campaignId)}::uuid)<>1 or exists(select 1 from public.audit_events where event_type='slot.reserved' and entity_id=${quote(slotB)}::uuid) then raise exception 'resize invariant failed: committed audits'; end if; end $verify$;`
-    : `do $verify$ begin if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and configured_slot_count=2) or not exists(select 1 from public.campaign_slots where id=${quote(slotB)}::uuid and status='reserved') or (select count(*) from public.placements where campaign_slot_id=${quote(slotB)}::uuid and status in ('held','reserved','confirmed'))<>1 then raise exception 'resize invariant failed: committed reservation'; end if; if exists(select 1 from public.audit_events where event_type='campaign.updated' and entity_id=${quote(campaignId)}::uuid) or (select count(*) from public.audit_events where event_type='slot.reserved' and entity_id=${quote(slotB)}::uuid)<>1 then raise exception 'resize invariant failed: committed audits'; end if; end $verify$;`,
-  ["INVALID_RESERVATION", "RESERVATION_UNAVAILABLE", "SLOT_COUNT_BELOW_OCCUPIED"], (results) => { if (results.filter((result) => result.ok).length !== 1) throw new Error("slot reduction racing reservation: expected exactly one committed operation"); });
+    ? `do $verify$ begin if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and configured_slot_count=1) or (select count(*) from public.campaign_slots where campaign_id=${quote(campaignId)}::uuid)<>1 or exists(select 1 from public.placements where campaign_slot_id=${quote(slotB)}::uuid) or exists(select 1 from public.opportunities where campaign_id=${quote(campaignId)}::uuid and advertiser_id=${quote(advertiserB)}::uuid) then raise exception 'resize invariant failed: committed reduction'; end if; if (select count(*) from public.audit_events where event_type='campaign.updated' and entity_id=${quote(campaignId)}::uuid)<>1 or exists(select 1 from public.audit_events where event_type in ('opportunity.created','placement.created','slot.reserved') and (entity_id=${quote(slotB)}::uuid or details->>'campaign_id'=${quote(campaignId)} or details->>'slot_id'=${quote(slotB)})) then raise exception 'resize invariant failed: committed audits'; end if; if exists(select 1 from public.reservation_opportunity_operations where campaign_slot_id=${quote(slotB)}::uuid) or exists(select 1 from public.tasks where related_entity_id=${quote(slotB)}::uuid) then raise exception 'resize invariant failed: loser residue'; end if; if not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and stage='reserved') then raise exception 'resize invariant failed: unrelated Opportunity changed'; end if; end $verify$;`
+    : `do $verify$ begin if not exists(select 1 from public.campaigns where id=${quote(campaignId)}::uuid and configured_slot_count=2) or not exists(select 1 from public.campaign_slots where id=${quote(slotB)}::uuid and status='reserved') or (select count(*) from public.placements where campaign_slot_id=${quote(slotB)}::uuid and status in ('held','reserved','confirmed'))<>1 or (select count(*) from public.opportunities where campaign_id=${quote(campaignId)}::uuid and advertiser_id=${quote(advertiserB)}::uuid and stage='reserved')<>1 then raise exception 'resize invariant failed: committed reservation'; end if; if exists(select 1 from public.audit_events where event_type='campaign.updated' and entity_id=${quote(campaignId)}::uuid) or (select count(*) from public.audit_events where event_type='opportunity.created' and details->>'campaign_id'=${quote(campaignId)})<>1 or (select count(*) from public.audit_events where event_type='placement.created' and details->>'slot_id'=${quote(slotB)})<>1 or (select count(*) from public.audit_events where event_type='slot.reserved' and entity_id=${quote(slotB)}::uuid)<>1 then raise exception 'resize invariant failed: committed audits'; end if; if exists(select 1 from public.reservation_opportunity_operations where campaign_slot_id=${quote(slotB)}::uuid) or exists(select 1 from public.tasks where related_entity_id=${quote(slotB)}::uuid) then raise exception 'resize invariant failed: unexpected residue'; end if; if not exists(select 1 from public.opportunities where id=${quote(opportunityId)}::uuid and stage='reserved') then raise exception 'resize invariant failed: unrelated Opportunity changed'; end if; end $verify$;`,
+  ["INVALID_RESERVATION", "RESERVATION_UNAVAILABLE", "RESERVATION_CONCURRENT_STATE_CHANGE", "SLOT_COUNT_BELOW_OCCUPIED"], (results) => {
+    if (results.filter((result) => result.ok).length !== 1) throw new Error("slot reduction racing reservation: expected exactly one committed operation");
+    if (!results[1].ok && !["INVALID_RESERVATION", "RESERVATION_UNAVAILABLE", "RESERVATION_CONCURRENT_STATE_CHANGE"].includes(databaseErrorToken(results[1]))) throw new Error("slot reduction racing reservation: reservation loser did not report an exact scenario-safe token");
+    if (!results[0].ok && databaseErrorToken(results[0]) !== "SLOT_COUNT_BELOW_OCCUPIED") throw new Error("slot reduction racing reservation: reduction loser did not report the exact occupied-slot blocker");
+  });
 
   await resetCancellationFixture("repeated cancellation fixture reset");
   const cancellationRecords = `

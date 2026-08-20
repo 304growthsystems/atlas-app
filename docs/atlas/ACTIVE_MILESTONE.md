@@ -1,51 +1,36 @@
-# Active Milestone: Membership Read Boundary V1
+# Active Milestone: Reservation Concurrency Alignment
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Close the controlled-pilot identity exposure that allowed an authenticated internal user to read
-raw Membership rows for every Organization they belonged to, regardless of selected-Organization
-context or documented member-view role.
+Restore the authoritative concurrency baseline after Renewal Reservation Linkage introduced the
+safe `RESERVATION_CONCURRENT_STATE_CHANGE` loser contract but the general harness still treated
+that exact result as unsafe.
 
 ## Authoritative contract
 
-Application roles have no direct `organization_memberships` table privilege or RLS policy. A
-caller resolves only their active selected internal Membership through a no-argument PostgreSQL
-projection. Onboarding and Organization selection consume a separate self-only choice projection;
-its browser values are deterministic per-user opaque keys, not Organization UUIDs.
+Campaign transition and reservation commands retain their established role, selected-Organization,
+state, and evidence rules. PostgreSQL may select either valid operation as the transaction victim
+when their concurrent authority locks deadlock or serialize; both commands now map only deadlock or
+serialization victims to the same retryable concurrent-state token.
 
-The opaque selection command safely restores a missing Profile for an existing internal member,
-denies archived Profiles, and serializes the caller Profile, target Organization, and Membership
-before revalidating authority and changing selection.
-The former raw-UUID selection command is no longer executable by authenticated callers.
-
-Artwork presentation no longer reads Membership rows. Its existing display-name projection is
-restricted by documented role scope: Owner/Administrator may resolve same-Organization members,
-Sales Manager only the sales team, and Salesperson/Designer only identities in their authorized
-Artwork lineage. It returns no user ID, email, or role, and malformed or identifier-shaped
-presentation values fail closed or render as neutral labels.
-
-## Operator experience
-
-Auth-only users still reach first-run onboarding. Existing internal Memberships reach Organization
-selection, external-only Memberships receive the established safe workspace denial, and valid
-multi-Organization operators switch through named opaque choices. Current workspace consumers keep
-the established server context shape, so downstream selected-Organization behavior is unchanged.
+The token remains a failure, never success, and is accepted only by the two concrete reservation
+races that can emit it. Slot reduction and reservation are mutually exclusive and require exactly
+one committed winner and one safe loser. Campaign transition and reservation may both commit when
+they serialize in reservation-first order; otherwise at least one commits and any loser must return
+its exact scenario-safe token. The committed-state assertions branch by outcome and prove singular
+slot ownership, exact Campaign, Placement, Opportunity, and audit state, unchanged unrelated
+Opportunity work, no operation or Task residue, and complete fixture cleanup.
 
 ## Acceptance
 
-Focused pgTAP proves zero direct Membership policies/grants, exact RPC ACLs, internal/external,
-multi-Membership, inactive and missing Profile behavior, inactive Membership/Organization,
-forged/foreign/raw choice rejection, selected context, and the full role/lineage attribution
-matrix. A dedicated two-session harness proves selection fails closed when Membership or
-Organization archival wins the race. Application tests prove strict DTO parsing, all routing
-branches, safe disambiguated labels, opaque DOM values, safe error redaction, and no Membership
-table fallback. Real Chromium acceptance switches a local Owner between two Organizations and
-verifies neither Organization nor Membership UUID appears in selector markup.
+The full general concurrency harness passes through all reservation, cancellation, confirmation,
+production, Client, Service, Obligation, Occurrence, Task, and Community Connect scenarios. The
+dedicated Artwork, Renewal, and Membership/Organization harnesses also pass, and every disposable
+fixture family is empty after cleanup.
 
-## Parked
+## Next
 
-Invitations, first Administrator creation, member removal, role changes, ownership transfer, and a
-generic pilot-readiness checklist remain separate product/security decisions. The audited missing
-Service Catalog UI is the next implementation-ready controlled-pilot blocker.
+Proceed to the role-projected Service Catalog UI using the accepted Service Definition and Client
+Service architecture. Do not rebuild Service Operations or broaden Membership policy.

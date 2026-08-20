@@ -12,7 +12,8 @@ transcript or duplicate changelog.
 - Browser baseline: `af87b62 fix: restore full Atlas browser acceptance`.
 - Onboarding milestone: `f28c516 feat: harden organization onboarding`.
 - Renewal linkage milestone: `ece2130 feat: link renewal opportunities to reservations`.
-- Current milestone: [Membership Read Boundary V1](ACTIVE_MILESTONE.md), completed by the
+- Membership boundary milestone: `3bd85db feat: harden membership read boundary`.
+- Current milestone: [Reservation Concurrency Alignment](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -89,8 +90,14 @@ assertions; all 98 Vitest files with 3,062 tests; ESLint; TypeScript; production
 two-session Membership/Organization archive race; Artwork and Renewal concurrency; and all 12
 secure Chromium journeys. The protected general concurrency harness still rejects the safe
 `RESERVATION_CONCURRENT_STATE_CHANGE` loser from its Campaign-transition race because its unchanged
-allowlist recognizes only `RESERVATION_UNAVAILABLE`. Do not absorb that Community Connect-owned
-harness edit into another milestone; reconcile its accepted loser tokens in its owning workstream.
+allowlist recognized only `RESERVATION_UNAVAILABLE`. Reservation Concurrency Alignment now maps
+either PostgreSQL-selected transition/reservation transaction victim to the authoritative safe
+token and accepts it only in the two exact reservation races. Slot reduction remains a one-winner
+race. Campaign transition and reservation permit the valid reservation-first serialized outcome in
+which both commit; every failing operation must return its exact scenario-safe token. Both
+scenarios verify outcome-specific aggregate and evidence state, unchanged unrelated Opportunity
+work, zero loser residue, and complete cleanup. The unrelated Community Connect harness hunks and
+its migration/test remain separately owned.
 
 The next implementation-ready blocker is the missing Service Catalog UI. PostgreSQL, DAL, and
 Server Actions already authorize Owner/Administrator lifecycle and Sales Manager Draft creation,

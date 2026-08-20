@@ -37,6 +37,9 @@
 - Membership Read Boundary V1 with zero direct Membership table access, caller-only selected
   context, opaque multi-Organization selection, role/lineage-bound attribution, and real selector
   acceptance.
+- Reservation Concurrency Alignment with exact operation-specific loser tokens, valid serialized
+  transition/reservation outcomes, mutually exclusive slot-reduction enforcement,
+  outcome-specific aggregate/evidence invariants, and complete cleanup across all concurrency gates.
 
 ## Recommended next
 
