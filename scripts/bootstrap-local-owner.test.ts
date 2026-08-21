@@ -6,6 +6,7 @@ import {
   requireLocalSupabaseUrl,
   resolveLocalSupabaseConfiguration,
   resolveLocalSupabaseConfigurationAsync,
+  resolveLocalSupabaseRuntimeCredentials,
   safeCliError,
 } from "./bootstrap-local-owner.mjs";
 
@@ -107,6 +108,42 @@ describe("local Supabase guard", () => {
       serviceRoleKey: "runtime-service-role",
     });
     expect(verifyHealth).toHaveBeenCalledWith("http://127.0.0.1:54321");
+  });
+
+  it("prefers generated runtime credentials without invoking local status", async () => {
+    const getGeneratedSecrets = vi.fn().mockResolvedValue({
+      PUBLISHABLE_KEY: "generated-publishable",
+      SERVICE_ROLE_KEY: "generated-service-role",
+    });
+    const getStatus = vi.fn();
+
+    await expect(resolveLocalSupabaseRuntimeCredentials(
+      getGeneratedSecrets,
+      getStatus,
+    )).resolves.toEqual({
+      PUBLISHABLE_KEY: "generated-publishable",
+      SERVICE_ROLE_KEY: "generated-service-role",
+    });
+    expect(getStatus).not.toHaveBeenCalled();
+  });
+
+  it("falls back to captured local status when generated credentials are absent", async () => {
+    const getGeneratedSecrets = vi.fn().mockRejectedValue(
+      new LocalBootstrapError("Local Supabase runtime credentials are unavailable."),
+    );
+    const getStatus = vi.fn().mockReturnValue({
+      PUBLISHABLE_KEY: "status-publishable",
+      SERVICE_ROLE_KEY: "status-service-role",
+    });
+
+    await expect(resolveLocalSupabaseRuntimeCredentials(
+      getGeneratedSecrets,
+      getStatus,
+    )).resolves.toEqual({
+      PUBLISHABLE_KEY: "status-publishable",
+      SERVICE_ROLE_KEY: "status-service-role",
+    });
+    expect(getStatus).toHaveBeenCalledOnce();
   });
 
   it("rejects remote async configuration before reading runtime secrets", async () => {

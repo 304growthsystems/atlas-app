@@ -105,6 +105,18 @@ async function readLocalGeneratedSecrets() {
   }
 }
 
+export async function resolveLocalSupabaseRuntimeCredentials(
+  getGeneratedSecrets = readLocalGeneratedSecrets,
+  getStatus = readLocalSupabaseStatus,
+) {
+  try {
+    return await getGeneratedSecrets();
+  } catch (error) {
+    if (!(error instanceof LocalBootstrapError)) throw error;
+  }
+  return getStatus();
+}
+
 async function verifyLocalSupabaseHealth(url) {
   try {
     const response = await fetch(`${url}/auth/v1/health`, {
@@ -146,7 +158,7 @@ export function resolveLocalSupabaseConfiguration(env = process.env, getStatus =
 
 export async function resolveLocalSupabaseConfigurationAsync(
   env = process.env,
-  getStatus = readLocalGeneratedSecrets,
+  getStatus = resolveLocalSupabaseRuntimeCredentials,
   verifyHealth = verifyLocalSupabaseHealth,
 ) {
   requireLocalSupabaseUrl(env.NEXT_PUBLIC_SUPABASE_URL);
