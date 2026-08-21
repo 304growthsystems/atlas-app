@@ -78,7 +78,7 @@ test("authenticated owner can reach the core workspace routes", async ({ page })
   await page.getByLabel("Password").fill(OWNER_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
   await expect(page.locator("header").getByRole("heading", { name: "Operations Command Center" })).toBeVisible();
 
   const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });

@@ -49,18 +49,21 @@
 - Selected-Organization Context V1 with a continuously visible role-safe workspace name, a fixed
   discoverable path to the opaque self-only chooser, unchanged PostgreSQL authority, and real
   multi-Organization switch acceptance without identifier leakage.
-- Client Operations Entitlement Boundary V1 with private PostgreSQL authority, enabled defaults,
+- Client Operations Entitlement Boundary V1 with platform-provisioned general-module authority,
+  enabled defaults,
   selected-Organization boolean projection, resolver-level stale-access denial, route and
   destination alignment, and no false Service-health semantics when disabled.
 - Client 360 Operational Summary V1 with selected-Organization relationship readiness, role-safe
   current Service and delivery counts, assigned-Salesperson scope, Finance commercial coarsening,
   live authoritative derivation, and explicit materialized-work semantics.
+- Clean Checkout Acceptance Determinism with isolated committed-content proof, Auth-safe targeted
+  fixture cleanup on every launcher path, cold-start tolerance, and post-browser pgTAP repeatability.
 
 ## Recommended next
 
-Build guided Client onboarding and Service activation from the accepted Client 360 facts and
-existing controlled mutations. Point authorized operators to the next valid control without a
-persisted checklist, browser authority, or unsupported delivery-health claim.
+Add a separate private Direct Mail Organization entitlement without changing Client Operations'
+general-module meaning. Then build guided Client onboarding and Service activation from the
+accepted Client 360 facts and controlled mutations.
 
 ## Later, not implied by the active milestone
 

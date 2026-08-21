@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 import {
+  createLocalDatabaseQuery,
   resolveLocalSupabaseConfigurationAsync,
   runLocalOwnerBootstrap,
 } from "./bootstrap-local-owner.mjs";
@@ -104,6 +105,141 @@ export class LocalAcceptanceError extends Error {
   constructor(message) {
     super(message);
     this.name = "LocalAcceptanceError";
+  }
+}
+
+/**
+ * @param {{url: string, serviceRoleKey: string}} config
+ * @param {(sql: string, message: string) => Promise<any>} queryDatabase
+ * @param {(url: string, key: string, options: object) => any} clientFactory
+ */
+export async function cleanupLocalAcceptanceFixtures(
+  config,
+  queryDatabase = createLocalDatabaseQuery(),
+  clientFactory = createClient,
+) {
+  try {
+    const fixtures = await queryDatabase(`
+      begin;
+      create temporary table atlas_acceptance_users(id uuid primary key);
+      insert into atlas_acceptance_users(id)
+      select id
+      from auth.users
+      where pg_catalog.lower(email)='owner@example.com'
+         or pg_catalog.lower(email) like 'onboarding-%@atlas-local.test';
+
+      create temporary table atlas_acceptance_organizations(id uuid primary key);
+      insert into atlas_acceptance_organizations(id)
+      select distinct membership.organization_id
+      from public.organization_memberships as membership
+      join atlas_acceptance_users as actor on actor.id=membership.user_id;
+
+      set local session_replication_role=replica;
+      delete from storage.objects as object
+      using atlas_acceptance_organizations as organization
+      where object.bucket_id='artwork-assets'
+        and object.name like 'organizations/' || organization.id::text || '/%';
+
+      do $cleanup$
+      declare
+        relation record;
+      begin
+        for relation in
+          select distinct columns.table_name
+          from information_schema.columns as columns
+          join information_schema.tables as tables
+            on tables.table_schema=columns.table_schema
+            and tables.table_name=columns.table_name
+            and tables.table_type='BASE TABLE'
+          where columns.table_schema='public'
+            and columns.column_name='organization_id'
+            and columns.table_name<>'organizations'
+        loop
+          execute pg_catalog.format(
+            'delete from public.%I where organization_id in (select id from atlas_acceptance_organizations)',
+            relation.table_name
+          );
+        end loop;
+      end
+      $cleanup$;
+
+      delete from public.organizations
+      where id in (select id from atlas_acceptance_organizations);
+      set local session_replication_role=origin;
+
+      do $verify$
+      declare
+        relation record;
+        residue bigint;
+      begin
+        if exists (
+          select 1 from public.organizations
+          where id in (select id from atlas_acceptance_organizations)
+        ) then raise exception 'ATLAS_ACCEPTANCE_ORGANIZATION_RESIDUE'; end if;
+
+        if exists (
+          select 1
+          from storage.objects as object
+          join atlas_acceptance_organizations as organization
+            on object.name like 'organizations/' || organization.id::text || '/%'
+          where object.bucket_id='artwork-assets'
+        ) then raise exception 'ATLAS_ACCEPTANCE_STORAGE_RESIDUE'; end if;
+
+        for relation in
+          select distinct columns.table_name
+          from information_schema.columns as columns
+          join information_schema.tables as tables
+            on tables.table_schema=columns.table_schema
+            and tables.table_name=columns.table_name
+            and tables.table_type='BASE TABLE'
+          where columns.table_schema='public'
+            and columns.column_name='organization_id'
+        loop
+          execute pg_catalog.format(
+            'select count(*) from public.%I where organization_id in (select id from atlas_acceptance_organizations)',
+            relation.table_name
+          ) into residue;
+          if residue <> 0 then
+            raise exception 'ATLAS_ACCEPTANCE_PUBLIC_RESIDUE';
+          end if;
+        end loop;
+      end
+      $verify$;
+      commit;
+      select pg_catalog.json_build_object(
+        'userIds', coalesce(pg_catalog.json_agg(actor.id), '[]'::json)
+      )::text
+      from atlas_acceptance_users as actor;
+    `, "Local browser acceptance fixture cleanup failed.");
+
+    if (!fixtures || !Array.isArray(fixtures.userIds)) {
+      throw new Error("invalid fixture cleanup result");
+    }
+    const adminClient = clientFactory(config.url, config.serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    for (const userId of fixtures.userIds) {
+      if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/iu.test(userId)) {
+        throw new Error("invalid fixture user");
+      }
+      const { error } = await adminClient.auth.admin.deleteUser(userId);
+      if (error) throw new Error("fixture Auth cleanup failed");
+    }
+    const verification = await queryDatabase(`
+      select pg_catalog.json_build_object(
+        'remainingUsers', count(*)
+      )::text
+      from auth.users
+      where pg_catalog.lower(email)='owner@example.com'
+         or pg_catalog.lower(email) like 'onboarding-%@atlas-local.test';
+    `, "Local browser acceptance fixture cleanup verification failed.");
+    if (verification?.remainingUsers !== 0) {
+      throw new Error("fixture Auth residue remains");
+    }
+  } catch {
+    throw new LocalAcceptanceError(
+      "Local browser acceptance fixture cleanup did not complete.",
+    );
   }
 }
 
@@ -221,28 +357,6 @@ export async function runLocalBrowserAcceptance(
     config,
     process.env,
   );
-  const firstRunIdentity = createFirstRunIdentity();
-
-  console.log("Preparing a fresh first-run Atlas user...");
-  await provisionFirstRunUser(config, firstRunIdentity);
-  const playwrightEnvironment = createPlaywrightEnvironment(
-    process.env,
-    firstRunIdentity,
-  );
-
-  console.log("Preparing the disposable local Atlas Owner...");
-  try {
-    await runLocalOwnerBootstrap(acceptanceEnvironment, () => ({
-      API_URL: config.url,
-      PUBLISHABLE_KEY: config.publishableKey,
-      SERVICE_ROLE_KEY: config.serviceRoleKey,
-    }));
-  } catch {
-    throw new LocalAcceptanceError(
-      "The disposable local Atlas Owner could not be prepared.",
-    );
-  }
-
   let server;
   let playwright;
   let interrupted = false;
@@ -252,6 +366,30 @@ export async function runLocalBrowserAcceptance(
   );
 
   try {
+    console.log("Removing prior disposable Atlas acceptance fixtures...");
+    await cleanupLocalAcceptanceFixtures(config);
+
+    const firstRunIdentity = createFirstRunIdentity();
+    console.log("Preparing a fresh first-run Atlas user...");
+    await provisionFirstRunUser(config, firstRunIdentity);
+    const playwrightEnvironment = createPlaywrightEnvironment(
+      process.env,
+      firstRunIdentity,
+    );
+
+    console.log("Preparing the disposable local Atlas Owner...");
+    try {
+      await runLocalOwnerBootstrap(acceptanceEnvironment, () => ({
+        API_URL: config.url,
+        PUBLISHABLE_KEY: config.publishableKey,
+        SERVICE_ROLE_KEY: config.serviceRoleKey,
+      }));
+    } catch {
+      throw new LocalAcceptanceError(
+        "The disposable local Atlas Owner could not be prepared.",
+      );
+    }
+
     console.log(`Starting Atlas acceptance server on ${APPLICATION_ORIGIN}...`);
     server = spawn(process.execPath, [
       "node_modules/next/dist/bin/next",
@@ -291,6 +429,8 @@ export async function runLocalBrowserAcceptance(
     terminateAcceptanceChildren([playwright]);
     await stopServer(server);
     unregisterInterruption();
+    console.log("Removing disposable Atlas acceptance fixtures...");
+    await cleanupLocalAcceptanceFixtures(config);
   }
 }
 

@@ -1,56 +1,44 @@
-# Active Milestone: Client 360 Operational Summary V1
+# Active Milestone: Clean Checkout Acceptance Determinism
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Give operators one immediate, truthful view of each Client's relationship setup and current Service
-delivery foundation without making them reconstruct it across Contacts, Locations, Services,
-Obligations, and Occurrences.
+Prove the platform-expansion baseline from committed content only and make browser acceptance
+deterministic for clean, focused, successful, failed, and interrupted runs.
 
-## Authority and projection
+## Clean authority
 
-`get_client_360_summary` derives all facts at read time under the selected-Organization Client
-resolver, including the private Client Operations entitlement. It returns no Organization, Client,
-Membership, Contact, Location, Service, Obligation, Occurrence, user, or operation identifier and
-no names or resource details.
+The proof runs from an isolated worktree rooted at `40b075e`, without the protected Community
+Connect migration, test, or concurrency-harness changes. The checkout uses only committed content,
+gitignored public local runtime configuration, and transient local service-role injection. No
+credential is passed to Playwright, printed, persisted, or committed.
 
-Owner, Administrator, Sales Manager, and the assigned Salesperson receive primary Contact and
-Location readiness, current and Active Client Service counts, Active Obligations on Active Client
-Services, and open materialized Occurrences on those Obligations. Finance receives only current and
-Active Client Service counts already available through its accepted commercial projection.
-Designer and external roles receive no summary; an unassigned Salesperson receives no Client
-existence oracle.
+The acceptance launcher now removes only its fixed `owner@example.com` identity and generated
+`onboarding-*@atlas-local.test` identities. It derives their local Organizations, deletes those
+Organizations' public rows and Organization-prefixed Artwork Storage objects, delegates Auth graph
+deletion to the Supabase Admin API, and verifies residue. Cleanup runs before provisioning and in
+`finally`, including focused, failed, and interrupted execution. Cold first-route compilation has
+a bounded 30-second smoke assertion rather than the default 5-second assumption.
 
-## Operator experience
+## Entitlement architecture
 
-The existing Client detail workspace now opens with a Client 360 panel. It names missing primary
-relationship resources and presents current Service delivery counts before the detailed records and
-controls below. Finance sees an explicit commercial-only panel instead of hidden-value indicators.
-
-Open Occurrence totals include only currently materialized records for Active Obligations on Active
-Client Services. Atlas explicitly states that zero is not a complete-health claim. The summary is
-not persisted and changes immediately when authoritative Contact or Occurrence state changes.
+Client Operations is an optional general customer-eligible Atlas module whose availability remains
+platform-provisioned Organization authority. It is not private 304-only intellectual property and
+does not hide Atlas Core identity. Direct Mail requires a separate private Organization entitlement;
+role and assignment authority remain independent inside an entitled Organization.
 
 ## Acceptance
 
-Focused application coverage proves exact DTO parsing, role-shape rejection, safe query redaction,
-operational and commercial rendering, no health overclaim, partial-result containment, and Client
-page composition. pgTAP proves exact identifier-free shape, privileges, tenant and assignment scope,
-role projection, missing-Client coarsening, private entitlement recheck, and live derivation after
-controlled Contact archival and Occurrence satisfaction.
-
-The accepted recurring Service Chromium journey now proves the Client 360 transition from zero to
-two to one tracked open Occurrences while preserving the existing completion and next-work evidence.
-
-Final validation passed 108 Vitest files with 3,150 tests, 60 pgTAP files with 5,771 assertions,
-ESLint, TypeScript, production build, `git diff --check`, the general, Artwork, Renewal, Membership,
-and Service Catalog concurrency gates, and all 14 accepted Chromium journeys. A final clean reset
-reapplied the complete migration chain after browser acceptance.
+The exact `40b075e` clean checkout passed ESLint, TypeScript, production build, 59 committed pgTAP
+files with 5,674 assertions, all five committed concurrency gates, and `git diff --check`. The
+initial Chromium run exposed one cold-compilation timeout after 13 other journeys passed. The repair
+passes 108 Vitest files with 3,152 tests and all 14 Chromium journeys. It leaves zero launcher
+identities and Organizations, and all 5,674 pgTAP assertions pass afterward without a reset.
 
 ## Next
 
-Build a guided Client onboarding and Service activation path from these authoritative facts. It
-should point authorized operators to the next existing control without persisting a duplicate
-checklist, granting authority through links, or claiming that setup completeness proves delivery
-health.
+Implement the private Direct Mail Organization entitlement as a separate database and application
+boundary. Preserve existing Direct Mail data through evidence-based compatibility, deny all
+non-entitled navigation/routes/RPCs, and prove selected-Organization switching and unauthorized-role
+behavior without changing the general Client Operations module.

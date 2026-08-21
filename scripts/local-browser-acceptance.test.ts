@@ -6,6 +6,7 @@ import {
   createAcceptanceEnvironment,
   createFirstRunIdentity,
   createPlaywrightEnvironment,
+  cleanupLocalAcceptanceFixtures,
   playwrightArguments,
   registerAcceptanceInterruption,
   provisionFirstRunUser,
@@ -116,6 +117,43 @@ describe("local browser acceptance runner", () => {
     );
     expect(safeAcceptanceError(new LocalAcceptanceError("Safe failure.")))
       .toBe("Safe failure.");
+  });
+
+  it("cleans only launcher-owned local identities and their Organization-scoped data", async () => {
+    const queryDatabase = vi.fn()
+      .mockResolvedValueOnce({
+        userIds: ["10000000-0000-4000-8000-000000000001"],
+      })
+      .mockResolvedValueOnce({ remainingUsers: 0 });
+    const deleteUser = vi.fn().mockResolvedValue({ error: null });
+    const clientFactory = vi.fn(() => ({ auth: { admin: { deleteUser } } }));
+
+    await cleanupLocalAcceptanceFixtures({
+      url: "http://127.0.0.1:54321",
+      serviceRoleKey: "local-service-role",
+    }, queryDatabase, clientFactory);
+
+    expect(queryDatabase).toHaveBeenCalledTimes(2);
+    const [sql, message] = queryDatabase.mock.calls[0];
+    expect(sql).toContain("pg_catalog.lower(email)='owner@example.com'");
+    expect(sql).toContain("pg_catalog.lower(email) like 'onboarding-%@atlas-local.test'");
+    expect(sql).toContain("object.name like 'organizations/' || organization.id::text || '/%'");
+    expect(sql).not.toContain("truncate");
+    expect(message).toBe("Local browser acceptance fixture cleanup failed.");
+    expect(deleteUser).toHaveBeenCalledWith("10000000-0000-4000-8000-000000000001");
+  });
+
+  it("redacts cleanup provider and database details", async () => {
+    const queryDatabase = vi.fn().mockRejectedValue(
+      new Error("private local database detail"),
+    );
+
+    await expect(cleanupLocalAcceptanceFixtures({
+      url: "http://127.0.0.1:54321",
+      serviceRoleKey: "local-service-role",
+    }, queryDatabase)).rejects.toThrow(
+      "Local browser acceptance fixture cleanup did not complete.",
+    );
   });
 
   it("terminates only acceptance children that are still running", () => {

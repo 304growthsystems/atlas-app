@@ -182,21 +182,24 @@ configured foundation does not claim that all workflows, billing, automation, in
 production operations are ready. Command Center's "No current attention required" remains an
 independent complete-window statement about visible attention only.
 
-## 2026-08-20: Client Operations entitlement is private Organization authority
+## 2026-08-20: Client Operations is a platform-provisioned general module
 
 Client Operations availability is authoritative PostgreSQL configuration, not a role, browser
-claim, navigation flag, or customer-managed preference. Existing and new Organizations are enabled
-to preserve accepted behavior. A false or missing private row denies public Client identity,
-resource, Client Service, Service Obligation, and Occurrence contracts through the shared Client
-resolvers. Anonymous, authenticated, and service application roles cannot read or mutate the
-private authority table; internal users receive only one boolean for their active selected
-Organization.
+claim, navigation flag, or customer-managed preference. It represents an optional general Atlas
+Service Delivery module that may be commercially provisioned to ordinary customer Organizations;
+it is not private 304-only intellectual property. Existing and new Organizations are enabled to
+preserve accepted behavior. A false or missing authority row denies the module's resource, Client
+Service, Service Obligation, and Occurrence contracts through the shared Client resolvers.
+Anonymous, authenticated, and service application roles cannot read or mutate the authority table;
+internal users receive only one boolean for their active selected Organization.
 
 Application navigation and route composition mirror this authority but never replace database
-checks. When Client Operations is disabled, Atlas removes Client destinations and dependent Service
-attention/readiness composition. It does not convert the omitted domain into a zero count or a
-complete-window healthy statement. Independent Service Catalog, workflow attention, and Human Task
-capabilities remain separate contracts.
+checks. Atlas Core Client identity remains conceptually distinct from this optional delivery module;
+the accepted V1 boundary is retained for compatibility pending a coordinated Core-identity split.
+When Client Operations is disabled, dependent Service attention/readiness composition is omitted,
+not converted into a zero count or complete-window healthy statement. Direct Mail uses a separate
+private entitlement. Independent Service Catalog, workflow attention, and Human Task capabilities
+remain separate contracts.
 
 ## 2026-08-20: Client 360 reports derived facts, not health
 
@@ -211,3 +214,14 @@ It does not prove that future work was generated, all delivery is complete, or n
 Owner, Administrator, Sales Manager, and the assigned Salesperson may receive operational facts.
 Finance receives only current and Active Service counts already visible in its commercial read
 model. The summary contains no identifiers, names, contact details, locations, or hidden-row counts.
+
+## 2026-08-21: Local browser acceptance owns deterministic fixture cleanup
+
+The accepted Chromium launcher owns its fixed local Owner and generated first-run identities. It
+must remove prior fixture residue before provisioning and repeat cleanup in `finally` after success,
+failure, focused execution, or interruption. PostgreSQL derives only Organizations belonging to
+those fixture identities, deletes Organization-scoped application rows and Artwork Storage paths,
+and verifies no Organization residue. Supabase Admin deletes Auth users so GoTrue identity/session
+relationships are not bypassed. Service-role authority remains local, server-only, transient, and
+absent from Playwright. Cold development compilation receives a bounded explicit wait rather than
+being mistaken for an authentication failure.
