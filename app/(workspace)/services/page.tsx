@@ -6,6 +6,7 @@ import { PageContainer } from "@/components/application-shell/page-container";
 import { ScopeNavigation } from "@/components/clients/read-workspace";
 import { ServiceCatalog } from "@/components/services/service-catalog";
 import { getCurrentContext } from "@/lib/auth";
+import { loadWorkspaceModuleAccess } from "@/lib/module-entitlements";
 import { ApplicationQueryError } from "@/lib/query";
 import {
   loadServiceCatalog,
@@ -53,9 +54,10 @@ export default async function ServicesPage({
 }: {
   searchParams: Promise<{ status?: string | string[] }>;
 }) {
-  const [{ membership }, query] = await Promise.all([
+  const [{ membership }, query, moduleAccess] = await Promise.all([
     getCurrentContext(),
     searchParams,
+    loadWorkspaceModuleAccess(),
   ]);
   if (!isInternalRole(membership.role)) notFound();
   const requestedScope = resolveScope(query.status);
@@ -92,7 +94,9 @@ export default async function ServicesPage({
         <ServiceCatalog
           definitions={definitions}
           canCreate={canManageFirstSlice(membership.role)}
-          canAssignClients={canManageFirstSlice(membership.role)}
+          canAssignClients={
+            moduleAccess.clientOperations && canManageFirstSlice(membership.role)
+          }
         />
       </PageContainer>
     </>

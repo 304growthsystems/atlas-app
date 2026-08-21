@@ -1,3 +1,5 @@
+import type { WorkspaceModuleAccess } from "@/lib/module-entitlements";
+
 export interface NavigationItem {
   label: string;
   href: `/${string}`;
@@ -17,10 +19,14 @@ export const navigationItems = [
   { label: "Organization Settings", href: "/organizations/settings" },
 ] as const satisfies readonly NavigationItem[];
 
-export function navigationItemsForRole(role: string): readonly NavigationItem[] {
+export function navigationItemsForRole(
+  role: string,
+  moduleAccess: WorkspaceModuleAccess,
+): readonly NavigationItem[] {
   return navigationItems.filter((item) => {
     if (item.href === "/clients") {
-      return ["owner", "administrator", "sales_manager", "salesperson", "finance"]
+      return moduleAccess.clientOperations
+        && ["owner", "administrator", "sales_manager", "salesperson", "finance"]
         .includes(role);
     }
     if (item.href === "/services") {

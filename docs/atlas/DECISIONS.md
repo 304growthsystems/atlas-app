@@ -181,3 +181,19 @@ Readiness destinations are fixed application routes, not database-provided capab
 configured foundation does not claim that all workflows, billing, automation, integrations, or
 production operations are ready. Command Center's "No current attention required" remains an
 independent complete-window statement about visible attention only.
+
+## 2026-08-20: Client Operations entitlement is private Organization authority
+
+Client Operations availability is authoritative PostgreSQL configuration, not a role, browser
+claim, navigation flag, or customer-managed preference. Existing and new Organizations are enabled
+to preserve accepted behavior. A false or missing private row denies public Client identity,
+resource, Client Service, Service Obligation, and Occurrence contracts through the shared Client
+resolvers. Anonymous, authenticated, and service application roles cannot read or mutate the
+private authority table; internal users receive only one boolean for their active selected
+Organization.
+
+Application navigation and route composition mirror this authority but never replace database
+checks. When Client Operations is disabled, Atlas removes Client destinations and dependent Service
+attention/readiness composition. It does not convert the omitted domain into a zero count or a
+complete-window healthy statement. Independent Service Catalog, workflow attention, and Human Task
+capabilities remain separate contracts.

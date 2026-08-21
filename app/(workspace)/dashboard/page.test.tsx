@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   loadTaskAssignableMembersForCreation: vi.fn(),
   loadCommandCenterEvaluation: vi.fn(),
   loadFirstUseReadiness: vi.fn(),
+  loadWorkspaceModuleAccess: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -42,6 +43,9 @@ vi.mock("@/lib/command-center-evaluation", () => ({
 }));
 vi.mock("@/lib/first-use-readiness", () => ({
   loadFirstUseReadiness: mocks.loadFirstUseReadiness,
+}));
+vi.mock("@/lib/module-entitlements", () => ({
+  loadWorkspaceModuleAccess: mocks.loadWorkspaceModuleAccess,
 }));
 vi.mock("@/components/tasks/create-task-from-attention", () => ({
   CreateTaskFromAttention: () => <span>Create Task</span>,
@@ -293,6 +297,7 @@ beforeEach(() => {
     hasActiveClientService: false,
     hasActiveObligation: false,
   });
+  mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true });
 });
 
 describe("dashboard command center page", () => {
@@ -308,6 +313,23 @@ describe("dashboard command center page", () => {
     expect(mocks.loadTaskOperationalFollowUp).toHaveBeenCalledWith(100);
     expect(mocks.loadTaskAssignableMembersForCreation).toHaveBeenCalledTimes(1);
     expect(mocks.loadFirstUseReadiness).toHaveBeenCalledTimes(1);
+    expect(mocks.loadWorkspaceModuleAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits disabled Client Operations surfaces without claiming a healthy queue", async () => {
+    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({ clientOperations: false });
+    mocks.loadOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([]);
+
+    const html = await renderPage();
+
+    expect(mocks.loadServiceOperationalAttention).not.toHaveBeenCalled();
+    expect(mocks.loadCommandCenterEvaluation).not.toHaveBeenCalled();
+    expect(mocks.loadFirstUseReadiness).not.toHaveBeenCalled();
+    expect(html).not.toContain("Service Operational Attention");
+    expect(html).not.toContain("Workspace setup");
+    expect(html).not.toContain("No current attention required");
+    expect(html).toContain("Authoritative workflow exceptions and Tasks");
   });
 
   it("renders critical/overdue and action-required sections without a coming-soon section", async () => {

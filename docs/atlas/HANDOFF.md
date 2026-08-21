@@ -15,7 +15,7 @@ transcript or duplicate changelog.
 - Membership boundary milestone: `3bd85db feat: harden membership read boundary`.
 - Reservation concurrency milestone: `29587be fix: align reservation concurrency acceptance`.
 - Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
-- Current milestone: [Selected-Organization Context V1](ACTIVE_MILESTONE.md), completed by the
+- Current milestone: [Client Operations Entitlement Boundary V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -42,6 +42,14 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+Client Operations now has explicit private Organization authority. Existing and new tenants are
+enabled by default, while false or missing authority denies all public Client identity/resource and
+Client Service/Obligation RPCs through their shared resolvers. Application roles cannot inspect or
+mutate the private table; internal users receive only a selected-Organization boolean. Navigation,
+direct Client routes, Service assignment destinations, Dashboard Service attention, and pilot
+readiness align with that projection. Disabled access never produces a false complete-window
+healthy claim. The next product milestone is a role-safe Client 360 operational summary.
 
 The Service Catalog now gives every internal role its authoritative read projection and gives
 Owner, Administrator, and Sales Manager only their permitted management controls. Browser-facing
@@ -171,9 +179,7 @@ functions. Their selected-Organization and role checks remain intact. Retirement
 coordinated forward migration with the protected Community workstream; do not remove or weaken
 them independently.
 
-The next autonomous starting point is local acceptance fixture lifecycle ownership. The launcher
-creates a random first-run Auth identity before its current child-process cleanup scope, and the
-onboarding journey can create an Organization graph without launcher-owned teardown. Add idempotent
-cleanup after success, Playwright/server failure, focused runs, and interruption, then prove zero
-residue without exposing credentials or identifiers. Do not broaden this into production health,
-deployment, Membership policy, real customer data, or generic onboarding work.
+The next autonomous starting point is Client 360. Add an authoritative, role-projected summary to
+the existing Client detail workspace that helps operators understand relationship readiness and
+open delivery work without exposing identifiers, duplicating state, or claiming health from an
+incomplete window. Acceptance fixture lifecycle ownership remains a separate clean-baseline task.

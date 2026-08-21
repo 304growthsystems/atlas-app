@@ -49,12 +49,15 @@
 - Selected-Organization Context V1 with a continuously visible role-safe workspace name, a fixed
   discoverable path to the opaque self-only chooser, unchanged PostgreSQL authority, and real
   multi-Organization switch acceptance without identifier leakage.
+- Client Operations Entitlement Boundary V1 with private PostgreSQL authority, enabled defaults,
+  selected-Organization boolean projection, resolver-level stale-access denial, route and
+  destination alignment, and no false Service-health semantics when disabled.
 
 ## Recommended next
 
-Make local acceptance fixtures launcher-owned and residue-free. Teardown must cover the random
-first-run Auth identity and any Organization graph created by onboarding after success, failure,
-focused runs, or interruption, while preserving loopback enforcement and transient secret handling.
+Build a role-projected Client 360 operational summary on the existing Client detail workspace.
+Derive relationship and delivery readiness from authoritative Client resources, Client Services,
+Obligations, and Occurrences without duplicating workflow state or making incomplete healthy claims.
 
 ## Later, not implied by the active milestone
 

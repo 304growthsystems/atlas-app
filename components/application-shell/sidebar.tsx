@@ -2,11 +2,14 @@ import Link from "next/link";
 
 import { SidebarNavigation } from "./sidebar-navigation";
 import { signout } from "@/app/actions";
+import type { WorkspaceModuleAccess } from "@/lib/module-entitlements";
 
 export function Sidebar({
   organizationName,
+  moduleAccess,
   role,
 }: {
+  moduleAccess: WorkspaceModuleAccess;
   organizationName: string;
   role: string;
 }) {
@@ -37,7 +40,7 @@ export function Sidebar({
         </Link>
       </section>
 
-      <SidebarNavigation role={role} />
+      <SidebarNavigation role={role} moduleAccess={moduleAccess} />
 
       <div className="mt-8 border-t border-white/10 pt-5 text-xs text-slate-500 lg:mt-20">
         <p>Project Atlas</p>

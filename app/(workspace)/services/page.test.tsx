@@ -6,12 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
   load: vi.fn(),
+  loadWorkspaceModuleAccess: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
   QueryError: class QueryError extends Error {},
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.context }));
 vi.mock("@/lib/service-definitions", () => ({ loadServiceCatalog: mocks.load }));
+vi.mock("@/lib/module-entitlements", () => ({
+  loadWorkspaceModuleAccess: mocks.loadWorkspaceModuleAccess,
+}));
 vi.mock("@/lib/query", () => ({ ApplicationQueryError: mocks.QueryError }));
 vi.mock("next/navigation", () => ({
   notFound: mocks.notFound,
@@ -35,6 +39,7 @@ const row = {
 function arrange(role = "owner") {
   mocks.context.mockResolvedValue({ membership: { role } });
   mocks.load.mockResolvedValue([row]);
+  mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true });
 }
 
 describe("Service Catalog page", () => {
@@ -73,6 +78,13 @@ describe("Service Catalog page", () => {
     render(await ServicesPage({ searchParams: Promise.resolve({ status: "retired" }) }));
     expect(mocks.load).toHaveBeenCalledWith("active");
     expect(screen.queryByRole("link", { name: "Retired" })).toBeNull();
+  });
+
+  it("removes the Client assignment destination when Client Operations is disabled", async () => {
+    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({ clientOperations: false });
+    render(await ServicesPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.queryByRole("link", { name: "Assign from Clients" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "Website Care" })).not.toBeNull();
   });
 
   it("fails closed for external roles before loading catalog data", async () => {

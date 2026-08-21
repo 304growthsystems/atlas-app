@@ -9,6 +9,7 @@ import { CreateTaskFromAttention } from "@/components/tasks/create-task-from-att
 import { getCurrentContext } from "@/lib/auth";
 import { loadCommandCenterEvaluation } from "@/lib/command-center-evaluation";
 import { loadFirstUseReadiness } from "@/lib/first-use-readiness";
+import { loadWorkspaceModuleAccess } from "@/lib/module-entitlements";
 import {
 	getOperationalAttentionRoute,
 } from "@/lib/operational-attention-route";
@@ -184,6 +185,7 @@ function partitionAttention(rows: OperationalAttention[]) {
 
 export default async function Dashboard() {
 	const { supabase, organizationId, membership } = await getCurrentContext();
+	const moduleAccess = await loadWorkspaceModuleAccess();
 
 	const [
 		attention,
@@ -195,12 +197,23 @@ export default async function Dashboard() {
 		firstUseReadiness,
 	] = await Promise.all([
 		loadOperationalAttention(ATTENTION_LIMIT),
-		loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT),
+		moduleAccess.clientOperations
+			? loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT)
+			: Promise.resolve([]),
 		loadOperationalSummary(),
 		loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
 		loadTaskAssignableMembersForCreation(),
-		loadCommandCenterEvaluation(ATTENTION_LIMIT),
-		loadFirstUseReadiness(),
+		moduleAccess.clientOperations
+			? loadCommandCenterEvaluation(ATTENTION_LIMIT)
+			: Promise.resolve({
+				evaluatedAt: "1970-01-01T00:00:00.000Z",
+				workflowCount: 0,
+				serviceCount: 0,
+				taskCount: 0,
+				complete: false,
+				noVisibleAttention: false,
+			}),
+		moduleAccess.clientOperations ? loadFirstUseReadiness() : Promise.resolve(null),
 	]);
 
 	const namesByCampaignId = await loadCampaignNamesByAttention(
@@ -260,7 +273,9 @@ export default async function Dashboard() {
 							<p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Today&apos;s operator brief</p>
 							<h1 className="mt-2 text-3xl font-black tracking-tight">Needs Attention</h1>
 							<p className="mt-2 max-w-2xl text-sm text-slate-300">
-								Authoritative workflow exceptions, service obligations, and Tasks that need intervention now.
+								{moduleAccess.clientOperations
+									? "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now."
+									: "Authoritative workflow exceptions and Tasks that need intervention now."}
 							</p>
 						</div>
 						<div className="flex gap-6 lg:text-right">
@@ -274,15 +289,17 @@ export default async function Dashboard() {
 							</div>
 						</div>
 					</div>
-					<div className="grid border-t border-slate-800 sm:grid-cols-3">
+					<div className={`grid border-t border-slate-800 ${moduleAccess.clientOperations ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
 						<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
 							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Workflow Attention</p>
 							<p className="mt-1 text-xl font-black tracking-tight">{attentionCountLabel}</p>
 						</article>
-						<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
-							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Service Operational Attention</p>
-							<p className="mt-1 text-xl font-black tracking-tight">{serviceAttentionCountLabel}</p>
-						</article>
+						{moduleAccess.clientOperations ? (
+							<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
+								<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Service Operational Attention</p>
+								<p className="mt-1 text-xl font-black tracking-tight">{serviceAttentionCountLabel}</p>
+							</article>
+						) : null}
 						<article className="p-4">
 							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Task Follow-Up</p>
 							<p className="mt-1 text-xl font-black tracking-tight">{taskFollowUpCountLabel}</p>
@@ -290,7 +307,9 @@ export default async function Dashboard() {
 					</div>
 				</section>
 
-				<FirstUseReadinessPanel readiness={firstUseReadiness} />
+				{firstUseReadiness
+					? <FirstUseReadinessPanel readiness={firstUseReadiness} />
+					: null}
 
 				{noVisibleAttention ? (
 					<section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
@@ -349,10 +368,12 @@ export default async function Dashboard() {
 					) : null}
 				</section>
 
-				<ServiceOperationalAttentionSection
-					rows={serviceAttention}
-					isTruncated={isServiceAttentionTruncated}
-				/>
+				{moduleAccess.clientOperations ? (
+					<ServiceOperationalAttentionSection
+						rows={serviceAttention}
+						isTruncated={isServiceAttentionTruncated}
+					/>
+				) : null}
 
 				<TaskFollowUpSection
 					rows={independentTaskFollowUp}

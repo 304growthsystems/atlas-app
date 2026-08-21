@@ -1,53 +1,44 @@
-# Active Milestone: Selected-Organization Context V1
+# Active Milestone: Client Operations Entitlement Boundary V1
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Make the active Atlas workspace continuously understandable and make the accepted secure
-Organization chooser discoverable during ordinary operation. This reduces wrong-context pilot
-risk without changing tenant authority or exposing Membership records.
+Make Client Operations an explicitly entitled Organization capability without turning browser
+navigation into authority or regressing currently enabled tenants.
 
 ## Authority contract
 
-The shell displays only the selected Organization presentation name already returned by the
-caller-only current Membership context. The fixed `/organizations/select` destination grants no
-authority. The chooser continues to return only internal-role choices with user-bound opaque
-`org1_` keys, and PostgreSQL revalidates current Profile, Membership, Organization, and selection
-state under the accepted serialized contract.
+PostgreSQL owns one private boolean Client Operations entitlement per Organization. Existing and
+new Organizations are enabled so this boundary changes no accepted tenant behavior. An absent or
+false row denies Client identity, Contact, Location, Client Service, Service Obligation, and
+Occurrence reads and mutations through the shared authoritative resolvers. The entitlement row is
+not selectable or mutable by anonymous, authenticated, or service application roles.
 
-No Organization, Membership, Profile, user, operation, or database identifier is added to shell
-markup. External roles remain outside the workspace shell. Invalid or stale selected context keeps
-the existing fail-closed recovery path to the secure chooser.
+Authenticated internal users receive only one selected-Organization boolean projection. The
+application rejects malformed projections, filters the Clients destination, coarsens direct Client
+routes to not found, removes catalog-to-Client links, and omits Service attention and Client Service
+readiness surfaces when disabled. PostgreSQL rechecks entitlement authority for every public Client
+RPC, so stale rendered pages and server actions do not preserve revoked access.
 
-## Operator experience
+## Healthy semantics
 
-Every workspace page names the currently selected Organization in the application shell and offers
-one consistent `Switch organization` action. After a successful switch, the shell immediately
-reflects the newly authoritative selection. Single-Organization operators may still inspect their
-only valid choice; Atlas does not invent a separate availability flag or duplicate Membership state.
+A disabled Client Operations module is not interpreted as zero Service work. Atlas skips the
+Service attention and first-use readiness loaders and withholds complete-window healthy language;
+independent workflow and Task surfaces remain available.
 
 ## Acceptance
 
-Focused component and selected-context coverage proves the role-safe name, fixed destination,
-Unicode format-control rejection, normalization, neutral fallback, and absence of browser authority
-fields. The existing real multi-Organization Chromium journey now
-enters the chooser from the Dashboard, verifies only opaque option values, switches in both
-directions, observes the shell context update, rejects UUID leakage in chooser and workspace markup,
-and removes its Organization and Membership fixtures.
+Focused application coverage proves exact boolean parsing, safe failure redaction, role plus
+entitlement navigation, direct-route denial, shell propagation, Service destination removal, and
+Dashboard omission without false health. pgTAP proves private privileges, backfill and new-tenant
+defaults, selected-Organization isolation, absent/disabled denial through public Client RPCs, and
+unchanged Client, resource, Service, Obligation, Occurrence, Service attention, and first-use
+readiness contracts.
 
-Milestone validation passed 29 focused component/projection tests, 103 Vitest files with 3,120
-tests, ESLint, TypeScript, production build, `git diff --check`, the focused switch journey, and all
-14 accepted Chromium journeys.
+## Next
 
-## Audit outcome and next
-
-The post-readiness audit found no unsupported first-Campaign or generic environment-health feature
-to add: Campaign creation already has a direct role-gated path and paid-sale acceptance, while the
-local launcher already checks loopback configuration, Auth health, and the application port.
-
-The next independent safe blocker is acceptance fixture lifecycle ownership. The launcher currently
-creates a random first-run Auth identity before its child-process cleanup scope, and the onboarding
-journey may create its Organization without launcher-owned teardown. A future milestone should add
-idempotent success/failure/interruption cleanup and explicit zero-residue proof without weakening
-the transient secret boundary.
+Build Client 360 as a role-projected operational summary on the existing Client detail workspace.
+It must derive truthful relationship and delivery readiness from authoritative Client resources,
+Client Services, Obligations, and Occurrences without browser UUIDs, duplicate workflow state, or
+unsupported healthy claims.

@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { navigationItemsForRole } from "./navigation";
 
 describe("role-aware workspace navigation", () => {
+  const enabled = { clientOperations: true };
+
   it.each(["owner", "administrator", "sales_manager", "salesperson", "finance"])(
     "includes Clients for %s",
     (role) => {
-      expect(navigationItemsForRole(role)).toContainEqual({
+      expect(navigationItemsForRole(role, enabled)).toContainEqual({
         label: "Clients",
         href: "/clients",
       });
@@ -16,15 +18,23 @@ describe("role-aware workspace navigation", () => {
   it.each(["designer", "advertiser", "unknown"])(
     "does not expose Clients to %s",
     (role) => {
-      expect(navigationItemsForRole(role).some((item) => item.href === "/clients"))
+      expect(navigationItemsForRole(role, enabled).some((item) => item.href === "/clients"))
         .toBe(false);
     },
   );
 
+  it("hides Clients from every role when the private entitlement is disabled", () => {
+    for (const role of ["owner", "administrator", "sales_manager", "salesperson", "finance"]) {
+      expect(navigationItemsForRole(role, { clientOperations: false }).some(
+        (item) => item.href === "/clients",
+      )).toBe(false);
+    }
+  });
+
   it.each(["owner", "administrator", "sales_manager", "salesperson", "designer", "finance"])(
     "includes Services for internal role %s",
     (role) => {
-      expect(navigationItemsForRole(role)).toContainEqual({
+      expect(navigationItemsForRole(role, enabled)).toContainEqual({
         label: "Services",
         href: "/services",
       });
@@ -34,7 +44,7 @@ describe("role-aware workspace navigation", () => {
   it.each(["advertiser", "unknown"])(
     "does not expose Services to %s",
     (role) => {
-      expect(navigationItemsForRole(role).some((item) => item.href === "/services"))
+      expect(navigationItemsForRole(role, enabled).some((item) => item.href === "/services"))
         .toBe(false);
     },
   );
@@ -42,7 +52,7 @@ describe("role-aware workspace navigation", () => {
   it.each(["owner", "administrator"])(
     "makes Organization Settings discoverable for %s",
     (role) => {
-      expect(navigationItemsForRole(role)).toContainEqual({
+      expect(navigationItemsForRole(role, enabled)).toContainEqual({
         label: "Organization Settings",
         href: "/organizations/settings",
       });
@@ -52,7 +62,7 @@ describe("role-aware workspace navigation", () => {
   it.each(["sales_manager", "salesperson", "finance", "designer", "advertiser"])(
     "does not expose Organization Settings to %s",
     (role) => {
-      expect(navigationItemsForRole(role).some(
+      expect(navigationItemsForRole(role, enabled).some(
         (item) => item.href === "/organizations/settings",
       )).toBe(false);
     },
