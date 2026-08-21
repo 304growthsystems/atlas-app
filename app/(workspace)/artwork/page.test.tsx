@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => ({
   artworkPrintReadyForm: vi.fn(),
 }));
 
+vi.mock("@/components/application-shell/direct-mail-boundary", () => ({
+  requireDirectMailAccess: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/auth", () => ({
   getCurrentContext: mocks.getCurrentContext,
 }));

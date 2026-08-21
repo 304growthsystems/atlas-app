@@ -6,6 +6,9 @@ import { createArtworkRequestAction, normalizeArtworkRequestFormData, RequestArt
 import type { ActionState } from "@/lib/validation";
 import { buildArtworkWorkspace, type ArtworkPlacementViewModel, type ArtworkWorkspaceRawData } from "@/lib/view-models/artwork";
 
+vi.mock("@/components/application-shell/direct-mail-boundary", () => ({
+  requireDirectMailAccess: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/lib/auth", () => ({ getCurrentContext: vi.fn() }));
 vi.mock("@/lib/query", () => ({ getArtworkWorkspace: vi.fn() }));
 vi.mock("@/lib/supabase/storage-admin", () => ({

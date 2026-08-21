@@ -334,8 +334,14 @@ const cleanupSql = () => `
   delete from public.campaign_slots where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from public.campaigns where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from public.advertisers where organization_id = ${quote(fixture.organizationId)}::uuid;
+  delete from public.clients
+  where organization_id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid);
   delete from public.profiles where id in (${quote(fixture.userId)}::uuid, ${quote(fixture.foreignUserId)}::uuid);
   delete from public.organization_memberships
+  where organization_id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid);
+  delete from public.organization_direct_mail_entitlements
+  where organization_id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid);
+  delete from public.organization_client_operations_entitlements
   where organization_id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid);
   delete from auth.users where id in (${quote(fixture.userId)}::uuid, ${quote(fixture.foreignUserId)}::uuid);
   delete from public.organizations
@@ -575,6 +581,9 @@ try {
         or exists(select 1 from public.organizations where id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid))
         or exists(select 1 from public.organization_memberships where id in (${quote(fixture.membershipId)}::uuid, ${quote(fixture.foreignPrimaryMembershipId)}::uuid, ${quote(fixture.foreignMembershipId)}::uuid))
         or exists(select 1 from public.profiles where id in (${quote(fixture.userId)}::uuid, ${quote(fixture.foreignUserId)}::uuid))
+        or exists(select 1 from public.clients where organization_id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid))
+        or exists(select 1 from public.organization_direct_mail_entitlements where organization_id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid))
+        or exists(select 1 from public.organization_client_operations_entitlements where organization_id in (${quote(fixture.organizationId)}::uuid, ${quote(fixture.foreignOrganizationId)}::uuid))
         or exists(select 1 from storage.objects where bucket_id='artwork-assets' and name like ${quote(`${storagePrefix}%`)})
       then raise exception 'Artwork concurrency cleanup left fixture residue'; end if;
     end $verify$;`);

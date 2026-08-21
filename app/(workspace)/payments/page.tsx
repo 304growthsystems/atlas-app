@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { requireDirectMailAccess } from "@/components/application-shell/direct-mail-boundary";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { AllocatePaymentReceiptForm } from "@/components/payments/allocate-payment-receipt-form";
 import { ClearPaymentReceiptForm } from "@/components/payments/clear-payment-receipt-form";
@@ -158,6 +159,7 @@ export default async function PaymentsPage({
 }: {
   searchParams?: Promise<{ focus?: string | string[] }>;
 } = {}) {
+  await requireDirectMailAccess();
   const query = await searchParams;
   const page = await loadFinancialManagementPageData();
   const requestedFocus = typeof query.focus === "string"

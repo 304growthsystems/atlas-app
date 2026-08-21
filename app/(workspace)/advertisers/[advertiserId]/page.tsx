@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { requireDirectMailAccess } from "@/components/application-shell/direct-mail-boundary";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { StatusControl } from "@/components/campaigns/management-controls";
 import { getCurrentContext } from "@/lib/auth";
@@ -29,6 +30,7 @@ export default async function AdvertiserDetail({
 }: {
   params: Promise<{ advertiserId: string }>;
 }) {
+  await requireDirectMailAccess();
   const { advertiserId } = await params;
   const { supabase, organizationId, membership } =
     await getCurrentContext();

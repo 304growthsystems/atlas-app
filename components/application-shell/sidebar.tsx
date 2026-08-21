@@ -21,7 +21,9 @@ export function Sidebar({
         </div>
         <div>
           <p className="text-xl font-bold">Atlas</p>
-          <p className="text-xs text-slate-400">Campaign Operating System</p>
+          <p className="text-xs text-slate-400">
+            {moduleAccess.directMail ? "Campaign Operating System" : "Operations Workspace"}
+          </p>
         </div>
       </div>
 

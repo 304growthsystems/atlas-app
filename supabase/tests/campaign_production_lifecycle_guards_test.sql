@@ -290,8 +290,8 @@ select is(
     pg_catalog.chr(13) || pg_catalog.chr(10),
     pg_catalog.chr(10)
   )),
-  '2d89a4d2171013e65735745da1fd456d',
-  'atomic release RPC definition remains unchanged'
+  'e33949b04eddae5e43f6707d97f4e208',
+  'atomic release RPC changes only by the accepted entitlement guard'
 );
 select is(
   pg_catalog.md5(pg_catalog.replace(

@@ -196,14 +196,16 @@ export default async function Dashboard() {
 		evaluation,
 		firstUseReadiness,
 	] = await Promise.all([
-		loadOperationalAttention(ATTENTION_LIMIT),
+		moduleAccess.directMail
+			? loadOperationalAttention(ATTENTION_LIMIT)
+			: Promise.resolve([]),
 		moduleAccess.clientOperations
 			? loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT)
 			: Promise.resolve([]),
-		loadOperationalSummary(),
+		moduleAccess.directMail ? loadOperationalSummary() : Promise.resolve([]),
 		loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
 		loadTaskAssignableMembersForCreation(),
-		moduleAccess.clientOperations
+		moduleAccess.clientOperations && moduleAccess.directMail
 			? loadCommandCenterEvaluation(ATTENTION_LIMIT)
 			: Promise.resolve({
 				evaluatedAt: "1970-01-01T00:00:00.000Z",
@@ -222,7 +224,7 @@ export default async function Dashboard() {
 		attention,
 	);
 
-	const actions = canManageFirstSlice(membership.role)
+	const actions = moduleAccess.directMail && canManageFirstSlice(membership.role)
 		? [
 			{ label: "Add advertiser", variant: "secondary" as const, href: "/advertisers/new" },
 			{ label: "New campaign", variant: "primary" as const, href: "/campaigns/new" },
@@ -262,6 +264,11 @@ export default async function Dashboard() {
 		+ independentTaskFollowUp.length;
 	const noVisibleAttention = totalAttention === 0 && !hasTruncatedQueue
 		&& evaluation.complete && evaluation.noVisibleAttention;
+	const queueColumnClass = moduleAccess.directMail && moduleAccess.clientOperations
+		? "sm:grid-cols-3"
+		: moduleAccess.directMail || moduleAccess.clientOperations
+			? "sm:grid-cols-2"
+			: "sm:grid-cols-1";
 
 	return (
 		<>
@@ -273,9 +280,13 @@ export default async function Dashboard() {
 							<p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Today&apos;s operator brief</p>
 							<h1 className="mt-2 text-3xl font-black tracking-tight">Needs Attention</h1>
 							<p className="mt-2 max-w-2xl text-sm text-slate-300">
-								{moduleAccess.clientOperations
+								{moduleAccess.clientOperations && moduleAccess.directMail
 									? "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now."
-									: "Authoritative workflow exceptions and Tasks that need intervention now."}
+									: moduleAccess.clientOperations
+										? "Authoritative service obligations and Tasks that need intervention now."
+										: moduleAccess.directMail
+											? "Authoritative workflow exceptions and Tasks that need intervention now."
+											: "Authoritative Tasks that need intervention now."}
 							</p>
 						</div>
 						<div className="flex gap-6 lg:text-right">
@@ -289,11 +300,13 @@ export default async function Dashboard() {
 							</div>
 						</div>
 					</div>
-					<div className={`grid border-t border-slate-800 ${moduleAccess.clientOperations ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-						<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
-							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Workflow Attention</p>
-							<p className="mt-1 text-xl font-black tracking-tight">{attentionCountLabel}</p>
-						</article>
+					<div className={`grid border-t border-slate-800 ${queueColumnClass}`}>
+						{moduleAccess.directMail ? (
+							<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
+								<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Workflow Attention</p>
+								<p className="mt-1 text-xl font-black tracking-tight">{attentionCountLabel}</p>
+							</article>
+						) : null}
 						{moduleAccess.clientOperations ? (
 							<article className="border-b border-slate-800 p-4 sm:border-b-0 sm:border-r">
 								<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Service Operational Attention</p>
@@ -320,6 +333,7 @@ export default async function Dashboard() {
 					</section>
 				) : null}
 
+				{moduleAccess.directMail ? (
 				<section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 					<div className="flex items-center justify-between gap-3">
 						<h2 className="text-xl font-bold">Workflow Attention</h2>
@@ -367,6 +381,7 @@ export default async function Dashboard() {
 						/>
 					) : null}
 				</section>
+				) : null}
 
 				{moduleAccess.clientOperations ? (
 					<ServiceOperationalAttentionSection

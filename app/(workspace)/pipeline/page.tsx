@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { requireDirectMailAccess } from "@/components/application-shell/direct-mail-boundary";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { StartRenewalFollowUp } from "@/components/pipeline/start-renewal-follow-up";
 import { loadRenewalPipeline } from "@/lib/renewal-pipeline";
@@ -32,6 +33,7 @@ function stageLabel(value: string): string {
 }
 
 export default async function PipelinePage({ searchParams }: PipelinePageProps) {
+  await requireDirectMailAccess();
   const [{ focus }, pipeline] = await Promise.all([
     searchParams,
     loadRenewalPipeline(),

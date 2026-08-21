@@ -12,7 +12,7 @@ vi.mock("@/lib/module-entitlements", () => ({
 vi.mock("@/components/application-shell/application-shell", () => ({
   ApplicationShell: (props: {
     children: React.ReactNode;
-    moduleAccess: { clientOperations: boolean };
+    moduleAccess: { clientOperations: boolean; directMail: boolean };
     organizationName: string;
     role: string;
   }) => <div data-shell={JSON.stringify({
@@ -32,10 +32,13 @@ describe("workspace module authority composition", () => {
         organizations: { name: "Atlas Test Organization" },
       },
     });
-    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({ clientOperations: false });
+    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({
+      clientOperations: false,
+      directMail: false,
+    });
 
     const result = await WorkspaceLayout({ children: <span>Workspace</span> });
-    expect(result.props.moduleAccess).toEqual({ clientOperations: false });
+    expect(result.props.moduleAccess).toEqual({ clientOperations: false, directMail: false });
     expect(result.props.organizationName).toBe("Atlas Test Organization");
     expect(JSON.stringify(result.props)).not.toContain("organizationId");
   });

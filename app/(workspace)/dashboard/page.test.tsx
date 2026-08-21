@@ -297,7 +297,7 @@ beforeEach(() => {
     hasActiveClientService: false,
     hasActiveObligation: false,
   });
-  mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true });
+  mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true, directMail: true });
 });
 
 describe("dashboard command center page", () => {
@@ -317,7 +317,10 @@ describe("dashboard command center page", () => {
   });
 
   it("omits disabled Client Operations surfaces without claiming a healthy queue", async () => {
-    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({ clientOperations: false });
+    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({
+      clientOperations: false,
+      directMail: true,
+    });
     mocks.loadOperationalAttention.mockResolvedValueOnce([]);
     mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([]);
 
@@ -330,6 +333,29 @@ describe("dashboard command center page", () => {
     expect(html).not.toContain("Workspace setup");
     expect(html).not.toContain("No current attention required");
     expect(html).toContain("Authoritative workflow exceptions and Tasks");
+  });
+
+  it("omits private Direct Mail loaders and surfaces without claiming a healthy queue", async () => {
+    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({
+      clientOperations: true,
+      directMail: false,
+    });
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([]);
+
+    const html = await renderPage();
+
+    expect(mocks.loadOperationalAttention).not.toHaveBeenCalled();
+    expect(mocks.loadOperationalSummary).not.toHaveBeenCalled();
+    expect(mocks.loadCommandCenterEvaluation).not.toHaveBeenCalled();
+    expect(mocks.loadServiceOperationalAttention).toHaveBeenCalledWith(100);
+    expect(mocks.loadFirstUseReadiness).toHaveBeenCalledOnce();
+    expect(html).not.toContain("Workflow Attention");
+    expect(html).not.toContain("Progress / Handled Evidence");
+    expect(html).not.toContain("Add advertiser");
+    expect(html).not.toContain("New campaign");
+    expect(html).not.toContain("No current attention required");
+    expect(html).toContain("Authoritative service obligations and Tasks");
   });
 
   it("renders critical/overdue and action-required sections without a coming-soon section", async () => {

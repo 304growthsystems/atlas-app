@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/components/application-shell/direct-mail-boundary", () => ({
+  requireDirectMailAccess: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.context }));
 vi.mock("@/lib/renewal-pipeline", () => ({

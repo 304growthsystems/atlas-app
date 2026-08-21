@@ -19,11 +19,18 @@ export const navigationItems = [
   { label: "Organization Settings", href: "/organizations/settings" },
 ] as const satisfies readonly NavigationItem[];
 
+const DIRECT_MAIL_DESTINATIONS = new Set([
+  "/campaigns", "/advertisers", "/pipeline", "/artwork", "/payments", "/reports",
+]);
+
 export function navigationItemsForRole(
   role: string,
   moduleAccess: WorkspaceModuleAccess,
 ): readonly NavigationItem[] {
   return navigationItems.filter((item) => {
+    if (DIRECT_MAIL_DESTINATIONS.has(item.href) && !moduleAccess.directMail) {
+      return false;
+    }
     if (item.href === "/clients") {
       return moduleAccess.clientOperations
         && ["owner", "administrator", "sales_manager", "salesperson", "finance"]

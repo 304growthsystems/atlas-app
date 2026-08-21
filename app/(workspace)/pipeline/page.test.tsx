@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ load: vi.fn() }));
 
+vi.mock("@/components/application-shell/direct-mail-boundary", () => ({
+  requireDirectMailAccess: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/renewal-pipeline", () => ({
   loadRenewalPipeline: mocks.load,
 }));

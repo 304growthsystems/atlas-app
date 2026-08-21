@@ -180,6 +180,8 @@ const cleanupSql = `
   delete from public.clients where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from public.organization_memberships where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from public.profiles where id = ${quote(fixture.userId)}::uuid;
+  delete from public.organization_direct_mail_entitlements where organization_id = ${quote(fixture.organizationId)}::uuid;
+  delete from public.organization_client_operations_entitlements where organization_id = ${quote(fixture.organizationId)}::uuid;
   delete from auth.users where id = ${quote(fixture.userId)}::uuid;
   delete from public.organizations where id = ${quote(fixture.organizationId)}::uuid;
   commit;
@@ -487,6 +489,14 @@ try {
   if (setupCommitted) {
     try {
       await must("renewal concurrency fixture cleanup", cleanupSql);
+      await must("renewal concurrency fixture cleanup verification", `
+        do $verify$ begin
+          if exists(select 1 from public.clients where organization_id=${quote(fixture.organizationId)}::uuid)
+            or exists(select 1 from public.organization_direct_mail_entitlements where organization_id=${quote(fixture.organizationId)}::uuid)
+            or exists(select 1 from public.organization_client_operations_entitlements where organization_id=${quote(fixture.organizationId)}::uuid)
+          then raise exception 'renewal concurrency cleanup left fixture residue'; end if;
+        end $verify$;
+      `);
     } catch (cleanupError) {
       runError = runError
         ? new Error(`${runError.message}; cleanup failed: ${cleanupError.message}`)

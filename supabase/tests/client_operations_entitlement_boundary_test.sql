@@ -44,7 +44,7 @@ select is(
   pg_catalog.pg_get_function_result(
     'public.get_selected_organization_module_access(uuid)'::regprocedure
   ),
-  'TABLE(client_operations_enabled boolean)',
+  'TABLE(client_operations_enabled boolean, direct_mail_enabled boolean)',
   'module access projection is exact, boolean-only, and identifier-free'
 );
 select ok((
@@ -123,7 +123,7 @@ select results_eq(
   $$select * from public.get_selected_organization_module_access(
     'd9200000-0000-4000-8000-000000000001'
   )$$,
-  $$values (true)$$,
+  $$values (true, false)$$,
   'selected active Organization receives its enabled projection'
 );
 select throws_ok(
@@ -151,7 +151,7 @@ select results_eq(
   $$select * from public.get_selected_organization_module_access(
     'd9200000-0000-4000-8000-000000000001'
   )$$,
-  $$values (false)$$,
+  $$values (false, false)$$,
   'disabled entitlement is projected without revealing private table context'
 );
 select throws_ok(
@@ -181,7 +181,7 @@ select results_eq(
   $$select * from public.get_selected_organization_module_access(
     'd9200000-0000-4000-8000-000000000001'
   )$$,
-  $$values (false)$$,
+  $$values (false, false)$$,
   'missing private authority fails closed'
 );
 select throws_ok(

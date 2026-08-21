@@ -22,10 +22,16 @@ function context(data: unknown, error: unknown = null) {
 beforeEach(() => vi.clearAllMocks());
 
 describe("selected Organization module access", () => {
-  it.each([true, false])("accepts the exact boolean projection (%s)", async (enabled) => {
-    const rpc = context([{ client_operations_enabled: enabled }]);
+  it.each([
+    [true, true], [true, false], [false, true], [false, false],
+  ])("accepts the exact boolean projection (%s, %s)", async (clientOperations, directMail) => {
+    const rpc = context([{
+      client_operations_enabled: clientOperations,
+      direct_mail_enabled: directMail,
+    }]);
     await expect(loadWorkspaceModuleAccess()).resolves.toEqual({
-      clientOperations: enabled,
+      clientOperations,
+      directMail,
     });
     expect(rpc).toHaveBeenCalledWith("get_selected_organization_module_access", {
       p_org_id: organizationId,
@@ -35,9 +41,14 @@ describe("selected Organization module access", () => {
   it.each([
     null,
     [],
-    [{ client_operations_enabled: true }, { client_operations_enabled: true }],
-    [{ client_operations_enabled: "true" }],
-    [{ client_operations_enabled: true, organization_id: organizationId }],
+    [
+      { client_operations_enabled: true, direct_mail_enabled: true },
+      { client_operations_enabled: true, direct_mail_enabled: true },
+    ],
+    [{ client_operations_enabled: "true", direct_mail_enabled: true }],
+    [{ client_operations_enabled: true, direct_mail_enabled: "true" }],
+    [{ client_operations_enabled: true }],
+    [{ client_operations_enabled: true, direct_mail_enabled: true, organization_id: organizationId }],
     [{}],
   ])("fails closed for malformed authority payload %#", async (data) => {
     context(data);

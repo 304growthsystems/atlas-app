@@ -15,7 +15,8 @@ transcript or duplicate changelog.
 - Membership boundary milestone: `3bd85db feat: harden membership read boundary`.
 - Reservation concurrency milestone: `29587be fix: align reservation concurrency acceptance`.
 - Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
-- Current milestone: [Clean Checkout Acceptance Determinism](ACTIVE_MILESTONE.md), completed by the
+- Clean-checkout acceptance repair: `7cfadea fix: make clean acceptance deterministic`.
+- Current milestone: [Private Direct Mail Entitlement](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -42,6 +43,27 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+Direct Mail now has separate private Organization authority without changing general Client
+Operations. Explicit false rows fail closed; legacy Campaign evidence is compatibility-only when no
+explicit row exists. Authenticated Direct Mail APIs, raw Campaign/Artwork reads, and Direct Mail Task
+relations enforce selected authority while preserving established replay, stale, trusted-function,
+and safe-error behavior. Navigation, Dashboard composition, layouts, and page-first checks mirror
+the projection. The dedicated Chromium journey proves loss and restoration across an opaque
+Organization switch, and the local bootstrap provisions only its disposable loopback tenant.
+
+Private Direct Mail final validation passed a clean database reset, all 60 pgTAP files with 5,694
+assertions, all 109 Vitest files with 3,161 tests, ESLint, TypeScript, production build, all five
+established concurrency gates, all 15 Chromium journeys, and `git diff --check`. Artwork, renewal,
+and Service Catalog concurrency cleanup now explicitly removes and verifies newer Client and
+private-entitlement fixture rows even while triggers are disabled. The protected general harness
+remains unchanged, and an authoritative post-harness query returned zero Organizations, Clients,
+Client Operations entitlements, and Direct Mail entitlements.
+
+The next milestone is guided Client onboarding and Service activation derived from Client 360 and
+First-Use Readiness facts. Do not add persisted checklist state. A production operator interface
+for Direct Mail provisioning remains intentionally absent and requires a separate security/product
+contract.
 
 The exact `40b075e` committed checkout was independently verified without the protected Community
 files. Its authoritative database total is 59 pgTAP files and 5,674 assertions; the previously

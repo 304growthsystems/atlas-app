@@ -225,3 +225,25 @@ and verifies no Organization residue. Supabase Admin deletes Auth users so GoTru
 relationships are not bypassed. Service-role authority remains local, server-only, transient, and
 absent from Playwright. Cold development compilation receives a bounded explicit wait rather than
 being mistaken for an authentication failure.
+
+## 2026-08-21: Direct Mail is a separate private Organization capability
+
+Direct Mail authority is private platform configuration, not a role, browser flag, Client
+Operations setting, or customer preference. Application roles cannot inspect or mutate its table;
+an internal user receives only a boolean for the active selected Organization. Explicit disabled
+authority overrides all historical evidence. Existing Campaign evidence may preserve a legacy
+tenant only while no explicit authority row exists, allowing migration compatibility without
+letting a new campaign-free Organization self-enable through an RPC.
+
+PostgreSQL remains authoritative. Explicitly authenticated Direct Mail entry points retain their
+accepted owners and workflow bodies but first enforce selected entitlement after established
+authentication/context error precedence. Campaign raw reads and Artwork storage predicates use the
+same authority. Direct Mail-related Tasks are filtered or denied while generic, Client, and Service
+Tasks remain available. Client Operations keeps its general customer-eligible meaning.
+
+Application navigation, Dashboard composition, route layouts, and page-level data access mirror
+the projection. Page checks are required in addition to layouts because Next.js may render parent
+and child segments in parallel. Disabled capability produces a coarse not-found surface and omits
+Direct Mail attention, actions, summaries, and health claims. Only the loopback-guarded disposable
+acceptance bootstrap provisions Direct Mail automatically; a production provisioning interface is
+not implied.

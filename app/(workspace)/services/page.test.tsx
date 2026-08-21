@@ -39,7 +39,7 @@ const row = {
 function arrange(role = "owner") {
   mocks.context.mockResolvedValue({ membership: { role } });
   mocks.load.mockResolvedValue([row]);
-  mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true });
+  mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true, directMail: true });
 }
 
 describe("Service Catalog page", () => {
@@ -81,7 +81,7 @@ describe("Service Catalog page", () => {
   });
 
   it("removes the Client assignment destination when Client Operations is disabled", async () => {
-    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({ clientOperations: false });
+    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({ clientOperations: false, directMail: true });
     render(await ServicesPage({ searchParams: Promise.resolve({}) }));
     expect(screen.queryByRole("link", { name: "Assign from Clients" })).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "Website Care" })).not.toBeNull();

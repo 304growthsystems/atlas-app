@@ -1,44 +1,51 @@
-# Active Milestone: Clean Checkout Acceptance Determinism
+# Active Milestone: Private Direct Mail Entitlement
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Prove the platform-expansion baseline from committed content only and make browser acceptance
-deterministic for clean, focused, successful, failed, and interrupted runs.
+Keep Client Operations a general customer-eligible module while making Direct Mail a separate,
+private, platform-provisioned Organization capability enforced by PostgreSQL and mirrored by the
+application.
 
-## Clean authority
+## Authority
 
-The proof runs from an isolated worktree rooted at `40b075e`, without the protected Community
-Connect migration, test, or concurrency-harness changes. The checkout uses only committed content,
-gitignored public local runtime configuration, and transient local service-role injection. No
-credential is passed to Playwright, printed, persisted, or committed.
+`organization_direct_mail_entitlements` is private from all application roles. Internal users
+receive only an exact boolean for their active selected Organization. Explicit false authority
+always wins. Existing campaign evidence preserves legacy Direct Mail tenants only when no explicit
+row exists; a new campaign-free Organization remains disabled and cannot create its first Direct
+Mail resource through an authenticated RPC.
 
-The acceptance launcher now removes only its fixed `owner@example.com` identity and generated
-`onboarding-*@atlas-local.test` identities. It derives their local Organizations, deletes those
-Organizations' public rows and Organization-prefixed Artwork Storage objects, delegates Auth graph
-deletion to the Supabase Admin API, and verifies residue. Cleanup runs before provisioning and in
-`finally`, including focused, failed, and interrupted execution. Cold first-route compilation has
-a bounded 30-second smoke assertion rather than the default 5-second assumption.
+Authenticated Direct Mail entry points retain their accepted owners, signatures, search paths,
+replay ordering, stale behavior, and safe errors, with a selected-entitlement guard added at the
+database boundary. Existing Artwork storage predicates, Campaign raw reads, and Direct Mail Task
+relations align with the same authority. Client identity and Service delivery contracts remain
+independent.
 
-## Entitlement architecture
+## Application
 
-Client Operations is an optional general customer-eligible Atlas module whose availability remains
-platform-provisioned Organization authority. It is not private 304-only intellectual property and
-does not hide Atlas Core identity. Direct Mail requires a separate private Organization entitlement;
-role and assignment authority remain independent inside an entitled Organization.
+Navigation, Dashboard workflow loaders/actions/summaries, all Direct Mail route layouts, and each
+Direct Mail page's first awaited operation use the selected-Organization projection. Disabled
+routes render a coarse not-found result before child data loaders execute. Client, Service, and
+generic Task surfaces remain available, and disabled Direct Mail never creates a false complete-
+window healthy claim. The disposable local Owner is explicitly provisioned only by the loopback-
+guarded acceptance bootstrap.
 
 ## Acceptance
 
-The exact `40b075e` clean checkout passed ESLint, TypeScript, production build, 59 committed pgTAP
-files with 5,674 assertions, all five committed concurrency gates, and `git diff --check`. The
-initial Chromium run exposed one cold-compilation timeout after 13 other journeys passed. The repair
-passes 108 Vitest files with 3,152 tests and all 14 Chromium journeys. It leaves zero launcher
-identities and Organizations, and all 5,674 pgTAP assertions pass afterward without a reset.
+Focused database acceptance proves private authority, explicit disable precedence, selected-
+Organization switching, forged RPC denial, Client compatibility, Direct Mail Task filtering, and
+valid entitled mutation. Chromium acceptance proves Direct Mail discovery disappears and routes
+fail closed after switching to an unprovisioned Organization, then return after switching back.
+
+Final validation passed a clean database reset, all 60 pgTAP files with 5,694 assertions, all 109
+Vitest files with 3,161 tests, ESLint, TypeScript, production build, all five established
+concurrency gates, all 15 Chromium journeys, and `git diff --check`. The three concurrency
+harnesses that disable triggers now explicitly remove and verify Client and private-entitlement
+fixtures; the post-harness authoritative residue count is zero across Organizations, Clients,
+Client Operations entitlements, and Direct Mail entitlements.
 
 ## Next
 
-Implement the private Direct Mail Organization entitlement as a separate database and application
-boundary. Preserve existing Direct Mail data through evidence-based compatibility, deny all
-non-entitled navigation/routes/RPCs, and prove selected-Organization switching and unauthorized-role
-behavior without changing the general Client Operations module.
+Build guided Client onboarding and Service activation from accepted Client 360 and First-Use
+Readiness facts without introducing a persisted checklist or weakening controlled mutations.

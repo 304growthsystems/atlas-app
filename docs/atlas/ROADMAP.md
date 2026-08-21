@@ -58,12 +58,15 @@
   live authoritative derivation, and explicit materialized-work semantics.
 - Clean Checkout Acceptance Determinism with isolated committed-content proof, Auth-safe targeted
   fixture cleanup on every launcher path, cold-start tolerance, and post-browser pgTAP repeatability.
+- Private Direct Mail Entitlement V1 with private platform provisioning, exact selected-Organization
+  projection, explicit-disable precedence, evidence-compatible legacy activation, guarded RPC/raw
+  reads and Task relations, fail-closed discovery/routes/loaders, and real Organization-switch
+  acceptance independent from general Client Operations.
 
 ## Recommended next
 
-Add a separate private Direct Mail Organization entitlement without changing Client Operations'
-general-module meaning. Then build guided Client onboarding and Service activation from the
-accepted Client 360 facts and controlled mutations.
+Build guided Client onboarding and Service activation from the accepted Client 360 facts and
+controlled mutations without persisting a duplicate setup checklist.
 
 ## Later, not implied by the active milestone
 

@@ -4,10 +4,11 @@ import { cache } from "react";
 
 import { getCurrentContext } from "@/lib/auth";
 
-const ROW_KEYS = ["client_operations_enabled"] as const;
+const ROW_KEYS = ["client_operations_enabled", "direct_mail_enabled"] as const;
 
 export type WorkspaceModuleAccess = {
   clientOperations: boolean;
+  directMail: boolean;
 };
 
 export class ModuleAccessError extends Error {
@@ -25,10 +26,15 @@ function parseModuleAccess(value: unknown): WorkspaceModuleAccess {
   const row = value as Record<string, unknown>;
   if (keys.length !== ROW_KEYS.length
     || keys[0] !== ROW_KEYS[0]
-    || typeof row.client_operations_enabled !== "boolean") {
+    || keys[1] !== ROW_KEYS[1]
+    || typeof row.client_operations_enabled !== "boolean"
+    || typeof row.direct_mail_enabled !== "boolean") {
     throw new ModuleAccessError();
   }
-  return { clientOperations: row.client_operations_enabled };
+  return {
+    clientOperations: row.client_operations_enabled,
+    directMail: row.direct_mail_enabled,
+  };
 }
 
 export const loadWorkspaceModuleAccess = cache(

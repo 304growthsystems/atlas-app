@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { navigationItemsForRole } from "./navigation";
 
 describe("role-aware workspace navigation", () => {
-  const enabled = { clientOperations: true };
+  const enabled = { clientOperations: true, directMail: true };
 
   it.each(["owner", "administrator", "sales_manager", "salesperson", "finance"])(
     "includes Clients for %s",
@@ -25,7 +25,7 @@ describe("role-aware workspace navigation", () => {
 
   it("hides Clients from every role when the private entitlement is disabled", () => {
     for (const role of ["owner", "administrator", "sales_manager", "salesperson", "finance"]) {
-      expect(navigationItemsForRole(role, { clientOperations: false }).some(
+      expect(navigationItemsForRole(role, { clientOperations: false, directMail: true }).some(
         (item) => item.href === "/clients",
       )).toBe(false);
     }
@@ -40,6 +40,17 @@ describe("role-aware workspace navigation", () => {
       });
     },
   );
+
+  it("hides every Direct Mail destination when its private entitlement is disabled", () => {
+    const visibleHrefs = navigationItemsForRole("owner", {
+      clientOperations: true,
+      directMail: false,
+    }).map((item) => item.href);
+
+    expect(visibleHrefs).toEqual([
+      "/dashboard", "/clients", "/services", "/tasks", "/organizations/settings",
+    ]);
+  });
 
   it.each(["advertiser", "unknown"])(
     "does not expose Services to %s",

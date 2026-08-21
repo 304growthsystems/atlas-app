@@ -1,4 +1,5 @@
 import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { requireDirectMailAccess } from "@/components/application-shell/direct-mail-boundary";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { getCurrentContext } from "@/lib/auth";
@@ -6,6 +7,7 @@ import { loadAdvertisingReportMetrics, loadCampaignReportMetrics } from "@/lib/l
 import { formatCurrency } from "@/lib/money";
 
 export default async function ReportsPage() {
+	await requireDirectMailAccess();
   await getCurrentContext();
   const [advertising, campaigns] = await Promise.all([
     loadAdvertisingReportMetrics(),

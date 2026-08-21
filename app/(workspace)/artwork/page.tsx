@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { requireDirectMailAccess } from "@/components/application-shell/direct-mail-boundary";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ArtworkAssetIntakeRecovery } from "@/components/artwork/artwork-asset-intake-recovery";
 import { ArtworkAssetAccessControls } from "@/components/artwork/artwork-asset-access-controls";
@@ -26,6 +27,7 @@ export default async function ArtworkPage({
 }: {
   searchParams?: Promise<{ focus?: string | string[] }>;
 } = {}) {
+  await requireDirectMailAccess();
   const query = await searchParams;
   const { supabase, organizationId, membership } = await getCurrentContext();
   const workspace = await getArtworkWorkspace({ supabase, organizationId, membership });

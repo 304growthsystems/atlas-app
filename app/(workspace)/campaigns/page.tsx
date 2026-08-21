@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { requireDirectMailAccess } from "@/components/application-shell/direct-mail-boundary";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { getCurrentContext } from "@/lib/auth";
 import { ApplicationQueryError, requireQueryArrayData, requireQueryData } from "@/lib/query";
@@ -17,6 +18,7 @@ type CampaignsPageProps = {
 };
 
 export default async function Campaigns({ searchParams }: CampaignsPageProps) {
+  await requireDirectMailAccess();
   const query = searchParams ? await searchParams : {};
   const requestedOpportunityKey = typeof query.renewal === "string"
     && /^cc1_[0-9a-f]{64}$/u.test(query.renewal)

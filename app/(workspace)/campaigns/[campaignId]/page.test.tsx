@@ -25,6 +25,10 @@ const mocks = vi.hoisted(() => ({
   confirmSaleForm: vi.fn(),
 }));
 
+vi.mock("@/components/application-shell/direct-mail-boundary", () => ({
+  requireDirectMailAccess: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("./data", () => ({
   loadCampaignDetailPageData: mocks.loadCampaignDetailPageData,
 }));

@@ -33,7 +33,9 @@ test("an Auth-only user explicitly configures the first Organization timezone", 
   await expect(page.locator("header").getByRole("heading", { name: "Operations Command Center" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Primary navigation" })
     .getByRole("link", { name: "Organization Settings" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "No current attention required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No current attention required" })).toHaveCount(0);
+  await expect(page.getByText("No service attention items are visible for your role right now.")).toBeVisible();
+  await expect(page.getByText("No Task follow-up items are visible for your role right now.")).toBeVisible();
 
   await page.getByRole("navigation", { name: "Primary navigation" })
     .getByRole("link", { name: "Organization Settings" }).click();

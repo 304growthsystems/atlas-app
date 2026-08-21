@@ -1,4 +1,5 @@
 import { ApplicationHeader } from "@/components/application-shell/application-header";
+import { requireDirectMailAccess } from "@/components/application-shell/direct-mail-boundary";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { CreateProductionPackageForm } from "@/components/campaigns/create-production-package-form";
 import { ConfirmSaleForm } from "@/components/campaigns/confirm-sale-form";
@@ -54,6 +55,7 @@ export default async function CampaignDetail({
   params: Promise<{ campaignId: string }>;
   searchParams?: Promise<{ renewal?: string | string[] }>;
 }) {
+  await requireDirectMailAccess();
   const { campaignId } = await params;
   const query = searchParams ? await searchParams : {};
   const focusedOpportunityKey = typeof query.renewal === "string"

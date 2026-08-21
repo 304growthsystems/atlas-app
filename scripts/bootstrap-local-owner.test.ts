@@ -58,6 +58,7 @@ function repositoryFixture(overrides: Record<string, unknown> = {}) {
     ensureOwnerMembership: vi.fn().mockResolvedValue(membership),
     ensureProfile: vi.fn().mockResolvedValue(profile),
     ensureOrganizationTimezone: vi.fn().mockResolvedValue(organization),
+    ensureDirectMailEntitlement: vi.fn().mockResolvedValue({ enabled: true }),
     verifyCurrentContext: vi.fn().mockResolvedValue({ profile, membership, organization }),
   };
 }
@@ -179,6 +180,13 @@ describe("Owner bootstrap idempotency", () => {
     await ensureLocalOwner(repository);
     expect(repository.createAuthUser).not.toHaveBeenCalled();
     expect(repository.updateAuthUser).toHaveBeenCalledWith(user, LOCAL_OWNER);
+  });
+
+  it("explicitly provisions Direct Mail for the disposable local Organization", async () => {
+    const repository = repositoryFixture();
+    await ensureLocalOwner(repository);
+    expect(repository.ensureDirectMailEntitlement).toHaveBeenCalledOnce();
+    expect(repository.ensureDirectMailEntitlement).toHaveBeenCalledWith(organization.id);
   });
 
   it("leaves an existing Profile intact", async () => {

@@ -151,6 +151,10 @@ const cleanup = `
   delete from public.profiles where id=${quote(fixture.userId)}::uuid;
   delete from public.organization_memberships
   where user_id=${quote(fixture.userId)}::uuid;
+  delete from public.organization_direct_mail_entitlements
+  where organization_id=${quote(fixture.organizationId)}::uuid;
+  delete from public.organization_client_operations_entitlements
+  where organization_id=${quote(fixture.organizationId)}::uuid;
   delete from public.organizations where id=${quote(fixture.organizationId)}::uuid;
   delete from auth.users where id=${quote(fixture.userId)}::uuid;
   commit;
@@ -341,10 +345,12 @@ try {
         (select count(*) from public.organizations where id=${quote(fixture.organizationId)}::uuid),
         (select count(*) from public.service_definitions where organization_id=${quote(fixture.organizationId)}::uuid),
         (select count(*) from public.service_definition_operations where organization_id=${quote(fixture.organizationId)}::uuid),
-        (select count(*) from public.service_definition_events where organization_id=${quote(fixture.organizationId)}::uuid)
+        (select count(*) from public.service_definition_events where organization_id=${quote(fixture.organizationId)}::uuid),
+        (select count(*) from public.organization_direct_mail_entitlements where organization_id=${quote(fixture.organizationId)}::uuid),
+        (select count(*) from public.organization_client_operations_entitlements where organization_id=${quote(fixture.organizationId)}::uuid)
       );
     `);
-    if (residue !== "0|0|0|0|0") {
+    if (residue !== "0|0|0|0|0|0|0") {
       throw new Error(`Service Catalog concurrency cleanup left residue: ${residue}`);
     }
     console.log("PASS: Service Catalog concurrency fixture cleanup verified");

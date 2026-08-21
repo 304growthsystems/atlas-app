@@ -21,6 +21,10 @@ const mocks = vi.hoisted(() => ({
   confirmSaleForm: vi.fn(),
 }));
 
+vi.mock("@/components/application-shell/direct-mail-boundary", () => ({
+  requireDirectMailAccess: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/view-models/financial-management", () => ({
   loadFinancialManagementPageData: mocks.loadFinancialManagementPageData,
   loadPaymentNavigationFocus: mocks.loadPaymentNavigationFocus,

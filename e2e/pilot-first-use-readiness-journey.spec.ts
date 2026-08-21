@@ -188,7 +188,9 @@ test("builds an authoritative pilot foundation and completes its first recurrenc
   await expect(page.getByRole("button", { name: "Timezone saved" })).toBeVisible();
   await page.goto("/dashboard");
   await expect(page.getByText("1 of 5 configured", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "No current attention required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No current attention required" })).toHaveCount(0);
+  await expect(page.getByText("No service attention items are visible for your role right now.")).toBeVisible();
+  await expect(page.getByText("No Task follow-up items are visible for your role right now.")).toBeVisible();
 
   await page.goto("/services");
   await page.getByText("Add a Service", { exact: true }).click();

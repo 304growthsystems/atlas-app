@@ -361,6 +361,21 @@ export function createBootstrapRepository({ adminClient, userClient, queryDataba
       `, "Unable to confirm the local Atlas Organization timezone.");
     },
 
+    async ensureDirectMailEntitlement(organizationId) {
+      requireUuid(organizationId, "The local Atlas Organization identifier is invalid.");
+      return queryDatabase(`
+        with changed as (
+          insert into public.organization_direct_mail_entitlements(
+            organization_id, enabled
+          ) values (${sqlLiteral(organizationId)}::uuid, true)
+          on conflict(organization_id) do update set
+            enabled=true,
+            updated_at=pg_catalog.now()
+          returning enabled
+        ) select pg_catalog.row_to_json(changed)::text from changed;
+      `, "Unable to provision Direct Mail for the local Atlas Organization.");
+    },
+
     async ensureOwnerMembership(userId, organizationId, membership) {
       if (membership?.role === "owner" && membership.status === "active") return membership;
       requireUuid(userId, "The local Atlas Owner Auth identifier is invalid.");
@@ -515,6 +530,7 @@ export async function ensureLocalOwner(repository, identity = LOCAL_OWNER) {
     await repository.ensureProfile(user.id, organization.id, state.profile, identity);
   }
   await repository.ensureOrganizationTimezone(organization, identity.timezone);
+  await repository.ensureDirectMailEntitlement(organization.id);
   await repository.verifyCurrentContext(user.id, organization.id, identity.organizationName);
 
   return {

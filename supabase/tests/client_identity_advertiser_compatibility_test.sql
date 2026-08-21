@@ -91,6 +91,8 @@ insert into auth.users(id,email,encrypted_password,raw_user_meta_data,created_at
 insert into public.organizations(id,name) values
  ('a1200000-0000-4000-8000-000000000001','G1A A'),
  ('a1200000-0000-4000-8000-000000000002','G1A B');
+insert into public.organization_direct_mail_entitlements(organization_id,enabled)
+values ('a1200000-0000-4000-8000-000000000001',true);
 insert into public.organization_memberships(id,organization_id,user_id,role) values
  ('a1300000-0000-4000-8000-000000000001','a1200000-0000-4000-8000-000000000001','a1100000-0000-4000-8000-000000000001','owner'),
  ('a1300000-0000-4000-8000-000000000002','a1200000-0000-4000-8000-000000000001','a1100000-0000-4000-8000-000000000002','salesperson');
