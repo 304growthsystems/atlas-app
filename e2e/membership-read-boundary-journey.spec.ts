@@ -87,7 +87,10 @@ test("switches selected Organization through opaque self choices", async ({ page
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
-  await page.goto("/organizations/select");
+  const selectedOrganization = page.getByRole("region", { name: "Selected organization" });
+  await expect(selectedOrganization).toContainText(PRIMARY_ORGANIZATION_NAME);
+  await selectedOrganization.getByRole("link", { name: "Switch organization" }).click();
+  await expect(page).toHaveURL(/\/organizations\/select$/);
   const selector = page.getByLabel("Organization");
   await expect(selector).toContainText(PRIMARY_ORGANIZATION_NAME);
   await expect(selector).toContainText(SECONDARY_ORGANIZATION_NAME);
@@ -105,6 +108,13 @@ test("switches selected Organization through opaque self choices", async ({ page
   await selector.selectOption({ label: SECONDARY_ORGANIZATION_NAME });
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("region", { name: "Selected organization" }))
+    .toContainText(SECONDARY_ORGANIZATION_NAME);
+  const selectedMarkup = await page.content();
+  expect(selectedMarkup).not.toContain(primaryOrganizationId);
+  expect(selectedMarkup).not.toContain(primaryMembershipId);
+  expect(selectedMarkup).not.toContain(SECONDARY_ORGANIZATION_ID);
+  expect(selectedMarkup).not.toContain(SECONDARY_MEMBERSHIP_ID);
   expect(runSql(`
     select organization.name
     from public.profiles as profile
@@ -114,10 +124,15 @@ test("switches selected Organization through opaque self choices", async ({ page
     where actor.email='${OWNER_EMAIL}';
   `)).toBe(SECONDARY_ORGANIZATION_NAME);
 
-  await page.goto("/organizations/select");
+  await page.getByRole("region", { name: "Selected organization" })
+    .getByRole("link", { name: "Switch organization" })
+    .click();
+  await expect(page).toHaveURL(/\/organizations\/select$/);
   await page.getByLabel("Organization").selectOption({ label: PRIMARY_ORGANIZATION_NAME });
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("region", { name: "Selected organization" }))
+    .toContainText(PRIMARY_ORGANIZATION_NAME);
   expect(runSql(`
     select organization.name
     from public.profiles as profile

@@ -15,7 +15,7 @@ transcript or duplicate changelog.
 - Membership boundary milestone: `3bd85db feat: harden membership read boundary`.
 - Reservation concurrency milestone: `29587be fix: align reservation concurrency acceptance`.
 - Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
-- Current milestone: [Controlled Pilot First-Use Readiness V1](ACTIVE_MILESTONE.md), completed by the
+- Current milestone: [Selected-Organization Context V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -64,6 +64,20 @@ other internal roles receive only coarse configured-or-administrator-required st
 roles fail closed. This contract is not persisted and does not redefine Command Center attention
 health. Membership invitation, role mutation, removal/history, first-Administrator continuity,
 and ownership transfer remain parked pending explicit product/security decisions.
+
+Selected-Organization Context now keeps the role-safe current Organization name visible throughout
+the workspace and exposes the accepted fixed chooser route through ordinary navigation. It adds no
+browser authority: Organization choices remain internal-role-only opaque keys, PostgreSQL still
+revalidates selection, and external roles never enter the shell. The real Membership-boundary
+journey now switches from the Dashboard in both directions, observes the authoritative shell update,
+proves UUID absence, and retains dynamic fixture cleanup.
+
+Selected-context milestone validation passed 29 focused component/projection tests, all 103 Vitest
+files with 3,120 tests, ESLint, TypeScript, production build, the focused Membership-boundary
+journey, all 14 accepted Chromium journeys, and `git diff --check`. The change adds no migration or
+database contract, so the immediately preceding clean committed 57-file/5,628-assertion pgTAP and
+five-suite concurrency evidence remains the authoritative database baseline for this shell-only
+milestone.
 
 Completed Campaign history now produces a derived, role-scoped renewal signal and one deliberate
 path to a new lineage-bound `renewal_due` Opportunity. Candidate state is not persisted, prior
@@ -157,6 +171,9 @@ functions. Their selected-Organization and role checks remain intact. Retirement
 coordinated forward migration with the protected Community workstream; do not remove or weaken
 them independently.
 
-The next autonomous starting point is the post-readiness controlled-pilot blocker audit. Prefer an
-independent configuration or local health gap supported by repository evidence; do not enter parked
-Membership policy, deployment, real customer data, or generic onboarding work.
+The next autonomous starting point is local acceptance fixture lifecycle ownership. The launcher
+creates a random first-run Auth identity before its current child-process cleanup scope, and the
+onboarding journey can create an Organization graph without launcher-owned teardown. Add idempotent
+cleanup after success, Playwright/server failure, focused runs, and interruption, then prove zero
+residue without exposing credentials or identifiers. Do not broaden this into production health,
+deployment, Membership policy, real customer data, or generic onboarding work.

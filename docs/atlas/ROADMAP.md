@@ -46,12 +46,15 @@
 - Controlled Pilot First-Use Readiness V1 with a derived five-fact setup projection, detailed
   Owner/Administrator guidance, coarse internal-role blockers, external denial, no persisted
   checklist state, and a real blank-Organization-to-recurring-Service browser journey.
+- Selected-Organization Context V1 with a continuously visible role-safe workspace name, a fixed
+  discoverable path to the opaque self-only chooser, unchanged PostgreSQL authority, and real
+  multi-Organization switch acceptance without identifier leakage.
 
 ## Recommended next
 
-Audit the remaining controlled-pilot blockers after first-use readiness. Prioritize one independent
-configuration-integrity or local operator-health gap supported by existing policy; do not manufacture
-work or enter parked Membership lifecycle decisions.
+Make local acceptance fixtures launcher-owned and residue-free. Teardown must cover the random
+first-run Auth identity and any Organization graph created by onboarding after success, failure,
+focused runs, or interruption, while preserving loopback enforcement and transient secret handling.
 
 ## Later, not implied by the active milestone
 

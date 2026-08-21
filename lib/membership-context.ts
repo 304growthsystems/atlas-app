@@ -35,7 +35,7 @@ export type CurrentMembershipContext = {
   };
 };
 
-const UNSAFE_PRESENTATION = /[<>\u0000-\u001f\u007f-\u009f]/u;
+const UNSAFE_PRESENTATION = /[<>\u0000-\u001f\u007f-\u009f]|\p{Cf}/u;
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
 const INTERNAL_TOKEN = /(?:org1_[0-9a-f]{64}|[0-9a-f]{64}|organization_id|membership_id|profile_id|user_id|operation_id|storage\/|artwork-assets\/|artwork-intakes\/)/iu;
 

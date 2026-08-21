@@ -60,6 +60,31 @@ describe("Membership context projections", () => {
   });
 
   it.each([
+    ["  Atlas Pilot  ", "Atlas Pilot"],
+    ["\uff21tlas", "Atlas"],
+    ["<unsafe>", "Organization"],
+    [organizationId, "Organization"],
+    [`org1_${"b".repeat(64)}`, "Organization"],
+    ["private@example.com", "Organization"],
+    ["organization_id", "Organization"],
+    ["x".repeat(161), "Organization"],
+    ["unsafe\u0000name", "Organization"],
+    ["unsafe\u202ename", "Organization"],
+    ["unsafe\u2066name", "Organization"],
+    ["unsafe\u200bname", "Organization"],
+  ])("normalizes or redacts selected Organization presentation safely", async (name, expected) => {
+    const row = {
+      membership_id: membershipId,
+      organization_id: organizationId,
+      organization_name: name,
+      membership_role: "owner",
+      membership_status: "active",
+    };
+    const context = await loadCurrentMembershipContext(client([row]));
+    expect(context?.organizations.name).toBe(expected);
+  });
+
+  it.each([
     ["  Cafe\u0301  ", "Café"],
     ["<unsafe>", "Organization 1"],
     [organizationId, "Organization 1"],

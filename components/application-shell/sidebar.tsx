@@ -1,7 +1,15 @@
+import Link from "next/link";
+
 import { SidebarNavigation } from "./sidebar-navigation";
 import { signout } from "@/app/actions";
 
-export function Sidebar({ role }: { role: string }) {
+export function Sidebar({
+  organizationName,
+  role,
+}: {
+  organizationName: string;
+  role: string;
+}) {
   return (
     <aside className="bg-slate-950 px-5 py-6 text-white">
       <div className="flex items-center gap-3 border-b border-white/10 pb-6">
@@ -13,6 +21,21 @@ export function Sidebar({ role }: { role: string }) {
           <p className="text-xs text-slate-400">Campaign Operating System</p>
         </div>
       </div>
+
+      <section aria-label="Selected organization" className="mt-5 rounded-xl border border-white/10 bg-white/5 p-3">
+        <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-slate-400">
+          Selected organization
+        </p>
+        <p className="mt-1 break-words text-sm font-semibold text-white [overflow-wrap:anywhere]">
+          {organizationName}
+        </p>
+        <Link
+          href="/organizations/select"
+          className="mt-2 inline-block text-xs font-bold text-amber-300 hover:text-amber-200"
+        >
+          Switch organization
+        </Link>
+      </section>
 
       <SidebarNavigation role={role} />
 
