@@ -32,12 +32,12 @@ export function navigationItemsForRole(
       return false;
     }
     if (item.href === "/clients") {
-      return moduleAccess.clientOperations
-        && ["owner", "administrator", "sales_manager", "salesperson", "finance"]
+      return ["owner", "administrator", "sales_manager", "salesperson", "finance"]
         .includes(role);
     }
     if (item.href === "/services") {
-      return ["owner", "administrator", "sales_manager", "salesperson", "designer", "finance"]
+      return moduleAccess.clientOperations
+        && ["owner", "administrator", "sales_manager", "salesperson", "designer", "finance"]
         .includes(role);
     }
     if (item.href === "/organizations/settings") {

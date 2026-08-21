@@ -1,46 +1,34 @@
-# Active Milestone: Guided Client Service Onboarding
+# Active Milestone: Client Core Boundary Split V1
 
 Status: completed by the milestone commit containing this document.
 
 ## Objective
 
-Give authorized Client operators one guided path from an established Client relationship to real
-Service delivery work by composing accepted Client, Service Catalog, Client Service, Obligation,
-Occurrence, Command Center, and Client 360 capabilities.
+Make Client identity, account ownership, Contacts, Locations, and safe Client 360 relationship
+context available to every authorized internal Organization without requiring optional Service
+Delivery.
 
 ## Authority
 
-The guide persists no checklist, stage, completion flag, or alternate workflow state. Its five
-stages are derived on every request from selected-Organization PostgreSQL read models: primary
-Contact and Location, a current Client Service, an Active Client Service, an Active Obligation,
-and a materialized open Occurrence. Existing transactional commands remain authoritative for every
-mutation, including role checks, selected-Organization resolution, replay, stale-state behavior,
-and safe error projection.
+PostgreSQL still resolves the authenticated user's active selected Organization and role for every
+Client Core command and read. The `client_operations` entitlement now controls only Service
+Catalog, Client Services, obligations, occurrences, guided onboarding, Service attention, and
+service-linked Tasks. Direct Mail retains its independent private entitlement.
 
 ## Application
 
-Owner, Administrator, and Sales Manager roles with an operational Client 360 projection receive a
-discoverable per-Client onboarding route. The guide creates relationship context, assigns an active
-catalog Service, sets an eligible delivery owner, activates the Client Service, defines and
-activates delivery cadence, and explicitly materializes first work. Activation surfaces omit
-pause, end, and retirement controls so onboarding cannot accidentally perform terminal operations.
-Unsupported roles, invalid locators, inaccessible Clients, and failed authoritative reads resolve
-to the existing coarse not-found boundary.
-
-Zero Occurrences remains a materialization fact, never a health or automation claim. Completion
-links operators to the Command Center and Client 360, where the same authoritative evidence is
-visible without UUID disclosure.
+Clients remains available to accepted roles when Service Delivery is disabled. Client detail
+composes Core reads only, omits Service sections and onboarding actions, and renders relationship
+readiness without manufacturing zero-valued Service facts. Service routes fail through the coarse
+not-found boundary.
 
 ## Acceptance
 
-Focused component and route coverage proves stage derivation, role gating, coarse failures, and
-activation-only control composition. A dedicated Chromium journey creates an isolated Organization,
-Service Definition, Client, primary Contact and Location, active Client Service, weekly Obligation,
-and materialized Occurrences, then verifies Command Center and Client 360 agreement and tenant-safe
-fixture cleanup.
+Database, application, and Chromium coverage proves Core access without the module, nullable
+unavailable Service facts, selected-Organization switching, forged Service denial, service-linked
+Task filtering, and unchanged Direct Mail authority.
 
 ## Next
 
-Build Client Requests and approvals as an Organization-scoped capability with deliberate ownership,
-status transitions, attention, and replay-safe commands. Reuse Client 360 and Human Tasks where
-their accepted contracts fit; do not infer client-facing identity or external access.
+Build Client Requests and approvals as a distinct Organization-scoped aggregate with authoritative
+lifecycle, sensitivity, ownership, attention, immutable evidence, and optional Task handoff.

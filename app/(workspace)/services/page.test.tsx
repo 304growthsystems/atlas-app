@@ -80,11 +80,11 @@ describe("Service Catalog page", () => {
     expect(screen.queryByRole("link", { name: "Retired" })).toBeNull();
   });
 
-  it("removes the Client assignment destination when Client Operations is disabled", async () => {
+  it("fails closed before catalog reads when Service Delivery is disabled", async () => {
     mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({ clientOperations: false, directMail: true });
-    render(await ServicesPage({ searchParams: Promise.resolve({}) }));
-    expect(screen.queryByRole("link", { name: "Assign from Clients" })).toBeNull();
-    expect(screen.getByRole("heading", { level: 2, name: "Website Care" })).not.toBeNull();
+    await expect(ServicesPage({ searchParams: Promise.resolve({}) }))
+      .rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.load).not.toHaveBeenCalled();
   });
 
   it("fails closed for external roles before loading catalog data", async () => {

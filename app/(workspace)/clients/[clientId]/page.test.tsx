@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   loadClientLocations: vi.fn(),
   loadClientServices: vi.fn(),
   loadServiceCatalog: vi.fn(),
+  loadWorkspaceModuleAccess: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
@@ -31,6 +32,9 @@ vi.mock("@/lib/client-resources", () => ({
 }));
 vi.mock("@/lib/client-services", () => ({ loadClientServices: mocks.loadClientServices }));
 vi.mock("@/lib/service-definitions", () => ({ loadServiceCatalog: mocks.loadServiceCatalog }));
+vi.mock("@/lib/module-entitlements", () => ({
+  loadWorkspaceModuleAccess: mocks.loadWorkspaceModuleAccess,
+}));
 vi.mock("@/components/clients/administration-controls", () => ({
   ClientSummaryControls: ({ client }: { client: { canEdit: boolean; canAssignOwner: boolean; canArchive: boolean } }) =>
     client.canEdit || client.canAssignOwner || client.canArchive ? <div>Client administration</div> : null,
@@ -117,9 +121,14 @@ async function renderPage(options: { clientId?: string; services?: string } = {}
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCurrentContext.mockResolvedValue({ membership: { role: "owner" } });
+  mocks.loadWorkspaceModuleAccess.mockResolvedValue({
+    clientOperations: true,
+    directMail: false,
+  });
   mocks.loadClient.mockResolvedValue(client);
   mocks.loadClient360Summary.mockResolvedValue({
     projection: "operational",
+    serviceDeliveryEnabled: true,
     hasPrimaryContact: true,
     hasPrimaryLocation: true,
     currentServiceCount: 2,
@@ -186,6 +195,7 @@ describe("Client detail workspace", () => {
     mocks.loadClientLocations.mockResolvedValue([{ ...location, canEdit: false, canDelete: false }]);
     mocks.loadClient360Summary.mockResolvedValue({
       projection: "commercial",
+      serviceDeliveryEnabled: true,
       hasPrimaryContact: null,
       hasPrimaryLocation: null,
       currentServiceCount: 2,
@@ -214,6 +224,32 @@ describe("Client detail workspace", () => {
     const html = await renderPage();
     expect(html).toContain("Smith Plumbing");
     expect(mocks.loadClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Client Core visible without loading or rendering Service Delivery", async () => {
+    mocks.loadWorkspaceModuleAccess.mockResolvedValue({
+      clientOperations: false,
+      directMail: true,
+    });
+    mocks.loadClient360Summary.mockResolvedValue({
+      projection: "operational",
+      serviceDeliveryEnabled: false,
+      hasPrimaryContact: true,
+      hasPrimaryLocation: true,
+      currentServiceCount: null,
+      activeServiceCount: null,
+      activeObligationCount: null,
+      openOccurrenceCount: null,
+    });
+    const html = await renderPage();
+    expect(html).toContain("Smith Plumbing");
+    expect(html).toContain("Contacts");
+    expect(html).toContain("Locations");
+    expect(html).not.toContain("Guide Service onboarding");
+    expect(html).not.toContain("Current Services");
+    expect(html).not.toContain("Services visible");
+    expect(mocks.loadClientServices).not.toHaveBeenCalled();
+    expect(mocks.loadServiceCatalog).not.toHaveBeenCalled();
   });
 
   it("denies Designer and malformed route IDs before entity reads", async () => {

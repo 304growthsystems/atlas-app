@@ -10,7 +10,7 @@ select is(
   pg_catalog.pg_get_function_result(
     'public.get_client_360_summary(uuid,uuid)'::regprocedure
   ),
-  'TABLE(projection text, has_primary_contact boolean, has_primary_location boolean, current_service_count integer, active_service_count integer, active_obligation_count integer, open_occurrence_count integer)',
+  'TABLE(projection text, service_delivery_enabled boolean, has_primary_contact boolean, has_primary_location boolean, current_service_count integer, active_service_count integer, active_obligation_count integer, open_occurrence_count integer)',
   'Client 360 result shape is exact and identifier-free'
 );
 select ok((
@@ -166,7 +166,7 @@ select results_eq(
     'e9200000-0000-4000-8000-000000000001',
     'e9400000-0000-4000-8000-000000000001'
   )$$,
-  $$values ('operational'::text, true, true, 3, 1, 2, 2)$$,
+  $$values ('operational'::text, true, true, true, 3, 1, 2, 2)$$,
   'Owner receives current relationship and active delivery facts only'
 );
 select ok((
@@ -198,7 +198,7 @@ select results_eq(
     'e9200000-0000-4000-8000-000000000001',
     'e9400000-0000-4000-8000-000000000001'
   )$$,
-  $$values ('commercial'::text, null::boolean, null::boolean, 3, 1, null::integer, null::integer)$$,
+  $$values ('commercial'::text, true, null::boolean, null::boolean, 3, 1, null::integer, null::integer)$$,
   'Finance receives Service counts but no relationship or delivery-detail oracle'
 );
 reset role;
@@ -210,7 +210,7 @@ select results_eq(
     'e9200000-0000-4000-8000-000000000001',
     'e9400000-0000-4000-8000-000000000001'
   )$$,
-  $$values ('operational'::text, true, true, 3, 1, 2, 2)$$,
+  $$values ('operational'::text, true, true, true, 3, 1, 2, 2)$$,
   'assigned Salesperson receives the accepted operational projection'
 );
 select is((
@@ -289,13 +289,16 @@ set enabled = false
 where organization_id = 'e9200000-0000-4000-8000-000000000001';
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'e9100000-0000-4000-8000-000000000001', true);
-select throws_ok(
+select results_eq(
   $$select * from public.get_client_360_summary(
     'e9200000-0000-4000-8000-000000000001',
     'e9400000-0000-4000-8000-000000000001'
   )$$,
-  '42501', 'NOT_AUTHORIZED',
-  'Client 360 rechecks private module authority'
+  $$values (
+    'operational'::text, false, false, true,
+    null::integer, null::integer, null::integer, null::integer
+  )$$,
+  'Client 360 keeps Core facts and withholds unavailable Service Delivery facts'
 );
 reset role;
 

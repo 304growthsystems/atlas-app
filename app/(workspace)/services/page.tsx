@@ -59,7 +59,7 @@ export default async function ServicesPage({
     searchParams,
     loadWorkspaceModuleAccess(),
   ]);
-  if (!isInternalRole(membership.role)) notFound();
+  if (!isInternalRole(membership.role) || !moduleAccess.clientOperations) notFound();
   const requestedScope = resolveScope(query.status);
   const options = scopeOptions(membership.role);
   const scope = options.some((option) => option.value === requestedScope)
@@ -95,7 +95,7 @@ export default async function ServicesPage({
           definitions={definitions}
           canCreate={canManageFirstSlice(membership.role)}
           canAssignClients={
-            moduleAccess.clientOperations && canManageFirstSlice(membership.role)
+            canManageFirstSlice(membership.role)
           }
         />
       </PageContainer>

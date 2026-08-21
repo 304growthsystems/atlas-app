@@ -7,6 +7,7 @@ describe("Client 360 summary presentation", () => {
   it("shows operational facts with explicit materialization semantics", () => {
     const html = renderToStaticMarkup(<Client360SummaryPanel summary={{
       projection: "operational",
+      serviceDeliveryEnabled: true,
       hasPrimaryContact: false,
       hasPrimaryLocation: true,
       currentServiceCount: 2,
@@ -25,6 +26,7 @@ describe("Client 360 summary presentation", () => {
   it("withholds relationship and delivery facts from the commercial projection", () => {
     const html = renderToStaticMarkup(<Client360SummaryPanel summary={{
       projection: "commercial",
+      serviceDeliveryEnabled: true,
       hasPrimaryContact: null,
       hasPrimaryLocation: null,
       currentServiceCount: 2,
@@ -37,5 +39,23 @@ describe("Client 360 summary presentation", () => {
     expect(html).not.toContain("Relationship setup");
     expect(html).not.toContain("Active Obligations");
     expect(html).not.toContain("Tracked open Occurrences");
+  });
+
+  it("shows Client Core facts without rendering unavailable Service claims", () => {
+    const html = renderToStaticMarkup(<Client360SummaryPanel summary={{
+      projection: "operational",
+      serviceDeliveryEnabled: false,
+      hasPrimaryContact: true,
+      hasPrimaryLocation: false,
+      currentServiceCount: null,
+      activeServiceCount: null,
+      activeObligationCount: null,
+      openOccurrenceCount: null,
+    }} />);
+    expect(html).toContain("Client Core relationship facts");
+    expect(html).toContain("Primary location needed");
+    expect(html).toContain("no service health is inferred");
+    expect(html).not.toContain("Current Services");
+    expect(html).not.toContain("Active Obligations");
   });
 });

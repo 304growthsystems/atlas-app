@@ -23,11 +23,11 @@ describe("role-aware workspace navigation", () => {
     },
   );
 
-  it("hides Clients from every role when the private entitlement is disabled", () => {
+  it("keeps Client Core visible when Service Delivery is disabled", () => {
     for (const role of ["owner", "administrator", "sales_manager", "salesperson", "finance"]) {
       expect(navigationItemsForRole(role, { clientOperations: false, directMail: true }).some(
         (item) => item.href === "/clients",
-      )).toBe(false);
+      )).toBe(true);
     }
   });
 
@@ -40,6 +40,13 @@ describe("role-aware workspace navigation", () => {
       });
     },
   );
+
+  it("hides Service Delivery navigation when its entitlement is disabled", () => {
+    expect(navigationItemsForRole("owner", {
+      clientOperations: false,
+      directMail: true,
+    }).some((item) => item.href === "/services")).toBe(false);
+  });
 
   it("hides every Direct Mail destination when its private entitlement is disabled", () => {
     const visibleHrefs = navigationItemsForRole("owner", {

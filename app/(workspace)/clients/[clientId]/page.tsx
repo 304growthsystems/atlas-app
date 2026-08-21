@@ -37,6 +37,7 @@ import {
   type ClientContactPurpose,
   type ClientLocationPurpose,
 } from "@/lib/client-resources";
+import { loadWorkspaceModuleAccess } from "@/lib/module-entitlements";
 import { ApplicationQueryError } from "@/lib/query";
 import { canAccessClientWorkspace, canManageFirstSlice } from "@/lib/security";
 import { loadServiceCatalog } from "@/lib/service-definitions";
@@ -65,15 +66,17 @@ export default async function ClientDetailPage({ params, searchParams }: {
   params: Promise<{ clientId: string }>;
   searchParams: Promise<{ services?: string | string[] }>;
 }) {
-  const [{ clientId }, query, { membership }] = await Promise.all([
+  const [{ clientId }, query, { membership }, moduleAccess] = await Promise.all([
     params,
     searchParams,
     getCurrentContext(),
+    loadWorkspaceModuleAccess(),
   ]);
   if (!isCanonicalUuid(clientId)
     || !canAccessClientWorkspace(membership.role)) notFound();
   const serviceScope = resolveServiceScope(query.services);
   const canManageResources = canManageFirstSlice(membership.role);
+  const serviceDeliveryEnabled = moduleAccess.clientOperations;
 
   let result;
   try {
@@ -82,9 +85,13 @@ export default async function ClientDetailPage({ params, searchParams }: {
       loadClient360Summary(clientId),
       loadClientContacts(clientId),
       loadClientLocations(clientId),
-      loadClientServices(clientId, serviceScope),
+      serviceDeliveryEnabled
+        ? loadClientServices(clientId, serviceScope)
+        : Promise.resolve([]),
       canManageResources ? loadClientAccountOwnerOptions() : Promise.resolve([]),
-      canManageResources ? loadServiceCatalog("active") : Promise.resolve([]),
+      serviceDeliveryEnabled && canManageResources
+        ? loadServiceCatalog("active")
+        : Promise.resolve([]),
     ]);
   } catch (error) {
     if (error instanceof ApplicationQueryError) notFound();
@@ -99,7 +106,8 @@ export default async function ClientDetailPage({ params, searchParams }: {
     ownerOptions,
     serviceDefinitions,
   ] = result;
-  if (!client || !client360) notFound();
+  if (!client || !client360
+    || client360.serviceDeliveryEnabled !== serviceDeliveryEnabled) notFound();
   const presentedContacts = orderContactsForPresentation(contacts);
   const presentedLocations = orderLocationsForPresentation(locations);
 
@@ -107,8 +115,10 @@ export default async function ClientDetailPage({ params, searchParams }: {
     <>
       <ApplicationHeader
         title={client.name}
-        eyebrow="Client operations"
-        actions={canManageResources && client360.projection === "operational" ? [{
+        eyebrow="Client 360"
+        actions={serviceDeliveryEnabled
+          && canManageResources
+          && client360.projection === "operational" ? [{
           label: "Guide Service onboarding",
           variant: "primary",
           href: `/clients/${clientId}/onboarding`,
@@ -204,7 +214,8 @@ export default async function ClientDetailPage({ params, searchParams }: {
           ) : <EmptyState>No locations are currently recorded.</EmptyState>}
         </section>
 
-        <section aria-labelledby="services-heading" className="space-y-4">
+        {serviceDeliveryEnabled ? (
+          <section aria-labelledby="services-heading" className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 id="services-heading" className="text-xl font-bold">Services</h2>
@@ -254,7 +265,8 @@ export default async function ClientDetailPage({ params, searchParams }: {
               ))}
             </div>
           ) : <EmptyState>No Client Services are visible in this view.</EmptyState>}
-        </section>
+          </section>
+        ) : null}
       </PageContainer>
     </>
   );

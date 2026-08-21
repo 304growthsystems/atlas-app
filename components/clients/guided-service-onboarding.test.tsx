@@ -85,6 +85,7 @@ describe("guided Client Service onboarding", () => {
       clientId={clientId}
       summary={{
         projection: "operational",
+        serviceDeliveryEnabled: true,
         hasPrimaryContact: false,
         hasPrimaryLocation: false,
         currentServiceCount: 1,
@@ -126,6 +127,7 @@ describe("guided Client Service onboarding", () => {
       clientId={clientId}
       summary={{
         projection: "operational",
+        serviceDeliveryEnabled: true,
         hasPrimaryContact: true,
         hasPrimaryLocation: true,
         currentServiceCount: 1,
@@ -149,6 +151,7 @@ describe("guided Client Service onboarding", () => {
       clientId={clientId}
       summary={{
         projection: "operational",
+        serviceDeliveryEnabled: true,
         hasPrimaryContact: true,
         hasPrimaryLocation: true,
         currentServiceCount: 1,
@@ -172,6 +175,7 @@ describe("guided Client Service onboarding", () => {
       clientId={clientId}
       summary={{
         projection: "operational",
+        serviceDeliveryEnabled: true,
         hasPrimaryContact: true,
         hasPrimaryLocation: true,
         currentServiceCount: 1,

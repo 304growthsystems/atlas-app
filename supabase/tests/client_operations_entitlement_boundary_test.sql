@@ -69,8 +69,8 @@ select ok(not pg_catalog.has_function_privilege(
 select ok(
   pg_catalog.pg_get_functiondef(
     'public.resolve_client_actor_context(uuid)'::regprocedure
-  ) like '%organization_client_operations_entitlements%',
-  'Client identity and resource authority checks the private entitlement'
+  ) not like '%organization_client_operations_entitlements%',
+  'Client Core authority is independent from the Service Delivery entitlement'
 );
 select ok(
   pg_catalog.pg_get_functiondef(
@@ -115,6 +115,14 @@ insert into public.profiles(
   'd9200000-0000-4000-8000-000000000001', 'active'
 );
 
+insert into public.clients(
+  id, organization_id, name, normalized_name, status
+) values (
+  'd9400000-0000-4000-8000-000000000001',
+  'd9200000-0000-4000-8000-000000000001',
+  'Core Client', 'core client', 'active'
+);
+
 set local role authenticated;
 select set_config(
   'request.jwt.claim.sub', 'd9100000-0000-4000-8000-000000000001', true
@@ -154,12 +162,12 @@ select results_eq(
   $$values (false, false)$$,
   'disabled entitlement is projected without revealing private table context'
 );
-select throws_ok(
-  $$select * from public.get_clients(
+select is((
+  select pg_catalog.count(*) from public.get_clients(
     'd9200000-0000-4000-8000-000000000001'
-  )$$,
-  '42501', 'NOT_AUTHORIZED',
-  'disabled entitlement denies Client identity and resource authority'
+  )
+), 1::bigint,
+  'disabled Service Delivery still permits selected-Organization Client Core reads'
 );
 select throws_ok(
   $$select * from public.get_client_services(
@@ -184,12 +192,12 @@ select results_eq(
   $$values (false, false)$$,
   'missing private authority fails closed'
 );
-select throws_ok(
-  $$select * from public.get_clients(
+select is((
+  select pg_catalog.count(*) from public.get_clients(
     'd9200000-0000-4000-8000-000000000001'
-  )$$,
-  '42501', 'NOT_AUTHORIZED',
-  'missing private authority denies Client access'
+  )
+), 1::bigint,
+  'missing Service Delivery authority still permits Client Core access'
 );
 
 reset role;

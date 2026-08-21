@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(), loadClient: vi.fn(), loadSummary: vi.fn(),
   loadServices: vi.fn(), loadOwnerOptions: vi.fn(), loadCatalog: vi.fn(),
   loadObligations: vi.fn(), guided: vi.fn(),
+  loadWorkspaceModuleAccess: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
@@ -16,6 +17,9 @@ vi.mock("@/lib/client-360", () => ({ loadClient360Summary: mocks.loadSummary }))
 vi.mock("@/lib/client-services", () => ({
   loadClientServices: mocks.loadServices,
   loadClientServiceOwnerOptions: mocks.loadOwnerOptions,
+}));
+vi.mock("@/lib/module-entitlements", () => ({
+  loadWorkspaceModuleAccess: mocks.loadWorkspaceModuleAccess,
 }));
 vi.mock("@/lib/service-definitions", () => ({ loadServiceCatalog: mocks.loadCatalog }));
 vi.mock("@/lib/service-obligations", () => ({ loadServiceObligations: mocks.loadObligations }));
@@ -34,6 +38,7 @@ const serviceId = "61000000-0000-4000-8000-000000000001";
 const service = { clientServiceId: serviceId };
 const summary = {
   projection: "operational",
+  serviceDeliveryEnabled: true,
   hasPrimaryContact: false,
   hasPrimaryLocation: false,
   currentServiceCount: 1,
@@ -51,6 +56,10 @@ async function renderPage(id = clientId) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCurrentContext.mockResolvedValue({ membership: { role: "owner" } });
+  mocks.loadWorkspaceModuleAccess.mockResolvedValue({
+    clientOperations: true,
+    directMail: false,
+  });
   mocks.loadClient.mockResolvedValue({ clientId, name: "Fictional Client" });
   mocks.loadSummary.mockResolvedValue(summary);
   mocks.loadServices.mockResolvedValue([service]);
@@ -94,6 +103,16 @@ describe("Client Service onboarding page", () => {
     mocks.getCurrentContext.mockResolvedValue({ membership: { role: "salesperson" } });
     await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.loadClient).not.toHaveBeenCalled();
+  });
+
+  it("fails closed before Service reads when Service Delivery is disabled", async () => {
+    mocks.loadWorkspaceModuleAccess.mockResolvedValue({
+      clientOperations: false,
+      directMail: true,
+    });
+    await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.loadClient).not.toHaveBeenCalled();
+    expect(mocks.loadServices).not.toHaveBeenCalled();
   });
 
   it("coarsens missing Clients and non-operational projections", async () => {

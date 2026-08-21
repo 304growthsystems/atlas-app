@@ -13,6 +13,7 @@ function CountCard({ label, value }: { label: string; value: number }) {
 
 export function Client360SummaryPanel({ summary }: { summary: Client360Summary }) {
   const operational = summary.projection === "operational";
+  const serviceDelivery = summary.serviceDeliveryEnabled;
   return (
     <section aria-labelledby="client-360-heading" className="overflow-hidden rounded-2xl border border-slate-300 bg-slate-50 shadow-sm">
       <div className="border-b border-slate-200 bg-slate-950 p-5 text-white">
@@ -20,8 +21,12 @@ export function Client360SummaryPanel({ summary }: { summary: Client360Summary }
         <h2 id="client-360-heading" className="mt-1 text-2xl font-black tracking-tight">Client 360</h2>
         <p className="mt-1 max-w-3xl text-sm text-slate-300">
           {operational
-            ? "Authoritative relationship and Service delivery facts for this Client."
-            : "Authoritative commercial Service facts available to your role."}
+            ? serviceDelivery
+              ? "Authoritative relationship and Service delivery facts for this Client."
+              : "Authoritative Client Core relationship facts for this Client."
+            : serviceDelivery
+              ? "Authoritative commercial Service facts available to your role."
+              : "Client Core access is available; relationship details are withheld from this role."}
         </p>
       </div>
       <div className={`grid gap-3 p-4 sm:p-5 ${operational ? "sm:grid-cols-2 xl:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -39,9 +44,13 @@ export function Client360SummaryPanel({ summary }: { summary: Client360Summary }
             </p>
           </article>
         ) : null}
-        <CountCard label="Current Services" value={summary.currentServiceCount} />
-        <CountCard label="Active Services" value={summary.activeServiceCount} />
-        {operational ? (
+        {serviceDelivery ? (
+          <>
+            <CountCard label="Current Services" value={summary.currentServiceCount!} />
+            <CountCard label="Active Services" value={summary.activeServiceCount!} />
+          </>
+        ) : null}
+        {operational && serviceDelivery ? (
           <>
             <CountCard label="Active Obligations" value={summary.activeObligationCount} />
             <CountCard label="Tracked open Occurrences" value={summary.openOccurrenceCount} />
@@ -50,8 +59,12 @@ export function Client360SummaryPanel({ summary }: { summary: Client360Summary }
       </div>
       <p className="border-t border-slate-200 px-5 py-3 text-xs leading-5 text-slate-600">
         {operational
-          ? "Occurrence totals include only materialized current delivery records. A zero is not a complete-health claim."
-          : "Relationship and delivery-detail signals are withheld from this role."}
+          ? serviceDelivery
+            ? "Occurrence totals include only materialized current delivery records. A zero is not a complete-health claim."
+            : "Service Delivery is not available for the selected Organization; no service health is inferred."
+          : serviceDelivery
+            ? "Relationship and delivery-detail signals are withheld from this role."
+            : "Relationship details and unavailable Service Delivery facts are not shown."}
       </p>
     </section>
   );

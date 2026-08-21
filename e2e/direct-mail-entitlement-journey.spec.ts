@@ -7,6 +7,8 @@ const PRIMARY_ORGANIZATION_NAME = "304 Growth Systems";
 const GENERAL_ORGANIZATION_NAME = "General Client Operations Browser";
 const GENERAL_ORGANIZATION_ID = "fcd00000-0000-4000-8000-000000000001";
 const GENERAL_MEMBERSHIP_ID = "fce00000-0000-4000-8000-000000000001";
+const GENERAL_CLIENT_ID = "fcf00000-0000-4000-8000-000000000001";
+const GENERAL_CLIENT_NAME = "Core Only Client";
 
 function runSql(sql: string): string {
   const result = spawnSync("docker", [
@@ -27,6 +29,8 @@ const cleanupSql = `
   join auth.users as actor on actor.email='${OWNER_EMAIL}'
   where profile.id=actor.id
     and primary_organization.name='${PRIMARY_ORGANIZATION_NAME}';
+  delete from public.clients
+  where id='${GENERAL_CLIENT_ID}'::uuid;
   delete from public.organization_memberships
   where id='${GENERAL_MEMBERSHIP_ID}'::uuid;
   delete from public.organizations
@@ -55,6 +59,18 @@ test.beforeAll(() => {
         '${GENERAL_MEMBERSHIP_ID}'::uuid,
         '${GENERAL_ORGANIZATION_ID}'::uuid,
         v_owner_id, 'owner', 'active'
+      );
+      update public.organization_client_operations_entitlements
+      set enabled=false
+      where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+      insert into public.clients(
+        id, organization_id, name, normalized_name, status,
+        primary_account_owner_membership_id
+      ) values (
+        '${GENERAL_CLIENT_ID}'::uuid,
+        '${GENERAL_ORGANIZATION_ID}'::uuid,
+        '${GENERAL_CLIENT_NAME}', 'core only client', 'active',
+        '${GENERAL_MEMBERSHIP_ID}'::uuid
       );
     end
     $fixture$;
@@ -92,13 +108,28 @@ test("selected Organization controls private Direct Mail discovery and routes", 
   for (const label of ["Campaigns", "Advertisers", "Sales Pipeline", "Artwork", "Payments", "Reports"]) {
     await expect(generalNavigation.getByRole("link", { name: label })).toHaveCount(0);
   }
-  for (const label of ["Clients", "Services", "Tasks"]) {
+  for (const label of ["Clients", "Tasks"]) {
     await expect(generalNavigation.getByRole("link", { name: label })).toBeVisible();
   }
+  await expect(generalNavigation.getByRole("link", { name: "Services" })).toHaveCount(0);
   await expect(page.getByText("Operations Workspace")).toBeVisible();
   await expect(page.getByText("Workflow Attention")).toHaveCount(0);
 
-  for (const path of ["/campaigns", "/artwork", "/payments"]) {
+  await page.goto("/clients");
+  await expect(page.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();
+  await expect(page.getByText(GENERAL_CLIENT_NAME)).toBeVisible();
+  await page.getByRole("link", { name: `Open ${GENERAL_CLIENT_NAME}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: GENERAL_CLIENT_NAME })).toBeVisible();
+  await expect(page.getByText("Client Core relationship facts")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Contacts" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Locations" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Services" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Guide Service onboarding" })).toHaveCount(0);
+
+  for (const path of [
+    "/campaigns", "/artwork", "/payments", "/services",
+    `/clients/${GENERAL_CLIENT_ID}/onboarding`,
+  ]) {
     await page.goto(path);
     await expect(page.getByText("This page could not be found.")).toBeVisible();
     await expect(page.locator("header")).toHaveCount(0);

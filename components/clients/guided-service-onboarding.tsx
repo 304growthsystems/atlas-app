@@ -17,7 +17,10 @@ import type { ClientServiceOwnerOption, ClientServiceRow } from "@/lib/client-se
 import type { ServiceCatalogRow } from "@/lib/service-definitions";
 import type { ServiceObligationRow } from "@/lib/service-obligations";
 
-type OperationalSummary = Extract<Client360Summary, { projection: "operational" }>;
+type OperationalSummary = Extract<
+  Client360Summary,
+  { projection: "operational"; serviceDeliveryEnabled: true }
+>;
 
 export type GuidedOnboardingService = {
   service: ClientServiceRow;

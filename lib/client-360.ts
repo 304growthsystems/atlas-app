@@ -6,6 +6,7 @@ import { isCanonicalUuid } from "@/lib/validation";
 
 const ROW_KEYS = [
   "projection",
+  "service_delivery_enabled",
   "has_primary_contact",
   "has_primary_location",
   "current_service_count",
@@ -14,25 +15,46 @@ const ROW_KEYS = [
   "open_occurrence_count",
 ] as const;
 
-type OperationalSummary = {
-  projection: "operational";
-  hasPrimaryContact: boolean;
-  hasPrimaryLocation: boolean;
+type ServiceEnabledFacts = {
+  serviceDeliveryEnabled: true;
   currentServiceCount: number;
   activeServiceCount: number;
   activeObligationCount: number;
   openOccurrenceCount: number;
 };
 
-type CommercialSummary = {
-  projection: "commercial";
-  hasPrimaryContact: null;
-  hasPrimaryLocation: null;
-  currentServiceCount: number;
-  activeServiceCount: number;
+type ServiceDisabledFacts = {
+  serviceDeliveryEnabled: false;
+  currentServiceCount: null;
+  activeServiceCount: null;
   activeObligationCount: null;
   openOccurrenceCount: null;
 };
+
+type OperationalBase = {
+  projection: "operational";
+  hasPrimaryContact: boolean;
+  hasPrimaryLocation: boolean;
+};
+
+type OperationalSummary =
+  | (OperationalBase & ServiceEnabledFacts)
+  | (OperationalBase & ServiceDisabledFacts);
+
+type CommercialBase = {
+  projection: "commercial";
+  hasPrimaryContact: null;
+  hasPrimaryLocation: null;
+  activeObligationCount: null;
+  openOccurrenceCount: null;
+};
+
+type CommercialSummary = CommercialBase & (
+  | Pick<ServiceEnabledFacts,
+    "serviceDeliveryEnabled" | "currentServiceCount" | "activeServiceCount">
+  | Pick<ServiceDisabledFacts,
+    "serviceDeliveryEnabled" | "currentServiceCount" | "activeServiceCount">
+);
 
 export type Client360Summary = OperationalSummary | CommercialSummary;
 
@@ -49,9 +71,20 @@ function exactRow(value: unknown): value is Record<string, unknown> {
 
 function parseSummary(value: unknown): Client360Summary {
   if (!exactRow(value)
-    || !isCount(value.current_service_count)
-    || !isCount(value.active_service_count)
-    || value.active_service_count > value.current_service_count) {
+    || typeof value.service_delivery_enabled !== "boolean") {
+    throw new ApplicationQueryError("Client 360 summary");
+  }
+  const serviceEnabled = value.service_delivery_enabled;
+  if (serviceEnabled) {
+    if (!isCount(value.current_service_count)
+      || !isCount(value.active_service_count)
+      || value.active_service_count > value.current_service_count) {
+      throw new ApplicationQueryError("Client 360 summary");
+    }
+  } else if (value.current_service_count !== null
+    || value.active_service_count !== null
+    || value.active_obligation_count !== null
+    || value.open_occurrence_count !== null) {
     throw new ApplicationQueryError("Client 360 summary");
   }
 
@@ -62,32 +95,52 @@ function parseSummary(value: unknown): Client360Summary {
       || value.open_occurrence_count !== null) {
       throw new ApplicationQueryError("Client 360 summary");
     }
-    return {
+    const base = {
       projection: "commercial",
       hasPrimaryContact: null,
       hasPrimaryLocation: null,
-      currentServiceCount: value.current_service_count,
-      activeServiceCount: value.active_service_count,
       activeObligationCount: null,
       openOccurrenceCount: null,
+    } as const;
+    return serviceEnabled ? {
+      ...base,
+      serviceDeliveryEnabled: true,
+      currentServiceCount: value.current_service_count as number,
+      activeServiceCount: value.active_service_count as number,
+    } : {
+      ...base,
+      serviceDeliveryEnabled: false,
+      currentServiceCount: null,
+      activeServiceCount: null,
     };
   }
 
   if (value.projection !== "operational"
     || typeof value.has_primary_contact !== "boolean"
     || typeof value.has_primary_location !== "boolean"
-    || !isCount(value.active_obligation_count)
-    || !isCount(value.open_occurrence_count)) {
+    || (serviceEnabled && (!isCount(value.active_obligation_count)
+      || !isCount(value.open_occurrence_count)))) {
     throw new ApplicationQueryError("Client 360 summary");
   }
-  return {
+  const base = {
     projection: "operational",
     hasPrimaryContact: value.has_primary_contact,
     hasPrimaryLocation: value.has_primary_location,
-    currentServiceCount: value.current_service_count,
-    activeServiceCount: value.active_service_count,
-    activeObligationCount: value.active_obligation_count,
-    openOccurrenceCount: value.open_occurrence_count,
+  } as const;
+  return serviceEnabled ? {
+    ...base,
+    serviceDeliveryEnabled: true,
+    currentServiceCount: value.current_service_count as number,
+    activeServiceCount: value.active_service_count as number,
+    activeObligationCount: value.active_obligation_count as number,
+    openOccurrenceCount: value.open_occurrence_count as number,
+  } : {
+    ...base,
+    serviceDeliveryEnabled: false,
+    currentServiceCount: null,
+    activeServiceCount: null,
+    activeObligationCount: null,
+    openOccurrenceCount: null,
   };
 }
 

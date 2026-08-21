@@ -483,6 +483,8 @@ reset role;
 savepoint duplicate_membership_context;
 alter table public.organization_memberships
   drop constraint organization_memberships_organization_id_user_id_key;
+-- The deliberate catalog mutation invalidates cached SECURITY DEFINER plans on PostgreSQL 17.
+discard plans;
 insert into public.organization_memberships(id,organization_id,user_id,role,status) values
  ('d2c20000-0000-0000-0000-000000000099','d2c10000-0000-0000-0000-000000000001','d2c00000-0000-0000-0000-000000000001','owner','active');
 set local role authenticated;

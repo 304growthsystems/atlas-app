@@ -13,6 +13,7 @@ const clientId = "20000000-0000-4000-8000-000000000001";
 
 const operational = {
   projection: "operational",
+  service_delivery_enabled: true,
   has_primary_contact: true,
   has_primary_location: false,
   current_service_count: 3,
@@ -34,6 +35,7 @@ describe("Client 360 summary projection", () => {
     const rpc = arrange([operational]);
     await expect(loadClient360Summary(clientId)).resolves.toEqual({
       projection: "operational",
+      serviceDeliveryEnabled: true,
       hasPrimaryContact: true,
       hasPrimaryLocation: false,
       currentServiceCount: 3,
@@ -58,10 +60,32 @@ describe("Client 360 summary projection", () => {
     }]);
     await expect(loadClient360Summary(clientId)).resolves.toEqual({
       projection: "commercial",
+      serviceDeliveryEnabled: true,
       hasPrimaryContact: null,
       hasPrimaryLocation: null,
       currentServiceCount: 3,
       activeServiceCount: 2,
+      activeObligationCount: null,
+      openOccurrenceCount: null,
+    });
+  });
+
+  it("accepts a Core-only projection only when every Service fact is null", async () => {
+    arrange([{
+      ...operational,
+      service_delivery_enabled: false,
+      current_service_count: null,
+      active_service_count: null,
+      active_obligation_count: null,
+      open_occurrence_count: null,
+    }]);
+    await expect(loadClient360Summary(clientId)).resolves.toEqual({
+      projection: "operational",
+      serviceDeliveryEnabled: false,
+      hasPrimaryContact: true,
+      hasPrimaryLocation: false,
+      currentServiceCount: null,
+      activeServiceCount: null,
       activeObligationCount: null,
       openOccurrenceCount: null,
     });
@@ -79,6 +103,7 @@ describe("Client 360 summary projection", () => {
     { data: [{ ...operational, active_service_count: 4 }] },
     { data: [{ ...operational, open_occurrence_count: "1" }] },
     { data: [{ ...operational, projection: "commercial" }] },
+    { data: [{ ...operational, service_delivery_enabled: false }] },
     { data: [operational, operational] },
   ])("fails closed for malformed or over-broad payload %#", async ({ data }) => {
     arrange(data);

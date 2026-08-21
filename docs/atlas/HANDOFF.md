@@ -5,7 +5,8 @@ transcript or duplicate changelog.
 
 ## Current state
 
-- Branch: `feature/platform-expansion-continuation`
+- Branch: `feature/platform-expansion-continuation` (the requested expansion branch name remains
+  attached to the protected primary worktree).
 - Accepted predecessor: `ece2130 feat: link renewal opportunities to reservations`.
 - Renewal milestone: `b55d8e4 feat: add renewal candidate workflow`.
 - Service milestone: `053a178 feat: complete client service operations acceptance`.
@@ -17,7 +18,7 @@ transcript or duplicate changelog.
 - Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
 - Clean-checkout acceptance repair: `7cfadea fix: make clean acceptance deterministic`.
 - Private Direct Mail milestone: `85b5666 feat: add private Direct Mail entitlement`.
-- Current milestone: [Guided Client Service Onboarding](ACTIVE_MILESTONE.md), completed by the
+- Current milestone: [Client Core Boundary Split V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -44,6 +45,18 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+Client Core is now independent from optional Service Delivery. Authorized roles retain Client
+identity and ownership, Contacts, Locations, Client-linked Tasks, and Core Client 360 when
+`client_operations` is false or absent. Service Catalog, Client Services, obligations, occurrences,
+onboarding, attention, service-linked Tasks, and Service URLs remain fail closed. Client 360 emits
+null unavailable Service facts rather than zero, and Direct Mail stays independently entitled.
+
+Validation passed 112 Vitest files with 3,178 tests, ESLint, TypeScript, production build, all 60
+pgTAP files with 5,694 assertions, all five concurrency suites, the focused entitlement Chromium
+journey, and diff checks. The full 16-journey run reached 13 passes before an unrelated Artwork
+`datetime-local` failure caused two shared-fixture login cascades; focused reruns exposed a separate
+existing Artwork status timing flake. No Artwork change was retained.
 
 Guided Client Service onboarding now composes existing authoritative Client, Contact, Location,
 Service Catalog, Client Service, Obligation, and Occurrence contracts in one per-Client path. Five
