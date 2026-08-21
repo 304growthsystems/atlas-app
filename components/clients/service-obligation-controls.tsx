@@ -188,12 +188,14 @@ export function CreateServiceObligationControl({ clientServiceId }: {
   );
 }
 
-export function ServiceObligationControls({ obligation }: {
+export function ServiceObligationControls({ obligation, activationOnly = false }: {
   obligation: ServiceObligationRow;
+  activationOnly?: boolean;
 }) {
   const edit = useObligationCommand();
   const lifecycle = useObligationCommand();
-  if (!obligation.canEdit && !obligation.canActivate && !obligation.canRetire) return null;
+  if (!obligation.canEdit && !obligation.canActivate
+    && (!obligation.canRetire || activationOnly)) return null;
   return (
     <section aria-labelledby="obligation-administration-heading" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 id="obligation-administration-heading" className="text-lg font-bold">Obligation administration</h2>
@@ -218,7 +220,7 @@ export function ServiceObligationControls({ obligation }: {
           </form>
         </details>
       ) : null}
-      {obligation.canActivate || obligation.canRetire ? (
+      {obligation.canActivate || (obligation.canRetire && !activationOnly) ? (
         <div>
           <h3 className="text-sm font-semibold">Lifecycle</h3>
           <p className="mt-1 text-sm text-slate-600">Retiring an Obligation is permanent.</p>
@@ -231,7 +233,7 @@ export function ServiceObligationControls({ obligation }: {
                 }));
               }}>Activate Obligation</button>
             ) : null}
-            {obligation.canRetire ? (
+            {obligation.canRetire && !activationOnly ? (
               <button className={dangerButton} disabled={lifecycle.pending} onClick={() => {
                 void lifecycle.run("retire", (operationId) => retireServiceObligationAction({
                   operationId,

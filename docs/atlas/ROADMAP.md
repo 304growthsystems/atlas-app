@@ -62,11 +62,14 @@
   projection, explicit-disable precedence, evidence-compatible legacy activation, guarded RPC/raw
   reads and Task relations, fail-closed discovery/routes/loaders, and real Organization-switch
   acceptance independent from general Client Operations.
+- Guided Client Service Onboarding V1 with five live evidence-derived stages, composed accepted
+  mutations, activation-only lifecycle controls, explicit first-work materialization, coarse
+  fail-closed access, and real Command Center and Client 360 agreement.
 
 ## Recommended next
 
-Build guided Client onboarding and Service activation from the accepted Client 360 facts and
-controlled mutations without persisting a duplicate setup checklist.
+Build Client Requests and approvals with selected-Organization authority, deliberate ownership,
+safe status transitions, and truthful Command Center attention.
 
 ## Later, not implied by the active milestone
 

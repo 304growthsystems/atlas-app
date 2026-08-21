@@ -16,7 +16,8 @@ transcript or duplicate changelog.
 - Reservation concurrency milestone: `29587be fix: align reservation concurrency acceptance`.
 - Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
 - Clean-checkout acceptance repair: `7cfadea fix: make clean acceptance deterministic`.
-- Current milestone: [Private Direct Mail Entitlement](ACTIVE_MILESTONE.md), completed by the
+- Private Direct Mail milestone: `85b5666 feat: add private Direct Mail entitlement`.
+- Current milestone: [Guided Client Service Onboarding](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -44,13 +45,23 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 
 ## Remaining contract work
 
-Direct Mail now has separate private Organization authority without changing general Client
-Operations. Explicit false rows fail closed; legacy Campaign evidence is compatibility-only when no
-explicit row exists. Authenticated Direct Mail APIs, raw Campaign/Artwork reads, and Direct Mail Task
-relations enforce selected authority while preserving established replay, stale, trusted-function,
-and safe-error behavior. Navigation, Dashboard composition, layouts, and page-first checks mirror
-the projection. The dedicated Chromium journey proves loss and restoration across an opaque
-Organization switch, and the local bootstrap provisions only its disposable loopback tenant.
+Guided Client Service onboarding now composes existing authoritative Client, Contact, Location,
+Service Catalog, Client Service, Obligation, and Occurrence contracts in one per-Client path. Five
+stages are recalculated from live Client 360 and delivery rows; no checklist state is persisted.
+The guide exposes activation work but omits pause, end, and retirement controls, and preserves each
+accepted action's role, replay, stale, pending-lock, and safe-error behavior. Invalid or inaccessible
+routes fail closed. The focused Chromium journey proves blank-to-materialized setup, Command Center
+discovery, Client 360 agreement, UUID absence, and complete isolated-tenant cleanup.
+
+No database migration or new authority surface is part of this milestone. The next implementation
+target is Organization-scoped Client Requests and approvals; external Client identity and portal
+access remain out of scope until separately authorized.
+
+Guided onboarding final validation passed 111 Vitest files with 3,171 tests, ESLint, TypeScript,
+production build, all 60 pgTAP files with 5,694 assertions both before and after concurrency, all
+five established concurrency gates, all 16 secure Chromium journeys, and `git diff --check`. The
+dedicated post-suite residue query returned zero Organizations, Clients, Client Operations
+entitlements, and Direct Mail entitlements for the onboarding fixture.
 
 Private Direct Mail final validation passed a clean database reset, all 60 pgTAP files with 5,694
 assertions, all 109 Vitest files with 3,161 tests, ESLint, TypeScript, production build, all five

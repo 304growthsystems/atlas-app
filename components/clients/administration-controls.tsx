@@ -402,13 +402,17 @@ export function CreateClientServiceControl({ clientId, definitions }: { clientId
   </details>;
 }
 
-export function ClientServiceControls({ service, ownerOptions }: { service: ClientServiceRow; ownerOptions: ClientServiceOwnerOption[] }) {
+export function ClientServiceControls({ service, ownerOptions, activationOnly = false }: {
+  service: ClientServiceRow;
+  ownerOptions: ClientServiceOwnerOption[];
+  activationOnly?: boolean;
+}) {
   const owner = useOperationCommand(); const lifecycle = useOperationCommand();
   const actions = [
     service.canEnd && service.status === "draft" ? { label: "Activate Service", action: activateClientServiceAction, style: primaryButton } : null,
-    service.canEnd && service.status === "active" ? { label: "Pause Service", action: pauseClientServiceAction, style: secondaryButton } : null,
-    service.canEnd && service.status === "paused" ? { label: "Resume Service", action: resumeClientServiceAction, style: primaryButton } : null,
-    service.canEnd ? { label: "End Service", action: endClientServiceAction, style: dangerButton } : null,
+    !activationOnly && service.canEnd && service.status === "active" ? { label: "Pause Service", action: pauseClientServiceAction, style: secondaryButton } : null,
+    !activationOnly && service.canEnd && service.status === "paused" ? { label: "Resume Service", action: resumeClientServiceAction, style: primaryButton } : null,
+    !activationOnly && service.canEnd ? { label: "End Service", action: endClientServiceAction, style: dangerButton } : null,
   ].filter(Boolean) as { label: string; action: typeof activateClientServiceAction; style: string }[];
   if (!service.canAssignOwner && actions.length === 0) return null;
   return <section aria-labelledby="service-administration-heading" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

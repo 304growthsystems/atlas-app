@@ -247,3 +247,18 @@ and child segments in parallel. Disabled capability produces a coarse not-found 
 Direct Mail attention, actions, summaries, and health claims. Only the loopback-guarded disposable
 acceptance bootstrap provisions Direct Mail automatically; a production provisioning interface is
 not implied.
+
+## 2026-08-21: Client Service onboarding composes evidence instead of storing progress
+
+Client Service onboarding is a presentation over accepted selected-Organization read models and
+commands, not a new workflow aggregate. Its stages are satisfied only by current primary Contact
+and Location evidence, a current and then Active Client Service, an Active Obligation, and a
+materialized open Occurrence. A zero Occurrence count says only that no current work row is
+materialized; it does not claim healthy delivery or automatic generation.
+
+The guide may narrow existing controls to the activation task but cannot redefine their authority
+or lifecycle. Pause, end, and retirement are intentionally absent because they are not onboarding
+actions. Existing PostgreSQL commands continue to own selected Organization, role, owner
+eligibility, transition validity, replay, stale behavior, and operation evidence. Completion points
+to Command Center and Client 360 rather than introducing a separate completion record. External
+Client identity, invitations, and portal access are not implied.

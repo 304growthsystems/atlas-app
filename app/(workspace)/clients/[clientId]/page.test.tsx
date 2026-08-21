@@ -153,6 +153,7 @@ describe("Client detail workspace", () => {
       "Relationship", "Sam Sales", "Contacts", "Alex Smith", "Primary", "Service",
       "Locations", "12 Main Street", "Mailing", "Services", "Website Care", "Olivia Owner",
       "Client 360", "Primary contact and location recorded", "Tracked open Occurrences",
+      "Guide Service onboarding",
     ]) expect(html).toContain(value);
     expect(html).toContain(`href="/clients/${clientId}/services/${serviceId}"`);
   });
@@ -200,6 +201,7 @@ describe("Client detail workspace", () => {
     expect(html).not.toContain("Add Contact");
     expect(html).not.toContain("Add Location");
     expect(html).not.toContain("Add Service");
+    expect(html).not.toContain("Guide Service onboarding");
     expect(mocks.loadClientAccountOwnerOptions).not.toHaveBeenCalled();
     expect(mocks.loadServiceCatalog).not.toHaveBeenCalled();
     expect(html).toContain("commercial Service facts");

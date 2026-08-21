@@ -196,6 +196,13 @@ describe("Client Service administration controls", () => {
     mocks[mockName].mockResolvedValue(serviceSuccess); const user = userEvent.setup(); render(<ClientServiceControls service={service(status)} ownerOptions={ownerOptions} />); await user.click(button(label)); expect(mocks[mockName]).toHaveBeenCalledOnce();
   });
 
+  it("keeps guided activation focused on ownership and activation", () => {
+    render(<ClientServiceControls service={service("draft")} ownerOptions={ownerOptions} activationOnly />);
+    expect(screen.getByRole("button", { name: "Activate Service" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "End Service" })).toBeNull();
+    expect(screen.getByLabelText("Primary Service owner")).toBeTruthy();
+  });
+
   it("renders ended as terminal with no administration controls", () => {
     const { container } = render(<ClientServiceControls service={service("ended")} ownerOptions={ownerOptions} />); expect(container.innerHTML).toBe("");
   });

@@ -133,6 +133,12 @@ describe("Service Obligation controls", () => {
     expect(mocks[action]).toHaveBeenCalledWith({ operationId: operationOne, serviceObligationId: obligationId });
   });
 
+  it("hides terminal retirement from the guided activation surface", () => {
+    render(<ServiceObligationControls obligation={obligation("draft")} activationOnly />);
+    expect(screen.getByRole("button", { name: "Activate Obligation" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retire Obligation" })).toBeNull();
+  });
+
   it("renders Retired as terminal with no controls", () => {
     const { container } = render(<ServiceObligationControls obligation={obligation("retired")} />);
     expect(container.innerHTML).toBe("");

@@ -105,7 +105,15 @@ export default async function ClientDetailPage({ params, searchParams }: {
 
   return (
     <>
-      <ApplicationHeader title={client.name} eyebrow="Client operations" />
+      <ApplicationHeader
+        title={client.name}
+        eyebrow="Client operations"
+        actions={canManageResources && client360.projection === "operational" ? [{
+          label: "Guide Service onboarding",
+          variant: "primary",
+          href: `/clients/${clientId}/onboarding`,
+        }] : []}
+      />
       <PageContainer>
         <Breadcrumbs items={[
           { label: "Clients", href: "/clients" },
