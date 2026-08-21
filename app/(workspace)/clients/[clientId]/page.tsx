@@ -12,6 +12,7 @@ import {
   CreateLocationControl,
   LocationControls,
 } from "@/components/clients/administration-controls";
+import { Client360SummaryPanel } from "@/components/clients/client-360-summary";
 import {
   Breadcrumbs,
   EmptyState,
@@ -25,6 +26,7 @@ import {
 } from "@/components/clients/presentation-order";
 import { getCurrentContext } from "@/lib/auth";
 import { loadClient, loadClientAccountOwnerOptions } from "@/lib/client-access";
+import { loadClient360Summary } from "@/lib/client-360";
 import {
   loadClientServices,
   type ClientServiceScope,
@@ -77,6 +79,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
   try {
     result = await Promise.all([
       loadClient(clientId),
+      loadClient360Summary(clientId),
       loadClientContacts(clientId),
       loadClientLocations(clientId),
       loadClientServices(clientId, serviceScope),
@@ -87,8 +90,16 @@ export default async function ClientDetailPage({ params, searchParams }: {
     if (error instanceof ApplicationQueryError) notFound();
     throw error;
   }
-  const [client, contacts, locations, services, ownerOptions, serviceDefinitions] = result;
-  if (!client) notFound();
+  const [
+    client,
+    client360,
+    contacts,
+    locations,
+    services,
+    ownerOptions,
+    serviceDefinitions,
+  ] = result;
+  if (!client || !client360) notFound();
   const presentedContacts = orderContactsForPresentation(contacts);
   const presentedLocations = orderLocationsForPresentation(locations);
 
@@ -100,6 +111,8 @@ export default async function ClientDetailPage({ params, searchParams }: {
           { label: "Clients", href: "/clients" },
           { label: client.name },
         ]} />
+
+        <Client360SummaryPanel summary={client360} />
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold">Relationship</h2>

@@ -165,6 +165,20 @@ test("completes one recurring service occurrence while preserving the next", asy
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
+  await page.goto(`/clients/${CLIENT_ID}`);
+  const client360 = page.getByRole("region", { name: "Client 360" });
+  await expect(client360.getByText("Primary contact and location needed", { exact: true }))
+    .toBeVisible();
+  await expect(client360.locator("article").filter({ hasText: "Current Services" }))
+    .toContainText("1");
+  await expect(client360.locator("article").filter({ hasText: "Active Services" }))
+    .toContainText("1");
+  await expect(client360.locator("article").filter({ hasText: "Active Obligations" }))
+    .toContainText("1");
+  await expect(client360.locator("article").filter({ hasText: "Tracked open Occurrences" }))
+    .toContainText("0");
+  await expect(client360).toContainText("A zero is not a complete-health claim.");
+
   await page.goto(
     `/clients/${CLIENT_ID}/services/${CLIENT_SERVICE_ID}/obligations/${OBLIGATION_ID}`,
   );
@@ -185,6 +199,11 @@ test("completes one recurring service occurrence while preserving the next", asy
   if (occurrenceDates.length !== 2) {
     throw new Error("Expected exactly two materialized service occurrences.");
   }
+
+  await page.goto(`/clients/${CLIENT_ID}`);
+  await expect(page.getByRole("region", { name: "Client 360" })
+    .locator("article").filter({ hasText: "Tracked open Occurrences" }))
+    .toContainText("2");
   const overdueOn = occurrenceDates[0];
   const currentOn = occurrenceDates[1];
   const overdueLabel = formatDate(overdueOn);
@@ -219,7 +238,15 @@ test("completes one recurring service occurrence while preserving the next", asy
       and scheduled_on='${overdueOn}'::date;
   `)).toBe("satisfied");
 
-  await page.getByRole("link", { name: "Satisfied", exact: true }).click();
+  await page.goto(`/clients/${CLIENT_ID}`);
+  await expect(page.getByRole("region", { name: "Client 360" })
+    .locator("article").filter({ hasText: "Tracked open Occurrences" }))
+    .toContainText("1");
+
+  await page.goto(
+    `/clients/${CLIENT_ID}/services/${CLIENT_SERVICE_ID}/obligations/${OBLIGATION_ID}?occurrences=satisfied`,
+  );
+
   const satisfiedRow = page.getByRole("row").filter({ hasText: overdueLabel });
   await expect(satisfiedRow.getByText("satisfied", { exact: true })).toBeVisible();
   await expect(satisfiedRow.getByText(COMPLETION_SUMMARY, { exact: true })).toBeVisible();

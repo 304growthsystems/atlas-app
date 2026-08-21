@@ -52,12 +52,15 @@
 - Client Operations Entitlement Boundary V1 with private PostgreSQL authority, enabled defaults,
   selected-Organization boolean projection, resolver-level stale-access denial, route and
   destination alignment, and no false Service-health semantics when disabled.
+- Client 360 Operational Summary V1 with selected-Organization relationship readiness, role-safe
+  current Service and delivery counts, assigned-Salesperson scope, Finance commercial coarsening,
+  live authoritative derivation, and explicit materialized-work semantics.
 
 ## Recommended next
 
-Build a role-projected Client 360 operational summary on the existing Client detail workspace.
-Derive relationship and delivery readiness from authoritative Client resources, Client Services,
-Obligations, and Occurrences without duplicating workflow state or making incomplete healthy claims.
+Build guided Client onboarding and Service activation from the accepted Client 360 facts and
+existing controlled mutations. Point authorized operators to the next valid control without a
+persisted checklist, browser authority, or unsupported delivery-health claim.
 
 ## Later, not implied by the active milestone
 

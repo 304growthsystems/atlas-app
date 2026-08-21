@@ -197,3 +197,17 @@ checks. When Client Operations is disabled, Atlas removes Client destinations an
 attention/readiness composition. It does not convert the omitted domain into a zero count or a
 complete-window healthy statement. Independent Service Catalog, workflow attention, and Human Task
 capabilities remain separate contracts.
+
+## 2026-08-20: Client 360 reports derived facts, not health
+
+Client 360 is a selected-Organization read model over existing Client resources and Service delivery
+state. It persists no summary or checklist. Primary relationship readiness requires an Active
+Contact or Location carrying the normalized `primary` purpose. Current Client Services are Draft,
+Active, or Paused; delivery counts include only Active Obligations and open materialized Occurrences
+whose Client Service and Obligation are both Active.
+
+An open Occurrence count of zero means only that no matching current Occurrence row is materialized.
+It does not prove that future work was generated, all delivery is complete, or no attention exists.
+Owner, Administrator, Sales Manager, and the assigned Salesperson may receive operational facts.
+Finance receives only current and Active Service counts already visible in its commercial read
+model. The summary contains no identifiers, names, contact details, locations, or hidden-row counts.

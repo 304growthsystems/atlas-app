@@ -15,7 +15,7 @@ transcript or duplicate changelog.
 - Membership boundary milestone: `3bd85db feat: harden membership read boundary`.
 - Reservation concurrency milestone: `29587be fix: align reservation concurrency acceptance`.
 - Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
-- Current milestone: [Client Operations Entitlement Boundary V1](ACTIVE_MILESTONE.md), completed by the
+- Current milestone: [Client 360 Operational Summary V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -42,6 +42,22 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+Client 360 now leads each Client detail workspace with selected-Organization relationship and
+Service delivery facts. Owner, Administrator, Sales Manager, and the assigned Salesperson receive
+primary Contact/Location readiness plus current/Active Service, Active Obligation, and materialized
+open Occurrence counts. Finance receives only accepted commercial Service counts; Designer,
+external, cross-tenant, unassigned-Salesperson, and disabled-entitlement access fail closed. The
+summary stores no duplicate state, emits no identifiers, and labels zero open Occurrences as a
+materialization fact rather than health. The recurring-Service Chromium journey proves zero-to-two-
+to-one live transitions.
+
+Client 360 final validation passed 108 Vitest files with 3,150 tests, 60 pgTAP files with 5,771
+assertions, ESLint, TypeScript, production build, all five established concurrency gates, all 14
+accepted Chromium journeys, and `git diff --check`. The first full pgTAP attempt followed browser
+acceptance and correctly exposed the launcher's known persistent Owner/first-run fixture risk; a
+clean reset produced the authoritative all-green pgTAP result, and a final post-browser reset left
+the local database on the complete migration baseline.
 
 Client Operations now has explicit private Organization authority. Existing and new tenants are
 enabled by default, while false or missing authority denies all public Client identity/resource and
@@ -179,7 +195,7 @@ functions. Their selected-Organization and role checks remain intact. Retirement
 coordinated forward migration with the protected Community workstream; do not remove or weaken
 them independently.
 
-The next autonomous starting point is Client 360. Add an authoritative, role-projected summary to
-the existing Client detail workspace that helps operators understand relationship readiness and
-open delivery work without exposing identifiers, duplicating state, or claiming health from an
-incomplete window. Acceptance fixture lifecycle ownership remains a separate clean-baseline task.
+The next autonomous starting point is guided Client onboarding and Service activation. Reuse Client
+360 facts and existing controlled actions to identify the next valid setup step for authorized
+operators without persisting checklist state. Acceptance fixture lifecycle ownership remains a
+separate clean-baseline task.

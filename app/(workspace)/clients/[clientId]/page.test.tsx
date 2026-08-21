@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadClient: vi.fn(),
   loadClientAccountOwnerOptions: vi.fn(),
+  loadClient360Summary: vi.fn(),
   loadClientContacts: vi.fn(),
   loadClientLocations: vi.fn(),
   loadClientServices: vi.fn(),
@@ -18,6 +19,9 @@ vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.getCurrentContext }));
 vi.mock("@/lib/client-access", () => ({
   loadClient: mocks.loadClient,
   loadClientAccountOwnerOptions: mocks.loadClientAccountOwnerOptions,
+}));
+vi.mock("@/lib/client-360", () => ({
+  loadClient360Summary: mocks.loadClient360Summary,
 }));
 vi.mock("@/lib/client-resources", () => ({
   clientContactPurposes: ["primary", "billing", "service", "advertising"],
@@ -114,6 +118,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCurrentContext.mockResolvedValue({ membership: { role: "owner" } });
   mocks.loadClient.mockResolvedValue(client);
+  mocks.loadClient360Summary.mockResolvedValue({
+    projection: "operational",
+    hasPrimaryContact: true,
+    hasPrimaryLocation: true,
+    currentServiceCount: 2,
+    activeServiceCount: 1,
+    activeObligationCount: 3,
+    openOccurrenceCount: 1,
+  });
   mocks.loadClientContacts.mockResolvedValue([contact]);
   mocks.loadClientLocations.mockResolvedValue([location]);
   mocks.loadClientServices.mockResolvedValue([service]);
@@ -126,6 +139,7 @@ describe("Client detail workspace", () => {
     const html = await renderPage();
     for (const loader of [
       mocks.loadClient,
+      mocks.loadClient360Summary,
       mocks.loadClientContacts,
       mocks.loadClientLocations,
       mocks.loadClientServices,
@@ -133,10 +147,12 @@ describe("Client detail workspace", () => {
     expect(mocks.loadClientAccountOwnerOptions).toHaveBeenCalledOnce();
     expect(mocks.loadServiceCatalog).toHaveBeenCalledWith("active");
     expect(mocks.loadClient).toHaveBeenCalledWith(clientId);
+    expect(mocks.loadClient360Summary).toHaveBeenCalledWith(clientId);
     expect(mocks.loadClientServices).toHaveBeenCalledWith(clientId, "current");
     for (const value of [
       "Relationship", "Sam Sales", "Contacts", "Alex Smith", "Primary", "Service",
       "Locations", "12 Main Street", "Mailing", "Services", "Website Care", "Olivia Owner",
+      "Client 360", "Primary contact and location recorded", "Tracked open Occurrences",
     ]) expect(html).toContain(value);
     expect(html).toContain(`href="/clients/${clientId}/services/${serviceId}"`);
   });
@@ -167,6 +183,15 @@ describe("Client detail workspace", () => {
     mocks.loadClient.mockResolvedValue({ ...client, canEdit: false, canAssignOwner: false, canArchive: false });
     mocks.loadClientContacts.mockResolvedValue([{ ...contact, purposes: ["billing"], canEdit: false, canDelete: false }]);
     mocks.loadClientLocations.mockResolvedValue([{ ...location, canEdit: false, canDelete: false }]);
+    mocks.loadClient360Summary.mockResolvedValue({
+      projection: "commercial",
+      hasPrimaryContact: null,
+      hasPrimaryLocation: null,
+      currentServiceCount: 2,
+      activeServiceCount: 1,
+      activeObligationCount: null,
+      openOccurrenceCount: null,
+    });
     const html = await renderPage();
     expect(html).toContain("Billing");
     expect(html.replace(/<[^>]+>/g, "")).not.toContain("hidden");
@@ -177,6 +202,9 @@ describe("Client detail workspace", () => {
     expect(html).not.toContain("Add Service");
     expect(mocks.loadClientAccountOwnerOptions).not.toHaveBeenCalled();
     expect(mocks.loadServiceCatalog).not.toHaveBeenCalled();
+    expect(html).toContain("commercial Service facts");
+    expect(html).not.toContain("Tracked open Occurrences");
+    expect(html).not.toContain("Relationship setup");
   });
 
   it("supports Salesperson scoped composition using only loader results", async () => {
@@ -190,11 +218,13 @@ describe("Client detail workspace", () => {
     mocks.getCurrentContext.mockResolvedValue({ membership: { role: "designer" } });
     await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.loadClient).not.toHaveBeenCalled();
+    expect(mocks.loadClient360Summary).not.toHaveBeenCalled();
 
     vi.clearAllMocks();
     mocks.getCurrentContext.mockResolvedValue({ membership: { role: "owner" } });
     await expect(renderPage({ clientId: "NOT-A-UUID" })).rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.loadClient).not.toHaveBeenCalled();
+    expect(mocks.loadClient360Summary).not.toHaveBeenCalled();
   });
 
   it("coarsens unauthorized or missing exact identity without rendering a breadcrumb", async () => {
@@ -203,6 +233,12 @@ describe("Client detail workspace", () => {
     expect(mocks.loadClientContacts).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientLocations).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientServices).toHaveBeenCalledTimes(1);
+  });
+
+  it("coarsens a missing Client 360 projection without rendering partial Client data", async () => {
+    mocks.loadClient360Summary.mockResolvedValue(null);
+    await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.notFound).toHaveBeenCalledOnce();
   });
 
   it("does not render raw internal identifiers or hidden domain counts", async () => {
