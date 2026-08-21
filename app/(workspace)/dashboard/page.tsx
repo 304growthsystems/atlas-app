@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { FirstUseReadinessPanel } from "@/components/dashboard/first-use-readiness";
 import { ServiceOperationalAttentionSection } from "@/components/dashboard/service-operational-attention-section";
 import { TaskFollowUpSection } from "@/components/dashboard/task-follow-up-section";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
@@ -7,6 +8,7 @@ import { PageContainer } from "@/components/application-shell/page-container";
 import { CreateTaskFromAttention } from "@/components/tasks/create-task-from-attention";
 import { getCurrentContext } from "@/lib/auth";
 import { loadCommandCenterEvaluation } from "@/lib/command-center-evaluation";
+import { loadFirstUseReadiness } from "@/lib/first-use-readiness";
 import {
 	getOperationalAttentionRoute,
 } from "@/lib/operational-attention-route";
@@ -190,6 +192,7 @@ export default async function Dashboard() {
 		taskFollowUp,
 		assignableMembers,
 		evaluation,
+		firstUseReadiness,
 	] = await Promise.all([
 		loadOperationalAttention(ATTENTION_LIMIT),
 		loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT),
@@ -197,6 +200,7 @@ export default async function Dashboard() {
 		loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
 		loadTaskAssignableMembersForCreation(),
 		loadCommandCenterEvaluation(ATTENTION_LIMIT),
+		loadFirstUseReadiness(),
 	]);
 
 	const namesByCampaignId = await loadCampaignNamesByAttention(
@@ -285,6 +289,8 @@ export default async function Dashboard() {
 						</article>
 					</div>
 				</section>
+
+				<FirstUseReadinessPanel readiness={firstUseReadiness} />
 
 				{noVisibleAttention ? (
 					<section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">

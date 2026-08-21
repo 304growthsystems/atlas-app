@@ -287,7 +287,7 @@ The initial score is the weighted sum of Inventory readiness (30%), Payment read
 - A Client cannot archive while any Draft, Active, or Paused Client Service exists. Archive and all Client Service commands serialize on the Client row. No archive command automatically ends a relationship.
 - Owner/Administrator see and operate all Client Services. Sales Manager sees all and may create Draft only. Finance sees Active/Paused/Ended. Designer sees none in the generic G2 read. Salesperson sees Active/Paused/Ended only for Clients they own as primary account owner. Advertiser/external access is denied.
 - First-success create, owner, activate, pause, resume, and end commands append exactly one immutable normalized event and one immutable operation record. Exact operation replay returns its recorded snapshot, changed reuse conflicts, and failures do not consume the UUID.
-- Client Service still has no UI, operational attention, occurrence/delivery evidence, pricing, billing, external integration, or automatic Task creation. G3C permits a generic Task relation while delivery commitments remain represented separately by Service Obligations.
+- Client Service has an internal role-projected management UI, but the relationship itself still contains no occurrence/delivery evidence, pricing, billing, external integration, operational-attention state, or automatic Task creation. G3C permits a generic Task relation while delivery commitments remain represented separately by Service Obligations.
 
 ## Service Obligation schedule foundation
 

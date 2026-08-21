@@ -167,3 +167,17 @@ the full lifecycle, Sales Manager manages Draft identity only, Finance sees Acti
 Salesperson and Designer see Active only, and external roles are denied. Retirement is terminal
 and therefore requires explicit confirmation in the operator UI. Only roles already authorized to
 create Client Services receive the catalog-to-Client assignment path.
+
+## 2026-08-20: First-use readiness is derived factual evidence
+
+Controlled-pilot setup is not a persisted checklist, workflow gate, or alternate Command Center
+health state. Atlas derives it from the selected Organization's confirmed valid timezone and its
+Active Service, Client, Client Service, and Service Obligation chain. Any supported Obligation
+schedule may satisfy the factual foundation; recurring work is used only where the Service model
+requires it. Owner and Administrator receive missing-step detail. Other internal roles receive
+only a coarse configured-or-administrator-required result, and external roles are denied.
+
+Readiness destinations are fixed application routes, not database-provided capabilities. A
+configured foundation does not claim that all workflows, billing, automation, integrations, or
+production operations are ready. Command Center's "No current attention required" remains an
+independent complete-window statement about visible attention only.

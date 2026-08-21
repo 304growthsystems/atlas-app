@@ -14,7 +14,8 @@ transcript or duplicate changelog.
 - Renewal linkage milestone: `ece2130 feat: link renewal opportunities to reservations`.
 - Membership boundary milestone: `3bd85db feat: harden membership read boundary`.
 - Reservation concurrency milestone: `29587be fix: align reservation concurrency acceptance`.
-- Current milestone: [Role-Projected Service Catalog](ACTIVE_MILESTONE.md), completed by the
+- Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
+- Current milestone: [Controlled Pilot First-Use Readiness V1](ACTIVE_MILESTONE.md), completed by the
   commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
@@ -57,8 +58,11 @@ Client assignment path no longer call or serialize those contracts, but universa
 retirement requires a later coordinated migration that also updates the currently protected
 Community work. Do not describe the legacy functions as stale-safe or browser-safe in the interim.
 
-The next safe work is a controlled-pilot readiness audit for first-use configuration and empty-state
-guidance. Membership invitation, role mutation, removal/history, first-Administrator continuity,
+Controlled Pilot First-Use Readiness now derives five factual setup conditions from authoritative
+selected-Organization data. Owner and Administrator receive actionable missing-step guidance;
+other internal roles receive only coarse configured-or-administrator-required state, and external
+roles fail closed. This contract is not persisted and does not redefine Command Center attention
+health. Membership invitation, role mutation, removal/history, first-Administrator continuity,
 and ownership transfer remain parked pending explicit product/security decisions.
 
 Completed Campaign history now produces a derived, role-scoped renewal signal and one deliberate
@@ -132,5 +136,27 @@ concurrency suites; and all 13 secure Chromium journeys. The 57th pgTAP file and
 scenarios in the general harness belong to the protected Community Connect work and are not part of
 this commit. Commit-scoped evidence includes the 59-assertion Service Catalog contract, its
 deterministic concurrency harness, focused application coverage, and the Service Catalog Chromium
-journey. `git diff --check` also passed. The next autonomous starting point is the controlled-pilot
-first-use readiness and configuration-guidance audit named above.
+journey. `git diff --check` also passed.
+
+Clean committed baseline verification at `3c34b86` passed from an isolated worktree with no
+Community migration/test or protected harness changes: ESLint, TypeScript, 100 Vitest files with
+3,095 tests, production build, 56 pgTAP files with 5,593 assertions, general plus Artwork,
+Renewal, Membership/Organization, and Service Catalog concurrency, and all 13 accepted Chromium
+journeys. The repair synchronized the Playwright lockfile and let secure local bootstrap fall back
+from absent generated start secrets to transient captured `supabase status`; the service-role key
+was neither persisted nor passed to Playwright. The clean worktree remained clean.
+
+The protected Community test is exactly one additional pgTAP file with 97 assertions, and its
+general-concurrency scenarios exist only in the protected unstaged harness. Never blend those
+superset totals into committed validation evidence.
+
+Legacy authenticated UUID-returning Service RPCs predate Service Catalog V1. Production Atlas UI
+uses the UUID-free code/version contract, but the accepted V1 wrappers, foundation tests, general
+harness, runtime compatibility test, and protected Community test still depend on the legacy
+functions. Their selected-Organization and role checks remain intact. Retirement requires one
+coordinated forward migration with the protected Community workstream; do not remove or weaken
+them independently.
+
+The next autonomous starting point is the post-readiness controlled-pilot blocker audit. Prefer an
+independent configuration or local health gap supported by repository evidence; do not enter parked
+Membership policy, deployment, real customer data, or generic onboarding work.

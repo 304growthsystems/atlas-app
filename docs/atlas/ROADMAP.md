@@ -43,11 +43,15 @@
 - Role-Projected Service Catalog with UUID-free browser reads, code-and-version stale-safe commands,
   exact replay, role-specific lifecycle/status projection, confirmed terminal retirement, and a
   real Catalog-to-Client assignment journey.
+- Controlled Pilot First-Use Readiness V1 with a derived five-fact setup projection, detailed
+  Owner/Administrator guidance, coarse internal-role blockers, external denial, no persisted
+  checklist state, and a real blank-Organization-to-recurring-Service browser journey.
 
 ## Recommended next
 
-Audit the next independent controlled-pilot blocker, prioritizing first-use readiness,
-configuration checks, and actionable empty-state guidance supported by existing policy.
+Audit the remaining controlled-pilot blockers after first-use readiness. Prioritize one independent
+configuration-integrity or local operator-health gap supported by existing policy; do not manufacture
+work or enter parked Membership lifecycle decisions.
 
 ## Later, not implied by the active milestone
 

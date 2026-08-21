@@ -92,7 +92,7 @@ Portal-only access to Advertisers granted through separate active Advertiser Por
 | Activate Draft definition | Yes | Yes | No | No | No | No | No | Dedicated idempotent command |
 | Retire Draft/Active definition | Yes | Yes | No | No | No | No | No | Retired is terminal; no delete or restore |
 
-Service catalog access never implies a Client receives a service. That relationship is represented separately by Client Service. The catalog still contains no pricing, billing, obligations, delivery cadence, or catalog UI.
+Service catalog access never implies a Client receives a service. That relationship is represented separately by Client Service. The catalog UI exposes only the accepted role projection and still contains no pricing, billing, obligations, or delivery cadence.
 
 ## Client Service permissions
 
@@ -106,7 +106,7 @@ Service catalog access never implies a Client receives a service. That relations
 | Activate/Pause/Resume/End | Yes | Yes | No | No | No | No | No | Resume revalidates Active Client/definition and eligible owner |
 | View delivery-owner options | Yes | Yes | No | No | No | No | No | Display name and role only; no email or user/Profile identifier |
 
-Client Service delivery ownership is separate from Client account ownership and Human Task assignment. Retired definitions do not cascade. A non-ended engagement blocks Client archive. Client Service has no UI, price, billing, occurrence, delivery evidence, or operational-attention projection; scheduled commitments live in the separate Service Obligation domain. G3C permits it only as a generic Task relation.
+Client Service delivery ownership is separate from Client account ownership and Human Task assignment. Retired definitions do not cascade. A non-ended engagement blocks Client archive. The Client workspace exposes the accepted engagement controls, while price and billing remain absent and occurrence, delivery evidence, and operational attention remain authoritative downstream Service Operations concerns. Scheduled commitments live in the separate Service Obligation domain. G3C permits it only as a generic Task relation.
 
 ## Service Obligation permissions
 

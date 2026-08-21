@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   loadTaskOperationalFollowUp: vi.fn(),
   loadTaskAssignableMembersForCreation: vi.fn(),
   loadCommandCenterEvaluation: vi.fn(),
+  loadFirstUseReadiness: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -38,6 +39,9 @@ vi.mock("@/lib/task-read-model", () => ({
 }));
 vi.mock("@/lib/command-center-evaluation", () => ({
   loadCommandCenterEvaluation: mocks.loadCommandCenterEvaluation,
+}));
+vi.mock("@/lib/first-use-readiness", () => ({
+  loadFirstUseReadiness: mocks.loadFirstUseReadiness,
 }));
 vi.mock("@/components/tasks/create-task-from-attention", () => ({
   CreateTaskFromAttention: () => <span>Create Task</span>,
@@ -280,6 +284,15 @@ beforeEach(() => {
     complete: true,
     noVisibleAttention: false,
   });
+  mocks.loadFirstUseReadiness.mockResolvedValue({
+    setupState: "action_required",
+    projection: "detailed",
+    timezoneState: "confirmed",
+    hasActiveService: true,
+    hasActiveClient: true,
+    hasActiveClientService: false,
+    hasActiveObligation: false,
+  });
 });
 
 describe("dashboard command center page", () => {
@@ -294,6 +307,7 @@ describe("dashboard command center page", () => {
     expect(mocks.loadTaskOperationalFollowUp).toHaveBeenCalledTimes(1);
     expect(mocks.loadTaskOperationalFollowUp).toHaveBeenCalledWith(100);
     expect(mocks.loadTaskAssignableMembersForCreation).toHaveBeenCalledTimes(1);
+    expect(mocks.loadFirstUseReadiness).toHaveBeenCalledTimes(1);
   });
 
   it("renders critical/overdue and action-required sections without a coming-soon section", async () => {
@@ -1009,5 +1023,23 @@ describe("dashboard command center page", () => {
     const html = await renderPage();
     expect(html).toContain("No current attention required");
     expect(html).toContain("complete Command Center window");
+    expect(html).toContain("Build the pilot foundation");
+    expect(html).toContain("Assign and activate a Service for a Client");
+  });
+
+  it("renders only a coarse administrator blocker for other internal roles", async () => {
+    mocks.loadFirstUseReadiness.mockResolvedValueOnce({
+      setupState: "administrator_required",
+      projection: "coarse",
+      timezoneState: null,
+      hasActiveService: null,
+      hasActiveClient: null,
+      hasActiveClientService: null,
+      hasActiveObligation: null,
+    });
+
+    const html = await renderPage();
+    expect(html).toContain("Workspace setup needs administrator attention");
+    expect(html).not.toContain("Establish the first actionable Service Obligation");
   });
 });
