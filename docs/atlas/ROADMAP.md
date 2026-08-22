@@ -65,11 +65,17 @@
 - Guided Client Service Onboarding V1 with five live evidence-derived stages, composed accepted
   mutations, activation-only lifecycle controls, explicit first-work materialization, coarse
   fail-closed access, and real Command Center and Client 360 agreement.
+- Client Core Boundary Split V1 with always-available Client identity, Contacts, Locations, and
+  Core Client 360 while optional Service Delivery and private Direct Mail remain independent.
+- Managed Service Control Plane V1 with platform-provisioned provider/client relationships,
+  bounded scopes, individual operator assignments, archived execution lineage, selected managed
+  context, immediate terminal revocation, immutable delegated evidence, and no Direct Mail,
+  financial, Task, or raw-table authority inheritance.
 
 ## Recommended next
 
-Build Client Requests and approvals with selected-Organization authority, deliberate ownership,
-safe status transitions, and truthful Command Center attention.
+Build the Managed Client Portfolio Command Center from active operator-scoped relationships and
+authoritative existing attention, with complete-window semantics and stale-safe client entry.
 
 ## Later, not implied by the active milestone
 

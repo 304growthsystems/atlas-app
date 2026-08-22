@@ -109,7 +109,7 @@ test("selected Organization controls private Direct Mail discovery and routes", 
     await expect(generalNavigation.getByRole("link", { name: label })).toHaveCount(0);
   }
   for (const label of ["Clients", "Tasks"]) {
-    await expect(generalNavigation.getByRole("link", { name: label })).toBeVisible();
+    await expect(generalNavigation.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(generalNavigation.getByRole("link", { name: "Services" })).toHaveCount(0);
   await expect(page.getByText("Operations Workspace")).toBeVisible();

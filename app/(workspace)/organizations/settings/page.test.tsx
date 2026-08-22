@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
+  loadCurrentManagedServiceContext: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error("NOT_FOUND");
   }),
@@ -11,6 +12,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.context }));
+vi.mock("@/lib/managed-service", () => ({
+  loadCurrentManagedServiceContext: mocks.loadCurrentManagedServiceContext,
+}));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 vi.mock("@/components/organizations/organization-timezone-form", () => ({
   OrganizationTimezoneForm: (props: unknown) => {
@@ -28,7 +32,10 @@ function supabaseFor(data: unknown, error: unknown = null) {
 }
 
 describe("Organization settings page", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadCurrentManagedServiceContext.mockResolvedValue(null);
+  });
 
   it.each(["owner", "administrator"])(
     "loads only the selected Organization timezone for %s",
@@ -69,6 +76,24 @@ describe("Organization settings page", () => {
       supabase: query.supabase,
       organizationId: "00000000-0000-4000-8000-000000000001",
       membership: { role: "finance" },
+    });
+
+    await expect(OrganizationSettingsPage()).rejects.toThrow("NOT_FOUND");
+    expect(query.rpc).not.toHaveBeenCalled();
+  });
+
+  it("fails managed direct route access before reading settings", async () => {
+    const query = supabaseFor([]);
+    mocks.context.mockResolvedValue({
+      supabase: query.supabase,
+      organizationId: "00000000-0000-4000-8000-000000000001",
+      membership: { role: "administrator" },
+    });
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "Northstar Managed Services",
+      clientName: "Juniper Family Dental",
+      effectiveRole: "administrator",
+      scopes: ["service_delivery"],
     });
 
     await expect(OrganizationSettingsPage()).rejects.toThrow("NOT_FOUND");

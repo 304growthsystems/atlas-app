@@ -5,11 +5,17 @@ vi.mock("server-only", () => ({}));
 
 const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
+  loadCurrentManagedServiceContext: vi.fn(),
   loadTasks: vi.fn(),
   loadTaskAssignableMembersForCreation: vi.fn(),
+  notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.getCurrentContext }));
+vi.mock("@/lib/managed-service", () => ({
+  loadCurrentManagedServiceContext: mocks.loadCurrentManagedServiceContext,
+}));
+vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 vi.mock("@/lib/task-read-model", () => ({
   loadTasks: mocks.loadTasks,
   loadTaskAssignableMembersForCreation: mocks.loadTaskAssignableMembersForCreation,
@@ -67,8 +73,10 @@ async function renderPage(search = {} as { scope?: string }) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCurrentContext.mockResolvedValue({
+    supabase: {},
     membership: { role: "owner" },
   });
+  mocks.loadCurrentManagedServiceContext.mockResolvedValue(null);
   mocks.loadTasks.mockResolvedValue([taskRow]);
   mocks.loadTaskAssignableMembersForCreation.mockResolvedValue([]);
 });
@@ -82,6 +90,19 @@ describe("tasks page", () => {
     expect(mocks.loadTaskAssignableMembersForCreation).toHaveBeenCalledTimes(1);
     expect(html).toContain("Active Tasks");
     expect(html).toContain("Create Task Form");
+  });
+
+  it("denies managed client context before loading any Task data", async () => {
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "Northstar Managed Services",
+      clientName: "Juniper Family Dental",
+      effectiveRole: "administrator",
+      scopes: ["service_delivery"],
+    });
+
+    await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.loadTasks).not.toHaveBeenCalled();
+    expect(mocks.loadTaskAssignableMembersForCreation).not.toHaveBeenCalled();
   });
 
   it("supports completed scope", async () => {

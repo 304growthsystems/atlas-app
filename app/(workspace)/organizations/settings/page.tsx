@@ -5,6 +5,7 @@ import { ApplicationHeader } from "@/components/application-shell/application-he
 import { PageContainer } from "@/components/application-shell/page-container";
 import { OrganizationTimezoneForm } from "@/components/organizations/organization-timezone-form";
 import { getCurrentContext } from "@/lib/auth";
+import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
 import { ApplicationQueryError, requireQueryData } from "@/lib/query";
 import { canManageOrganizationSettings } from "@/lib/security";
 import { hasExactOwnDataKeys } from "@/lib/validation";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "Organization Settings" };
 export default async function OrganizationSettingsPage() {
   const { supabase, organizationId, membership } = await getCurrentContext();
   if (!canManageOrganizationSettings(membership.role)) notFound();
+  if (await loadCurrentManagedServiceContext(supabase)) notFound();
 
   const rows: unknown = requireQueryData<unknown>(
     "selected Organization timezone settings",

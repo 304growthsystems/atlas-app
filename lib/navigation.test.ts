@@ -55,7 +55,8 @@ describe("role-aware workspace navigation", () => {
     }).map((item) => item.href);
 
     expect(visibleHrefs).toEqual([
-      "/dashboard", "/clients", "/services", "/tasks", "/organizations/settings",
+      "/dashboard", "/clients", "/services", "/tasks", "/managed-clients",
+      "/organizations/settings",
     ]);
   });
 
@@ -85,4 +86,66 @@ describe("role-aware workspace navigation", () => {
       )).toBe(false);
     },
   );
+
+  it.each(["owner", "administrator"])(
+    "makes Managed Clients discoverable in direct context for %s",
+    (role) => {
+      expect(navigationItemsForRole(role, enabled)).toContainEqual({
+        label: "Managed Clients",
+        href: "/managed-clients",
+      });
+    },
+  );
+
+  it.each(["sales_manager", "salesperson", "finance", "designer", "advertiser", "unknown"])(
+    "does not expose Managed Clients in direct context to %s",
+    (role) => {
+      expect(navigationItemsForRole(role, enabled).some(
+        (item) => item.href === "/managed-clients",
+      )).toBe(false);
+    },
+  );
+
+  it("limits managed context to Dashboard plus explicitly scoped Client surfaces", () => {
+    const managedContext = {
+      providerName: "304 Growth Systems",
+      clientName: "Acme Dental",
+      effectiveRole: "administrator" as const,
+      scopes: ["client_core", "service_delivery", "sales", "reporting", "financial_read"] as const,
+    };
+    expect(navigationItemsForRole("administrator", enabled, managedContext)).toEqual([
+      { label: "Dashboard", href: "/dashboard" },
+      { label: "Clients", href: "/clients" },
+      { label: "Services", href: "/services" },
+    ]);
+  });
+
+  it("does not infer managed destinations from roles, unrelated scopes, or provider modules", () => {
+    const managedContext = {
+      providerName: "304 Growth Systems",
+      clientName: "Acme Dental",
+      effectiveRole: "finance" as const,
+      scopes: ["sales", "reporting", "financial_read"] as const,
+    };
+    expect(navigationItemsForRole("finance", enabled, managedContext)).toEqual([
+      { label: "Dashboard", href: "/dashboard" },
+    ]);
+  });
+
+  it("requires the target Service Delivery entitlement as well as delegated scope", () => {
+    const managedContext = {
+      providerName: "304 Growth Systems",
+      clientName: "Acme Dental",
+      effectiveRole: "designer" as const,
+      scopes: ["service_delivery"] as const,
+    };
+    expect(navigationItemsForRole("designer", {
+      clientOperations: false,
+      directMail: true,
+    }, managedContext)).toEqual([{ label: "Dashboard", href: "/dashboard" }]);
+    expect(navigationItemsForRole("designer", enabled, managedContext)).toEqual([
+      { label: "Dashboard", href: "/dashboard" },
+      { label: "Services", href: "/services" },
+    ]);
+  });
 });

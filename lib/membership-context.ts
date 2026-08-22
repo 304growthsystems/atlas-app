@@ -4,7 +4,7 @@ import { ApplicationQueryError, requireQueryArrayData } from "@/lib/query";
 import { isInternalRole, type InternalRole } from "@/lib/security";
 import { hasExactOwnDataKeys, isCanonicalUuid } from "@/lib/validation";
 
-const ORGANIZATION_KEY = /^org1_[0-9a-f]{64}$/;
+const ORGANIZATION_KEY = /^(?:org1|msp1)_[0-9a-f]{64}$/;
 const MEMBERSHIP_ROLES = new Set([
   "owner", "administrator", "sales_manager", "salesperson",
   "designer", "finance", "advertiser",

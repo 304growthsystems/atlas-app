@@ -10,6 +10,7 @@ import { getCurrentContext } from "@/lib/auth";
 import { loadCommandCenterEvaluation } from "@/lib/command-center-evaluation";
 import { loadFirstUseReadiness } from "@/lib/first-use-readiness";
 import { loadWorkspaceModuleAccess } from "@/lib/module-entitlements";
+import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
 import {
 	getOperationalAttentionRoute,
 } from "@/lib/operational-attention-route";
@@ -186,6 +187,7 @@ function partitionAttention(rows: OperationalAttention[]) {
 export default async function Dashboard() {
 	const { supabase, organizationId, membership } = await getCurrentContext();
 	const moduleAccess = await loadWorkspaceModuleAccess();
+	const managedContext = await loadCurrentManagedServiceContext(supabase);
 
 	const [
 		attention,
@@ -203,8 +205,8 @@ export default async function Dashboard() {
 			? loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT)
 			: Promise.resolve([]),
 		moduleAccess.directMail ? loadOperationalSummary() : Promise.resolve([]),
-		loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
-		loadTaskAssignableMembersForCreation(),
+		managedContext ? Promise.resolve([]) : loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
+		managedContext ? Promise.resolve([]) : loadTaskAssignableMembersForCreation(),
 		moduleAccess.clientOperations && moduleAccess.directMail
 			? loadCommandCenterEvaluation(ATTENTION_LIMIT)
 			: Promise.resolve({
@@ -215,7 +217,9 @@ export default async function Dashboard() {
 				complete: false,
 				noVisibleAttention: false,
 			}),
-		moduleAccess.clientOperations ? loadFirstUseReadiness() : Promise.resolve(null),
+		moduleAccess.clientOperations && !managedContext
+			? loadFirstUseReadiness()
+			: Promise.resolve(null),
 	]);
 
 	const namesByCampaignId = await loadCampaignNamesByAttention(
@@ -264,7 +268,9 @@ export default async function Dashboard() {
 		+ independentTaskFollowUp.length;
 	const noVisibleAttention = totalAttention === 0 && !hasTruncatedQueue
 		&& evaluation.complete && evaluation.noVisibleAttention;
-	const queueColumnClass = moduleAccess.directMail && moduleAccess.clientOperations
+	const queueColumnClass = managedContext
+		? "sm:grid-cols-1"
+		: moduleAccess.directMail && moduleAccess.clientOperations
 		? "sm:grid-cols-3"
 		: moduleAccess.directMail || moduleAccess.clientOperations
 			? "sm:grid-cols-2"
@@ -283,7 +289,9 @@ export default async function Dashboard() {
 								{moduleAccess.clientOperations && moduleAccess.directMail
 									? "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now."
 									: moduleAccess.clientOperations
-										? "Authoritative service obligations and Tasks that need intervention now."
+									? managedContext
+										? "Authoritative Service Delivery work within this operator assignment."
+										: "Authoritative service obligations and Tasks that need intervention now."
 										: moduleAccess.directMail
 											? "Authoritative workflow exceptions and Tasks that need intervention now."
 											: "Authoritative Tasks that need intervention now."}
@@ -313,10 +321,12 @@ export default async function Dashboard() {
 								<p className="mt-1 text-xl font-black tracking-tight">{serviceAttentionCountLabel}</p>
 							</article>
 						) : null}
-						<article className="p-4">
-							<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Task Follow-Up</p>
-							<p className="mt-1 text-xl font-black tracking-tight">{taskFollowUpCountLabel}</p>
-						</article>
+						{managedContext ? null : (
+							<article className="p-4">
+								<p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Task Follow-Up</p>
+								<p className="mt-1 text-xl font-black tracking-tight">{taskFollowUpCountLabel}</p>
+							</article>
+						)}
 					</div>
 				</section>
 
@@ -390,11 +400,13 @@ export default async function Dashboard() {
 					/>
 				) : null}
 
-				<TaskFollowUpSection
-					rows={independentTaskFollowUp}
-					assignableMembers={assignableMembers}
-					isTruncated={isTaskFollowUpTruncated}
-				/>
+				{managedContext ? null : (
+					<TaskFollowUpSection
+						rows={independentTaskFollowUp}
+						assignableMembers={assignableMembers}
+						isTruncated={isTaskFollowUpTruncated}
+					/>
+				)}
 
 				{summary.length > 0 ? (
 					<section className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-5">

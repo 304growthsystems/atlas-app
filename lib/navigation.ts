@@ -1,4 +1,5 @@
 import type { WorkspaceModuleAccess } from "@/lib/module-entitlements";
+import type { ManagedServiceContext } from "@/lib/managed-service";
 
 export interface NavigationItem {
   label: string;
@@ -16,6 +17,7 @@ export const navigationItems = [
   { label: "Payments", href: "/payments" },
   { label: "Tasks", href: "/tasks" },
   { label: "Reports", href: "/reports" },
+  { label: "Managed Clients", href: "/managed-clients" },
   { label: "Organization Settings", href: "/organizations/settings" },
 ] as const satisfies readonly NavigationItem[];
 
@@ -26,8 +28,21 @@ const DIRECT_MAIL_DESTINATIONS = new Set([
 export function navigationItemsForRole(
   role: string,
   moduleAccess: WorkspaceModuleAccess,
+  managedContext: ManagedServiceContext | null = null,
 ): readonly NavigationItem[] {
   return navigationItems.filter((item) => {
+    if (managedContext) {
+      if (item.href === "/clients") {
+        return managedContext.scopes.includes("client_core")
+          && ["administrator", "sales_manager", "salesperson", "finance"].includes(role);
+      }
+      if (item.href === "/services") {
+        return managedContext.scopes.includes("service_delivery")
+          && moduleAccess.clientOperations
+          && ["administrator", "sales_manager", "salesperson", "designer", "finance"].includes(role);
+      }
+      return item.href === "/dashboard";
+    }
     if (DIRECT_MAIL_DESTINATIONS.has(item.href) && !moduleAccess.directMail) {
       return false;
     }
@@ -41,6 +56,9 @@ export function navigationItemsForRole(
         .includes(role);
     }
     if (item.href === "/organizations/settings") {
+      return role === "owner" || role === "administrator";
+    }
+    if (item.href === "/managed-clients") {
       return role === "owner" || role === "administrator";
     }
     return true;

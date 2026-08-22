@@ -92,14 +92,20 @@ export async function setActiveOrganization(
   form: FormData,
 ): Promise<ActionState> {
   const organizationKey = String(form.get("organizationKey"));
-  if (!/^org1_[0-9a-f]{64}$/.test(organizationKey)) {
+  const direct = /^org1_[0-9a-f]{64}$/.test(organizationKey);
+  const managed = /^msp1_[0-9a-f]{64}$/.test(organizationKey);
+  if (!direct && !managed) {
     return { message: "Select a valid organization." };
   }
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("set_active_organization_by_key", {
-      p_organization_key: organizationKey,
-    });
+    const { data, error } = managed
+      ? await supabase.rpc("set_active_managed_organization_by_key", {
+          p_assignment_key: organizationKey,
+        })
+      : await supabase.rpc("set_active_organization_by_key", {
+          p_organization_key: organizationKey,
+        });
     if (error) return report("Organization selection", error);
     if (data !== true) {
       return { message: "The organization selection could not be verified. Please try again." };

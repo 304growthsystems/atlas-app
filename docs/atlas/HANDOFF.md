@@ -260,6 +260,30 @@ functions. Their selected-Organization and role checks remain intact. Retirement
 coordinated forward migration with the protected Community workstream; do not remove or weaken
 them independently.
 
-The next autonomous starting point is the private Direct Mail Organization entitlement. After that
-boundary is committed, continue to guided Client onboarding and Service activation using Client 360
-facts without persisted checklist state.
+Client Core is now independent from optional Service Delivery. Core Client identity, Contacts,
+Locations, ownership, and safe Client 360 remain available without `client_operations`; Service
+Catalog, Client Services, obligations, occurrences, onboarding, and Service attention remain
+entitlement-gated. Direct Mail is unchanged and independently private.
+
+Managed Service Control Plane V1 adds explicit platform-provisioned provider-to-client
+relationships, terminal revocation, six bounded scope families, individual operator assignments,
+least-privilege effective roles, opaque managed selection, and immutable control/delegated mutation
+evidence. An archived client execution Membership supplies same-Organization evidence lineage but
+never active authority. Existing Client Core and entitled Service Delivery resolvers explicitly opt
+in; Direct Mail, Finance, Tasks, raw reads, Sales adapters, Reporting, and future Client Requests
+fail closed. The shell makes managed context persistent and unmistakable, and Client Owners can
+revoke access immediately without deleting history.
+
+Final Managed Service Control Plane validation passed after a clean Supabase reset: all 61 pgTAP
+files with 5,817 assertions; all 115 Vitest files with 3,253 tests; ESLint; TypeScript; production
+build; the general, Artwork, Renewal, Membership/Organization, Service Catalog, and Managed Service
+concurrency suites; and all 17 accepted Chromium journeys. The browser matrix passed 15 journeys in
+the full run and the two navigation-selector repairs together immediately afterward. The dedicated
+Managed Service journey covers assignment, opaque selection, managed Dashboard attention, Client
+360, Service Catalog, cross-client and private-module denial, client-side terminal revocation,
+immediate stale-session denial, immutable history, and complete fixture cleanup. `git diff --check`
+also passed.
+
+The next autonomous starting point is the provider- and operator-scoped Managed Client Portfolio
+Command Center. Aggregate only active relationships and assignments, implemented scope-safe queues,
+and authoritative existing evidence; do not infer automation or complete-window health.

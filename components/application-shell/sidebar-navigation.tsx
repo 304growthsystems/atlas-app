@@ -3,17 +3,20 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { navigationItemsForRole } from "@/lib/navigation";
+import type { ManagedServiceContext } from "@/lib/managed-service";
 import type { WorkspaceModuleAccess } from "@/lib/module-entitlements";
 
 export function SidebarNavigation({
   moduleAccess,
+  managedContext = null,
   role,
 }: {
+  managedContext?: ManagedServiceContext | null;
   moduleAccess: WorkspaceModuleAccess;
   role: string;
 }) {
   const pathname = usePathname();
-  const navigationItems = navigationItemsForRole(role, moduleAccess);
+  const navigationItems = navigationItemsForRole(role, moduleAccess, managedContext);
 
   return (
     <nav aria-label="Primary navigation" className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-1">

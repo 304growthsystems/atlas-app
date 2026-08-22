@@ -84,7 +84,7 @@ test("authenticated owner can reach the core workspace routes", async ({ page })
   const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(primaryNav).toBeVisible();
   for (const linkName of ["Dashboard", "Clients", "Services", "Advertisers", "Campaigns", "Artwork", "Payments", "Tasks", "Reports"]) {
-    await expect(primaryNav.getByRole("link", { name: linkName })).toBeVisible();
+    await expect(primaryNav.getByRole("link", { name: linkName, exact: true })).toBeVisible();
   }
 
   for (const route of ROUTES) {

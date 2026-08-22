@@ -2,13 +2,17 @@ import Link from "next/link";
 
 import { SidebarNavigation } from "./sidebar-navigation";
 import { signout } from "@/app/actions";
+import { returnToProviderWorkspace } from "@/app/managed-service-actions";
+import type { ManagedServiceContext } from "@/lib/managed-service";
 import type { WorkspaceModuleAccess } from "@/lib/module-entitlements";
 
 export function Sidebar({
   organizationName,
+  managedContext = null,
   moduleAccess,
   role,
 }: {
+  managedContext?: ManagedServiceContext | null;
   moduleAccess: WorkspaceModuleAccess;
   organizationName: string;
   role: string;
@@ -34,15 +38,35 @@ export function Sidebar({
         <p className="mt-1 break-words text-sm font-semibold text-white [overflow-wrap:anywhere]">
           {organizationName}
         </p>
-        <Link
-          href="/organizations/select"
-          className="mt-2 inline-block text-xs font-bold text-amber-300 hover:text-amber-200"
-        >
-          Switch organization
-        </Link>
+        {managedContext ? (
+          <div className="mt-3 border-t border-amber-300/20 pt-3">
+            <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-amber-300">
+              Managed client workspace
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              Operating via {managedContext.providerName} as {managedContext.effectiveRole.replaceAll("_", " ")}
+            </p>
+            <form action={returnToProviderWorkspace}>
+              <button className="mt-2 text-xs font-bold text-amber-300 hover:text-amber-200">
+                Return to provider workspace
+              </button>
+            </form>
+          </div>
+        ) : (
+          <Link
+            href="/organizations/select"
+            className="mt-2 inline-block text-xs font-bold text-amber-300 hover:text-amber-200"
+          >
+            Switch organization
+          </Link>
+        )}
       </section>
 
-      <SidebarNavigation role={role} moduleAccess={moduleAccess} />
+      <SidebarNavigation
+        role={role}
+        moduleAccess={moduleAccess}
+        managedContext={managedContext}
+      />
 
       <div className="mt-8 border-t border-white/10 pt-5 text-xs text-slate-500 lg:mt-20">
         <p>Project Atlas</p>

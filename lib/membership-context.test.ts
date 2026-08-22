@@ -11,6 +11,7 @@ import {
 const organizationId = "20000000-0000-4000-8000-000000000001";
 const membershipId = "30000000-0000-4000-8000-000000000001";
 const organizationKey = `org1_${"a".repeat(64)}`;
+const managedOrganizationKey = `msp1_${"b".repeat(64)}`;
 
 function client(data: unknown, error: unknown = null) {
   return { rpc: vi.fn().mockResolvedValue({ data, error }) };
@@ -31,6 +32,21 @@ describe("Membership context projections", () => {
       role: "owner",
     }]);
     expect(supabase.rpc).toHaveBeenCalledWith("get_my_organization_choices");
+    expect(JSON.stringify(await loadOrganizationChoices(supabase))).not.toContain(organizationId);
+  });
+
+  it("accepts an opaque managed assignment choice without exposing authority identifiers", async () => {
+    const supabase = client([{
+      organization_key: managedOrganizationKey,
+      organization_name: "Managed Client",
+      membership_role: "administrator",
+    }]);
+
+    await expect(loadOrganizationChoices(supabase)).resolves.toEqual([{
+      organizationKey: managedOrganizationKey,
+      organizationName: "Managed Client",
+      role: "administrator",
+    }]);
     expect(JSON.stringify(await loadOrganizationChoices(supabase))).not.toContain(organizationId);
   });
 
@@ -116,6 +132,7 @@ describe("Membership context projections", () => {
 
   it.each([
     [{ organization_key: organizationId, organization_name: "Atlas", membership_role: "owner" }],
+    [{ organization_key: `msp2_${"a".repeat(64)}`, organization_name: "Atlas", membership_role: "owner" }],
     [{ organization_key: organizationKey, organization_name: "Atlas", membership_role: "unknown" }],
     [{ organization_key: organizationKey, organization_name: 42, membership_role: "owner" }],
     [{ organization_key: organizationKey, organization_name: "Atlas", membership_role: "owner", user_id: membershipId }],

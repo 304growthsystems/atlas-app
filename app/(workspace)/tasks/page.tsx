@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
@@ -11,6 +12,7 @@ import {
   type TaskScope,
 } from "@/lib/task-read-model";
 import { getCurrentContext } from "@/lib/auth";
+import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
 import { taskRelationTypesForRole } from "@/lib/task-relation-options";
 
 export const metadata: Metadata = { title: "Tasks" };
@@ -51,14 +53,15 @@ export default async function TasksPage({
 }) {
   const { scope: rawScope } = await searchParams;
   const scope = resolveScope(rawScope);
-  const [{ membership }, tasks, assignableMembers] = await Promise.all([
-    getCurrentContext(),
+  const context = await getCurrentContext();
+  if (await loadCurrentManagedServiceContext(context.supabase)) notFound();
+  const [tasks, assignableMembers] = await Promise.all([
     loadTasks(scope),
     loadTaskAssignableMembersForCreation(),
   ]);
 
-  const queueHeading = queueLabel(membership.role);
-  const relationTypes = taskRelationTypesForRole(membership.role);
+  const queueHeading = queueLabel(context.membership.role);
+  const relationTypes = taskRelationTypesForRole(context.membership.role);
 
   return (
     <>

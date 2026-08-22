@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   loadTaskAssignableMembersForCreation: vi.fn(),
   loadCommandCenterEvaluation: vi.fn(),
   loadFirstUseReadiness: vi.fn(),
+  loadCurrentManagedServiceContext: vi.fn(),
   loadWorkspaceModuleAccess: vi.fn(),
 }));
 
@@ -46,6 +47,9 @@ vi.mock("@/lib/first-use-readiness", () => ({
 }));
 vi.mock("@/lib/module-entitlements", () => ({
   loadWorkspaceModuleAccess: mocks.loadWorkspaceModuleAccess,
+}));
+vi.mock("@/lib/managed-service", () => ({
+  loadCurrentManagedServiceContext: mocks.loadCurrentManagedServiceContext,
 }));
 vi.mock("@/components/tasks/create-task-from-attention", () => ({
   CreateTaskFromAttention: () => <span>Create Task</span>,
@@ -297,6 +301,7 @@ beforeEach(() => {
     hasActiveClientService: false,
     hasActiveObligation: false,
   });
+  mocks.loadCurrentManagedServiceContext.mockResolvedValue(null);
   mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true, directMail: true });
 });
 
@@ -356,6 +361,30 @@ describe("dashboard command center page", () => {
     expect(html).not.toContain("New campaign");
     expect(html).not.toContain("No current attention required");
     expect(html).toContain("Authoritative service obligations and Tasks");
+  });
+
+  it("keeps Task and first-use content out of a managed Service Delivery context", async () => {
+    mocks.loadWorkspaceModuleAccess.mockResolvedValueOnce({
+      clientOperations: true,
+      directMail: false,
+    });
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "304 Growth Systems",
+      clientName: "Atlas Client",
+      effectiveRole: "administrator",
+      scopes: ["service_delivery"],
+    });
+
+    const html = await renderPage();
+
+    expect(mocks.loadServiceOperationalAttention).toHaveBeenCalledWith(100);
+    expect(mocks.loadTaskOperationalFollowUp).not.toHaveBeenCalled();
+    expect(mocks.loadTaskAssignableMembersForCreation).not.toHaveBeenCalled();
+    expect(mocks.loadFirstUseReadiness).not.toHaveBeenCalled();
+    expect(html).toContain("Authoritative Service Delivery work within this operator assignment.");
+    expect(html).not.toContain("Task Follow-Up");
+    expect(html).not.toContain("Workspace setup");
+    expect(html).not.toContain("No current attention required");
   });
 
   it("renders critical/overdue and action-required sections without a coming-soon section", async () => {

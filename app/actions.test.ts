@@ -171,6 +171,22 @@ describe("setActiveOrganization", () => {
     expect(mocks.redirect).toHaveBeenCalledWith("/dashboard");
   });
 
+  it("switches a managed assignment through only its dedicated opaque key RPC", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    mocks.createClient.mockResolvedValue({ rpc });
+    const form = new FormData();
+    const organizationKey = `msp1_${"b".repeat(64)}`;
+    form.set("organizationKey", organizationKey);
+
+    await setActiveOrganization({}, form);
+
+    expect(rpc).toHaveBeenCalledWith("set_active_managed_organization_by_key", {
+      p_assignment_key: organizationKey,
+    });
+    expect(rpc).not.toHaveBeenCalledWith("set_active_organization_by_key", expect.anything());
+    expect(mocks.redirect).toHaveBeenCalledWith("/dashboard");
+  });
+
   it("rejects raw UUID and malformed choices before creating a client", async () => {
     const form = new FormData();
     form.set("organizationKey", "20000000-0000-4000-8000-000000000001");
@@ -179,6 +195,18 @@ describe("setActiveOrganization", () => {
     });
     expect(mocks.createClient).not.toHaveBeenCalled();
   });
+
+  it.each([`msp2_${"a".repeat(64)}`, `msp1_${"A".repeat(64)}`, "msp1_short"])(
+    "rejects a malformed managed choice before creating a client: %s",
+    async (organizationKey) => {
+      const form = new FormData();
+      form.set("organizationKey", organizationKey);
+      await expect(setActiveOrganization({}, form)).resolves.toEqual({
+        message: "Select a valid organization.",
+      });
+      expect(mocks.createClient).not.toHaveBeenCalled();
+    },
+  );
 
   it("redacts authoritative selection failures", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);

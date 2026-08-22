@@ -262,3 +262,20 @@ actions. Existing PostgreSQL commands continue to own selected Organization, rol
 eligibility, transition validity, replay, stale behavior, and operation evidence. Completion points
 to Command Center and Client 360 rather than introducing a separate completion record. External
 Client identity, invitations, and portal access are not implied.
+
+## 2026-08-22: Managed authority is explicit and archived-membership-backed
+
+A managed-service relationship is private platform-provisioned authority from one provider
+Organization to one client Organization. Relationship revocation is terminal; a later engagement
+requires a new relationship row and new platform operation while historical lineage remains
+immutable. Relationship and assignment scopes use the bounded families Client Core, Sales,
+Service Delivery, Client Requests, Reporting, and Financial Read. Financial write and Direct Mail
+are never inherited.
+
+Each provider operator has an individual active provider Membership and an explicit assignment.
+Atlas creates an archived client execution Membership only to satisfy same-Organization foreign-key
+and audit lineage. That row is not application authority and does not enter ordinary Membership
+selection, RLS, Finance, Task, Direct Mail, or legacy RPC checks. Managed context is separately
+marked on the Profile and revalidated with provider, relationship, assignment, role, scope, selected
+client, execution lineage, and client entitlement on every supported resolver. V1 opts in Client
+Core and Service Delivery only; other scope families remain truthful future authority boundaries.
