@@ -120,8 +120,15 @@ async function recordArtworkVersion({
   await form.getByRole("checkbox", { name: new RegExp(filename) }).check();
   await form.getByLabel("Submission source").selectOption(submissionSource);
   await form.getByLabel("Notes (optional)").fill(notes);
+  const recordResponse = page.waitForResponse((response) => (
+    response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/artwork"
+  ));
+  const successMessage = expect(form.getByRole("status"))
+    .toHaveText("Artwork version recorded.");
   await form.getByRole("button", { name: buttonName }).click();
-  await expect(form.getByRole("status")).toHaveText("Artwork version recorded.");
+  expect((await recordResponse).ok()).toBe(true);
+  await successMessage;
   await page.reload();
   await expectArtworkStatus(page, campaignName, "Received");
 }
@@ -246,9 +253,10 @@ test("owner completes the paid Artwork journey with private immutable evidence",
     const clearanceForm = receipt
       .getByRole("heading", { name: "Clear payment receipt" })
       .locator("..");
-    await clearanceForm
-      .getByLabel("Cleared date and time")
-      .fill("2026-08-17T12:30");
+    const clearedAtInput = clearanceForm.getByLabel("Cleared date and time");
+    await expect(clearedAtInput).toBeEnabled();
+    await clearedAtInput.fill("2026-08-17T12:30");
+    await expect(clearedAtInput).toHaveValue("2026-08-17T12:30");
     await clearanceForm
       .getByRole("button", { name: "Record receipt clearance" })
       .click();

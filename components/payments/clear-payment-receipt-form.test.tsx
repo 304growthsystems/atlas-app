@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -64,6 +66,38 @@ afterEach(() => {
 });
 
 describe("ClearPaymentReceiptForm", () => {
+  it("keeps controlled fields disabled until hydration owns their state", async () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(<ClearPaymentReceiptForm {...props} />);
+    document.body.append(container);
+
+    expect((container.querySelector('input[type="datetime-local"]') as HTMLInputElement).disabled)
+      .toBe(true);
+    expect((container.querySelector('input[type="text"]') as HTMLInputElement).disabled)
+      .toBe(true);
+    expect((container.querySelector('button[type="submit"]') as HTMLButtonElement).disabled)
+      .toBe(true);
+
+    const recoverableError = vi.fn();
+    let root: Root | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, <ClearPaymentReceiptForm {...props} />, {
+        onRecoverableError: recoverableError,
+      });
+    });
+
+    expect((container.querySelector('input[type="datetime-local"]') as HTMLInputElement).disabled)
+      .toBe(false);
+    expect((container.querySelector('input[type="text"]') as HTMLInputElement).disabled)
+      .toBe(false);
+    expect((container.querySelector('button[type="submit"]') as HTMLButtonElement).disabled)
+      .toBe(false);
+    expect(recoverableError).not.toHaveBeenCalled();
+
+    await act(async () => root?.unmount());
+    container.remove();
+  });
+
   it("submits only the accepted clearance fields and never sends display-only amount text", async () => {
     mocks.clearReceipt.mockResolvedValue({
       ok: true,

@@ -467,15 +467,27 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await operatorPage.goto("/managed-portfolio");
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Managed Client Portfolio" }))
       .toBeVisible();
-    await expect(operatorPage.getByRole("listitem").getByText(MANAGED_CLIENT.name)).toBeVisible();
-    await expect(operatorPage.getByText(MANAGED_CLIENT.clientName)).toBeVisible();
-    await expect(operatorPage.getByText("Complete continuity operations review")).toBeVisible();
+    const continuityWorkItems = operatorPage.getByRole("listitem")
+      .filter({ hasText: "Complete continuity operations review" })
+      .filter({ hasText: MANAGED_CLIENT.clientName });
+    await expect(continuityWorkItems).toHaveCount(2);
+    const continuityWork = continuityWorkItems.first();
+    await expect(continuityWork).toBeVisible();
+    await expect(continuityWork.getByText(MANAGED_CLIENT.name, { exact: true })).toBeVisible();
+    await expect(continuityWork.getByText(MANAGED_CLIENT.clientName)).toBeVisible();
+    await expect(continuityWork.getByText("Complete continuity operations review", { exact: true }))
+      .toBeVisible();
     await expect(operatorPage.getByRole("heading", { name: "Waiting on Client" })).toBeVisible();
     await expect(operatorPage.getByRole("heading", { name: "Waiting on External Party" })).toBeVisible();
     await operatorPage.getByLabel("Managed Client").selectOption(MANAGED_CLIENT.name);
+    await operatorPage.getByLabel("Urgency").selectOption("overdue");
     await operatorPage.getByRole("button", { name: "Apply filters" }).click();
-    await expect(operatorPage).toHaveURL(/managed-portfolio\?client=/);
-    await operatorPage.getByRole("button", { name: "Open exact work" }).click();
+    await expect(operatorPage).toHaveURL(/managed-portfolio\?client=.*urgency=overdue/u);
+    const filteredContinuityWork = operatorPage.getByRole("listitem")
+      .filter({ hasText: "Complete continuity operations review" })
+      .filter({ hasText: MANAGED_CLIENT.clientName });
+    await expect(filteredContinuityWork).toHaveCount(1);
+    await filteredContinuityWork.getByRole("button", { name: "Open exact work" }).click();
     await expect(operatorPage).toHaveURL(/\/managed-work\/msp1_[0-9a-f]{64}$/u);
     expect(operatorPage.url()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu);
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Focused Service Work" }))

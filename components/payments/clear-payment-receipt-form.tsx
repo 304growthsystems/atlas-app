@@ -1,6 +1,13 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import {
+  startTransition,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -52,6 +59,15 @@ export type ClearPaymentReceiptOperationResult =
     };
 
 const GENERIC_CLEARANCE_FAILURE = "The payment receipt could not be cleared.";
+const subscribeToHydration = () => () => {};
+
+function useIsHydrated() {
+  return useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
+}
 
 function interruptedClearanceResult(): FinancialMutationActionResult {
   return {
@@ -183,6 +199,7 @@ export function ClearPaymentReceiptForm({
   const router = useRouter();
   const baseId = useId();
   const operationLock = useRef(false);
+  const isHydrated = useIsHydrated();
   const [clearedAtLocal, setClearedAtLocal] = useState("");
   const [clearanceReference, setClearanceReference] = useState("");
   const [state, setState] = useState<ClearPaymentReceiptState>({
@@ -198,6 +215,7 @@ export function ClearPaymentReceiptForm({
   const referenceHelpId = `${baseId}-reference-help`;
   const isPending = state.lifecycle === "submitting";
   const isTerminal = state.lifecycle === "terminal";
+  const controlsDisabled = !isHydrated || isPending || isTerminal;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -209,7 +227,13 @@ export function ClearPaymentReceiptForm({
       },
       lock: operationLock,
       submit: clearPaymentReceipt,
-      refresh: () => router.refresh(),
+      refresh: () => startTransition(() => {
+        try {
+          router.refresh();
+        } catch {
+          // The authoritative mutation succeeded even if presentation refresh fails.
+        }
+      }),
       onStart: () => {
         setState({
           lifecycle: "submitting",
@@ -250,7 +274,7 @@ export function ClearPaymentReceiptForm({
           type="datetime-local"
           value={clearedAtLocal}
           onChange={(event) => setClearedAtLocal(event.target.value)}
-          disabled={isPending || isTerminal}
+          disabled={controlsDisabled}
           aria-describedby={timestampHelpId}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal text-slate-900 disabled:opacity-60"
         />
@@ -270,7 +294,7 @@ export function ClearPaymentReceiptForm({
           maxLength={160}
           value={clearanceReference}
           onChange={(event) => setClearanceReference(event.target.value)}
-          disabled={isPending || isTerminal}
+          disabled={controlsDisabled}
           aria-describedby={referenceHelpId}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal text-slate-900 disabled:opacity-60"
         />
@@ -285,7 +309,7 @@ export function ClearPaymentReceiptForm({
       </label>
       <button
         type="submit"
-        disabled={isPending || isTerminal}
+        disabled={controlsDisabled}
         aria-describedby={`${helperId} ${statusId}`}
         className="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
       >

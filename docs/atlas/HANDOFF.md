@@ -19,8 +19,10 @@ transcript or duplicate changelog.
 - Clean-checkout acceptance repair: `7cfadea fix: make clean acceptance deterministic`.
 - Private Direct Mail milestone: `85b5666 feat: add private Direct Mail entitlement`.
 - Managed Service Control Plane baseline: `1a80789 feat: add managed service control plane`.
-- Current milestone: [Dependency Security Remediation](ACTIVE_MILESTONE.md), completed by the
-  maintenance commit containing this handoff.
+- Dependency security remediation: `31ab4b9 fix: remediate Atlas dependency vulnerabilities`.
+- Managed Client Portfolio milestone: `a15aaac feat: add managed client portfolio command center`.
+- Current milestone: Chromium acceptance stabilization, completed by the commit containing this
+  handoff.
 - Push status: no push is authorized by the active milestone.
 
 ## Protected pre-existing work
@@ -46,6 +48,23 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+The complete accepted Chromium matrix passes in one run from the repaired Portfolio baseline:
+`npm.cmd run test:acceptance` completed all 17 journeys in 4.1 minutes and the launcher completed
+its disposable fixture cleanup. The original full run exposed two orchestration defects rather
+than authority failures. The controlled receipt-clearance form could accept browser input before
+React hydration and then restore its empty server-rendered state; its controls now remain disabled
+until React owns them. Portfolio acceptance now treats separate overdue and upcoming recurring
+work as legitimate distinct cards, explicitly filters overdue work before exact entry, and avoids
+assuming human labels are globally unique. Artwork version acceptance waits for the real command
+response and then verifies authoritative reloaded state instead of depending on transient success
+text across a refresh boundary.
+
+Stabilization validation passed the focused receipt-clearance suite with 12 tests, all 119 Vitest
+files with 3,291 tests, ESLint, TypeScript, both repaired Chromium journeys, the complete 17-journey
+Chromium matrix, disposable fixture cleanup, and `git diff --check`. No database contract or
+authority behavior changed. The next implementation milestone is Client Requests and Approvals V1
+as a distinct authoritative aggregate, without making attachments a prerequisite.
 
 Client Core is now independent from optional Service Delivery. Authorized roles retain Client
 identity and ownership, Contacts, Locations, Client-linked Tasks, and Core Client 360 when
