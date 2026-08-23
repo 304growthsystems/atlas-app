@@ -81,6 +81,10 @@ describe("Service Catalog controls", () => {
     expect(screen.getAllByText("Edit Service details")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Activate Service" })).not.toBeNull();
     expect(screen.getAllByText("Retire Service")).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: "Delivery Playbook" }).map((link) => link.getAttribute("href"))).toEqual([
+      "/services/website_care/playbooks",
+      "/services/content_care/playbooks",
+    ]);
     expect(screen.getByRole("link", { name: "Assign from Clients" }).getAttribute("href")).toBe("/clients");
     expect(container.innerHTML).not.toMatch(/[0-9a-f]{8}-[0-9a-f-]{27}/i);
     expect(container.innerHTML).not.toContain(operationId);
@@ -98,6 +102,7 @@ describe("Service Catalog controls", () => {
     expect(screen.queryByText("Edit Service details")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("link", { name: "Assign from Clients" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Delivery Playbook" })).toBeNull();
   });
 
   it("creates a canonical draft and locks duplicate submissions", async () => {

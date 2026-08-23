@@ -155,6 +155,15 @@ function ServiceCard({ definition, canAssignClients }: {
         ) : null}
       </div>
 
+      {definition.canActivate || definition.canRetire ? (
+        <Link
+          className="mt-4 inline-flex rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm font-bold text-cyan-900 hover:border-cyan-300 hover:bg-cyan-100"
+          href={`/services/${definition.serviceCode}/playbooks`}
+        >
+          Delivery Playbook
+        </Link>
+      ) : null}
+
       {definition.canEdit ? (
         <details className="mt-4 rounded-xl border border-slate-200 p-4">
           <summary className="cursor-pointer text-sm font-bold text-red-700">Edit Service details</summary>

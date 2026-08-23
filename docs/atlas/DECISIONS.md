@@ -331,3 +331,23 @@ is purpose-bound and cannot truthfully provide a generic Request attachment, mal
 safe filename contract. Both are later coherent milestones. Ordinary text fields reject
 credential-like, payment-card-like, and Unicode format-control content; credentials must travel
 through a separate secure channel.
+
+## 2026-08-23: Delivery Playbooks configure accepted aggregates
+
+A Service Delivery Playbook is a private Service-Definition-owned identity with monotonic versions,
+not a workflow designer or alternate work engine. Draft content is replaceable under a stale-safe
+revision. Activated content is immutable, activation retires the prior active version, and existing
+Client Services never auto-upgrade. A new draft is the only edit path after activation.
+
+Application is a single PostgreSQL transaction over the accepted Client Service, Service
+Obligation, and Client Request commands. The operator must explicitly select an eligible Owner or
+Administrator and a first delivery date. Request-bearing versions additionally require current
+Client Request scope. Deterministic child operations and `atlas.playbook` source lineage prevent
+duplicate obligations, Requests, and evidence while preserving exact replay.
+
+V1 keeps one shared responsible role because Client Services have one delivery owner and
+obligations have no independent assignee. Completion evidence remains the accepted required
+summary. Task templates, recurring Request generation, configurable evidence policy, and adoption
+of existing Client Services are omitted rather than simulated. Generic Request attachments remain
+parked because Artwork Storage is purpose-specific and Atlas has no accepted generic malware-
+scanned immutable upload contract.

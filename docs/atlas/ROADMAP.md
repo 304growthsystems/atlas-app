@@ -81,12 +81,15 @@
   response outcomes, direct and delegated authority, standard/restricted projection, immutable
   replay-safe evidence, Client 360 creation and response, Waiting on Client and Human Review
   Required attention, and complete-window Portfolio integration.
+- Service Delivery Playbooks V1 with immutable Service-owned versions, constrained obligation and
+  Client Request templates, explicit owner and first-date selection, one-transaction application,
+  exact child lineage, and actor-bound browser-safe identities.
 
 ## Recommended next
 
-Build Service Delivery Playbooks V1 with immutable versions, constrained obligation and Client
-Request templates, explicit owner selection, first-due-date confirmation, and snapshot lineage over
-the accepted delivery engines.
+Build Client Activity Timeline V1 directly from accepted immutable Client, Service, occurrence,
+and Request evidence. Keep generic Request attachments parked until a private malware-scanned
+immutable upload contract is proven.
 
 ## Later, not implied by the active milestone
 

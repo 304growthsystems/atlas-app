@@ -1,41 +1,43 @@
-# Active Milestone: Client Requests and Approvals V1
+# Active Milestone: Service Delivery Playbooks V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Give managed-service operators and authorized Client Owners or Administrators one authoritative,
-traceable Request lifecycle for information, assets, documents, approvals, and confirmations.
+Let authorized operators define a constrained, repeatable delivery standard for one Service and
+launch a new Client Service without manually recreating its obligations and Client Requests.
 
 ## Decision
 
-Client Requests are a distinct private aggregate with REQUESTED, RECEIVED, RESOLVED, and CANCELED
-states, immutable events, exact replay, stale-version protection, and optional exact source
-lineage. PostgreSQL resolves direct and delegated authority, sensitivity, selected Organization,
-Client, responsible owner, Client Contact, provider relationship, assignment, scope, execution
-lineage, and current version. Browser references are actor-bound opaque keys.
+Playbooks are a private versioned configuration aggregate over the accepted Service, Client
+Service, Obligation, and Client Request engines. Draft configuration is replaceable under an
+expected revision. Activation makes the version immutable, retires the prior active version, and
+never rewrites an existing Client Service. Editing an active Playbook therefore creates the next
+draft version.
 
-REQUESTED projects as Waiting on Client and RECEIVED as Human Review Required in Client Command
-Center and the Managed Client Portfolio. Portfolio health now requires complete Service and Request
-queue evaluation. The recorded channel describes external communication but does not claim Atlas
-sent it. Restricted content is redacted outside accepted creator, owner, supervisory, Client
-response, and provider lineage.
+Application is one PostgreSQL transaction. It revalidates selected Organization, active Service,
+Client, explicit eligible Owner or Administrator, active Playbook revision, delegated Service
+Delivery authority, and Client Request scope where Request templates exist. It then creates and
+activates the Client Service, creates and activates obligations, creates exact-lineage Requests,
+and records immutable application, child-lineage, event, and operation evidence. Browser DTOs use
+actor-bound opaque keys and never expose internal identifiers.
 
-Attachments are deferred because the accepted private Artwork upload contract is not a safe generic
-Request file system. Linked Tasks are also deferred and rejected in V1 because delegated Task
-authority and exact cross-domain lifecycle correlation are not yet proven. Request text rejects
-credential-like, card-like, and Unicode format-control content.
+V1 supports one shared responsible role, explicit first-delivery date, one-time/weekly/monthly
+obligations, required completion summaries, and one-shot Client Requests. Task templates,
+per-obligation assignees, configurable evidence policies, recurrence-generating Requests, and
+adoption by existing Client Services remain absent because their accepted engines do not yet
+provide the necessary authority or effective-dated migration contracts.
 
 ## Acceptance
 
-Focused and full Vitest, TypeScript, ESLint, production build, clean reset, pgTAP, dedicated Request
-concurrency, and secure Chromium coverage prove lifecycle transitions, outcome constraints,
-standard and restricted projection, exact and changed replay, stale state, source-lineage dedup,
-concurrent winners, revocation, forged references, no raw identifiers, pending locks, complete
-attention semantics, immutable history, and fixture cleanup. Exact totals are recorded in
-`HANDOFF.md`.
+A clean Supabase reset, 74 focused pgTAP assertions, 45 focused application tests, TypeScript,
+scoped ESLint, `git diff --check`, and the dedicated activation/application concurrency harness
+pass. Coverage proves private-table authority, immutable active versions, strict template input,
+exact and changed replay, stale revision denial, atomic rollback, duplicate prevention, missing
+Request scope, revocation, wrong Organization, same-tick locks, safe redaction, and zero loser
+residue.
 
 ## Next
 
-Build Service Delivery Playbooks V1 with immutable versions, constrained obligation and Request
-templates, explicit assignee selection, and snapshot lineage over the existing engines.
+Keep generic Client Request attachments parked until a private malware-scanned immutable upload
+boundary exists. Build Client Activity Timeline V1 directly from accepted immutable evidence.

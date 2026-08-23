@@ -393,3 +393,24 @@ run, and `git diff --check`.
 The next autonomous starting point is Service Delivery Playbooks V1. Use immutable Playbook
 versions and explicit application to existing Service Obligations and Client Requests; do not build
 a generic workflow designer or silently assign a person from a default role.
+
+Service Delivery Playbooks V1 is complete as a private Service-owned version aggregate. Owners and
+Administrators can create the next draft, atomically replace constrained obligation and Request
+templates, activate an immutable version, review version history, and launch an eligible Client
+Service with an explicit owner and first delivery date. Application composes the accepted Client
+Service, obligation, and Request commands in one transaction and stores exact version, template,
+application, child, event, and operation lineage. Request templates require current delegated
+Client Request authority; revocation or missing scope rolls back the entire launch.
+
+Browser reads and commands use Service code plus actor-bound opaque Playbook, Client, owner, and
+application keys. Draft replacement and lifecycle commands preserve exact replay, changed-replay
+conflict, stale revision denial, safe error redaction, hydration locks, and same-tick double-submit
+locks. Active versions are immutable and existing Client Services do not auto-adopt newer versions.
+
+Playbook validation passed a clean combined Supabase reset; 74 focused pgTAP assertions; 45 focused
+Vitest tests; TypeScript with incremental output disabled; scoped ESLint; `git diff --check`; and a
+dedicated concurrency harness covering one-winner activation, one-winner application, exact replay,
+zero loser evidence/residue, and complete cleanup. Generic Request attachments remain parked
+because the accepted Artwork Storage contract is purpose-bound and no generic malware-scanned
+immutable Request upload boundary exists. Task templates, per-obligation assignees, configurable
+completion evidence, recurring Requests, and adoption remain intentionally absent.
