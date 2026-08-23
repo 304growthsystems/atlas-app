@@ -71,6 +71,9 @@
   bounded scopes, individual operator assignments, archived execution lineage, selected managed
   context, immediate terminal revocation, immutable delegated evidence, and no Direct Mail,
   financial, Task, or raw-table authority inheritance.
+- Dependency Security Remediation with aligned Next.js tooling, patched production and development
+  transitive dependencies, zero npm audit findings, and the complete application, database,
+  concurrency, and Chromium baseline preserved without a forced or semver-major upgrade.
 
 ## Recommended next
 

@@ -279,3 +279,12 @@ selection, RLS, Finance, Task, Direct Mail, or legacy RPC checks. Managed contex
 marked on the Profile and revalidated with provider, relationship, assignment, role, scope, selected
 client, execution lineage, and client entitlement on every supported resolver. V1 opts in Client
 Core and Service Delivery only; other scope families remain truthful future authority boundaries.
+
+## 2026-08-22: Security dependency remediation stays narrow and aligned
+
+Atlas resolves the accepted six-high npm audit baseline by aligning `next` and
+`eslint-config-next` at `16.3.2` and allowing their compatible lockfile ranges to select patched
+PostCSS, Sharp, Nano ID, JS-YAML, and Brace Expansion releases. No package override or forced audit
+rewrite is introduced. Direct framework exposure is treated separately from build- and lint-only
+transitive paths, but every actionable compatible fix is applied and validated against the full
+local product baseline.

@@ -5,8 +5,8 @@ transcript or duplicate changelog.
 
 ## Current state
 
-- Branch: `feature/platform-expansion-continuation` (the requested expansion branch name remains
-  attached to the protected primary worktree).
+- Branch: `feature/managed-service-operations` in the dedicated
+  `atlas-managed-service-platform` worktree.
 - Accepted predecessor: `ece2130 feat: link renewal opportunities to reservations`.
 - Renewal milestone: `b55d8e4 feat: add renewal candidate workflow`.
 - Service milestone: `053a178 feat: complete client service operations acceptance`.
@@ -18,8 +18,9 @@ transcript or duplicate changelog.
 - Clean-baseline repair: `3c34b86 fix: restore clean Atlas validation`.
 - Clean-checkout acceptance repair: `7cfadea fix: make clean acceptance deterministic`.
 - Private Direct Mail milestone: `85b5666 feat: add private Direct Mail entitlement`.
-- Current milestone: [Client Core Boundary Split V1](ACTIVE_MILESTONE.md), completed by the
-  commit containing this handoff.
+- Managed Service Control Plane baseline: `1a80789 feat: add managed service control plane`.
+- Current milestone: [Dependency Security Remediation](ACTIVE_MILESTONE.md), completed by the
+  maintenance commit containing this handoff.
 - Push status: no push is authorized by the active milestone.
 
 ## Protected pre-existing work
@@ -287,3 +288,16 @@ also passed.
 The next autonomous starting point is the provider- and operator-scoped Managed Client Portfolio
 Command Center. Aggregate only active relationships and assignments, implemented scope-safe queues,
 and authoritative existing evidence; do not infer automation or complete-window health.
+
+Dependency security triage found one direct production framework finding and five transitive
+findings. Atlas now uses aligned Next.js and ESLint configuration `16.3.2`; the installed tree uses
+Sharp `0.35.3`, PostCSS `8.5.23`, Nano ID `3.3.18`, JS-YAML `4.3.1`, and Brace Expansion `1.1.18`
+and `5.0.9`. `npm audit` reports zero vulnerabilities. No force or semver-major upgrade was used.
+
+Maintenance validation passed ESLint, TypeScript, all 115 Vitest files with 3,253 tests,
+production build, a clean Supabase reset, all 61 pgTAP files with 5,817 assertions, the general,
+Artwork, Renewal, Membership/Organization, Service Catalog, and Managed Service concurrency
+suites, all 17 accepted Chromium journeys, owned browser fixture cleanup, and `git diff --check`.
+The first sandboxed build attempt encountered a Windows permission lock on generated
+`.next/trace-build`; removing only that verified generated file outside the sandbox produced the
+successful authoritative build.
