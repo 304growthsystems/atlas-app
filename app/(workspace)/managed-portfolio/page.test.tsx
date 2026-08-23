@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   context: vi.fn(),
   loadManagedContext: vi.fn(),
   loadPortfolio: vi.fn(),
+  loadRequestPortfolio: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
   useActionState: vi.fn(),
 }));
@@ -22,6 +23,16 @@ vi.mock("@/lib/managed-service", async (importOriginal) => ({
 vi.mock("@/lib/managed-client-portfolio", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/managed-client-portfolio")>(),
   loadManagedClientPortfolio: mocks.loadPortfolio,
+}));
+vi.mock("@/lib/client-requests", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/client-requests")>(),
+  loadManagedClientRequestPortfolio: mocks.loadRequestPortfolio,
+  managedClientRequestPortfolioEvaluation: (rows: unknown[]) => ({
+    evaluatedRelationshipCount: 2,
+    evaluatedRequestCount: rows.length,
+    isTruncated: false,
+    evaluationComplete: true,
+  }),
 }));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
@@ -47,6 +58,7 @@ beforeEach(() => {
   mocks.useActionState.mockReturnValue([{}, vi.fn(), false]);
   mocks.context.mockResolvedValue({ supabase: { rpc: vi.fn() } });
   mocks.loadManagedContext.mockResolvedValue(null);
+  mocks.loadRequestPortfolio.mockResolvedValue([]);
   mocks.loadPortfolio.mockResolvedValue({
     items: [item, {
       ...item,
@@ -73,7 +85,7 @@ describe("Managed Client Portfolio page", () => {
       "Upcoming", "Recently Completed", "Fictional Dental Group", "Fictional Auto Group",
       "Pat Operator", "304 responsible", "Open exact work", "Filter authorized results",
     ]) expect(html).toContain(label);
-    expect(html).not.toContain("No assigned managed Clients need Service attention");
+    expect(html).not.toContain("No assigned managed Clients need attention");
     expect(html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     expect(html).not.toMatch(/organization_id|relationship_id|assignment_id|membership_id/i);
   });
@@ -93,8 +105,8 @@ describe("Managed Client Portfolio page", () => {
       isTruncated: false, evaluationComplete: true, resultsComplete: true,
     });
     const html = renderToStaticMarkup(await ManagedPortfolioPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("No assigned managed Clients need Service attention");
-    expect(html).toContain("Every authorized relationship and supported Service queue");
+    expect(html).toContain("No assigned managed Clients need attention");
+    expect(html).toContain("supported Service and Client Request queue");
   });
 
   it("never claims health for incomplete, truncated, failed, or zero-assignment evaluation", async () => {
@@ -104,7 +116,7 @@ describe("Managed Client Portfolio page", () => {
     });
     let html = renderToStaticMarkup(await ManagedPortfolioPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Portfolio results are incomplete");
-    expect(html).not.toContain("No assigned managed Clients need Service attention");
+    expect(html).not.toContain("No assigned managed Clients need attention");
 
     mocks.loadPortfolio.mockRejectedValueOnce(new Error("private SQL detail"));
     html = renderToStaticMarkup(await ManagedPortfolioPage({ searchParams: Promise.resolve({}) }));

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { FirstUseReadinessPanel } from "@/components/dashboard/first-use-readiness";
+import { ClientRequestAttentionSection } from "@/components/dashboard/client-request-attention-section";
 import { ServiceOperationalAttentionSection } from "@/components/dashboard/service-operational-attention-section";
 import { TaskFollowUpSection } from "@/components/dashboard/task-follow-up-section";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
@@ -8,6 +9,10 @@ import { PageContainer } from "@/components/application-shell/page-container";
 import { CreateTaskFromAttention } from "@/components/tasks/create-task-from-attention";
 import { getCurrentContext } from "@/lib/auth";
 import { loadCommandCenterEvaluation } from "@/lib/command-center-evaluation";
+import {
+	clientRequestAttentionEvaluation,
+	loadClientRequestAttention,
+} from "@/lib/client-requests";
 import { loadFirstUseReadiness } from "@/lib/first-use-readiness";
 import { loadWorkspaceModuleAccess } from "@/lib/module-entitlements";
 import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
@@ -188,10 +193,18 @@ export default async function Dashboard() {
 	const { supabase, organizationId, membership } = await getCurrentContext();
 	const moduleAccess = await loadWorkspaceModuleAccess();
 	const managedContext = await loadCurrentManagedServiceContext(supabase);
+	const clientRequestsVisible = Boolean(managedContext)
+		|| membership.role === "owner" || membership.role === "administrator";
+	const clientRequestAttentionPromise = clientRequestsVisible
+		? loadClientRequestAttention(100)
+			.then((rows) => ({ rows, available: true }))
+			.catch(() => ({ rows: [], available: false }))
+		: Promise.resolve({ rows: [], available: true });
 
 	const [
 		attention,
 		serviceAttention,
+		clientRequestAttentionResult,
 		summary,
 		taskFollowUp,
 		assignableMembers,
@@ -204,6 +217,7 @@ export default async function Dashboard() {
 		moduleAccess.clientOperations
 			? loadServiceOperationalAttention(SERVICE_ATTENTION_LIMIT)
 			: Promise.resolve([]),
+		clientRequestAttentionPromise,
 		moduleAccess.directMail ? loadOperationalSummary() : Promise.resolve([]),
 		managedContext ? Promise.resolve([]) : loadTaskOperationalFollowUp(TASK_FOLLOW_UP_LIMIT),
 		managedContext ? Promise.resolve([]) : loadTaskAssignableMembersForCreation(),
@@ -221,6 +235,7 @@ export default async function Dashboard() {
 			? loadFirstUseReadiness()
 			: Promise.resolve(null),
 	]);
+	const clientRequestAttention = clientRequestAttentionResult.rows;
 
 	const namesByCampaignId = await loadCampaignNamesByAttention(
 		supabase,
@@ -239,6 +254,7 @@ export default async function Dashboard() {
 	const domainCorrelationKeys = new Set([
 		...attention.map((row) => row.correlationKey),
 		...serviceAttention.map((row) => row.correlationKey),
+		...clientRequestAttention.map((row) => row.itemKey),
 	]);
 	const independentTaskFollowUp = taskFollowUp.filter(
 		(row) => !domainCorrelationKeys.has(row.correlationKey),
@@ -247,6 +263,11 @@ export default async function Dashboard() {
 	const isServiceAttentionTruncated =
 		serviceAttention.length === SERVICE_ATTENTION_LIMIT;
 	const isTaskFollowUpTruncated = taskFollowUp.length === TASK_FOLLOW_UP_LIMIT;
+	const requestEvaluation = clientRequestAttentionEvaluation(clientRequestAttention);
+	const isClientRequestTruncated = requestEvaluation.isTruncated;
+	const isClientRequestEvaluationComplete = (!clientRequestsVisible
+		|| (clientRequestAttentionResult.available && requestEvaluation.evaluationComplete))
+		&& !isClientRequestTruncated;
 	const attentionCountLabel = isTruncated ? "100+" : String(attention.length);
 	const serviceAttentionCountLabel = isServiceAttentionTruncated
 		? "100+"
@@ -259,15 +280,18 @@ export default async function Dashboard() {
 		...taskFollowUp.map((row) => row.correlationKey),
 	]);
 	const totalAttention = correlationKeys.size;
-	const hasTruncatedQueue = isTruncated || isServiceAttentionTruncated || isTaskFollowUpTruncated;
+	const hasTruncatedQueue = isTruncated || isServiceAttentionTruncated || isTaskFollowUpTruncated
+		|| isClientRequestTruncated;
 	const totalAttentionLabel = hasTruncatedQueue
 		? `${totalAttention}+`
 		: String(totalAttention);
 	const immediateAttentionCount = attention.filter((row) => row.urgencyWindow === "immediate").length
 		+ serviceAttention.length
+		+ clientRequestAttention.length
 		+ independentTaskFollowUp.length;
 	const noVisibleAttention = totalAttention === 0 && !hasTruncatedQueue
-		&& evaluation.complete && evaluation.noVisibleAttention;
+		&& evaluation.complete && evaluation.noVisibleAttention
+		&& isClientRequestEvaluationComplete;
 	const queueColumnClass = managedContext
 		? "sm:grid-cols-1"
 		: moduleAccess.directMail && moduleAccess.clientOperations
@@ -399,6 +423,13 @@ export default async function Dashboard() {
 						isTruncated={isServiceAttentionTruncated}
 					/>
 				) : null}
+
+				{clientRequestsVisible
+					? <ClientRequestAttentionSection
+						rows={clientRequestAttention}
+						available={clientRequestAttentionResult.available}
+					/>
+					: null}
 
 				{managedContext ? null : (
 					<TaskFollowUpSection

@@ -77,12 +77,16 @@
 - Managed Client Portfolio Command Center V1 with provider-context cross-client Service attention,
   assignment- and scope-derived authority, Organization-local urgency, explicit complete-window
   semantics, opaque item-bound managed entry, focused completion, and truthful unsupported queues.
+- Client Requests and Approvals V1 with a private lifecycle aggregate, constrained kinds and
+  response outcomes, direct and delegated authority, standard/restricted projection, immutable
+  replay-safe evidence, Client 360 creation and response, Waiting on Client and Human Review
+  Required attention, and complete-window Portfolio integration.
 
 ## Recommended next
 
-Build Client Requests and Approvals V1 as a distinct authoritative aggregate with constrained
-request types, standard/restricted sensitivity, explicit external communication records, immutable
-state transitions, and exact provider/client authority before integrating its attention projections.
+Build Service Delivery Playbooks V1 with immutable versions, constrained obligation and Client
+Request templates, explicit owner selection, first-due-date confirmation, and snapshot lineage over
+the accepted delivery engines.
 
 ## Later, not implied by the active milestone
 

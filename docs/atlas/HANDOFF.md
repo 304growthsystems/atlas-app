@@ -359,3 +359,37 @@ The next autonomous starting point is Client Requests and Approvals V1. Treat it
 aggregate; do not redefine Tasks. Begin without attachments if private immutable upload reuse cannot
 be proven within the milestone, and do not claim outbound communication execution from a channel
 record alone.
+
+Client Requests and Approvals V1 is complete as a private authoritative aggregate. Provider
+operators with the explicit Client Requests relationship and assignment scope can create, respond,
+resolve, and cancel through archived execution lineage; Client Owners and Administrators can see
+safe Requests in their Organization and record constrained responses but cannot perform provider
+review. Revocation immediately removes delegated reads and mutations. Actor-bound opaque Request
+keys, selected-Organization checks, role projection, restricted redaction, immutable events and
+operations, exact replay, changed-replay conflict, stale-version denial, and source-lineage dedup
+remain PostgreSQL-owned.
+
+Client 360 now creates and lists Requests. Client Command Center projects REQUESTED as Waiting on
+Client and RECEIVED as Human Review Required. The Managed Client Portfolio adds the same queues,
+client-local overdue urgency, exact atomic managed-context entry, and complete evaluation metadata;
+zero Request rows is complete only through the explicit sentinel. RESOLVED and CANCELED disappear
+from active attention while focused immutable history remains. Channel selection records external
+communication without claiming execution. Attachments and linked Tasks are deliberately deferred;
+V1 rejects Task linkage and tells users to use a separate secure channel for credentials.
+
+Independent review found and the milestone repaired credential-like text acceptance, mutation by a
+redacted provider lineage, unsupported linked-Task input, pre-hydration command exposure, incomplete
+zero-row Portfolio semantics, loose command-result matching, UTF-16 browser limits, and operation-ID
+reuse after successful creation. Security coverage also proves payment-card and Unicode
+format-control rejection, wrong Organization, unauthorized provider and Client actors, forged
+opaque keys, restricted-content redaction, revocation, and no raw identifiers or unsafe errors.
+
+Final Client Request validation passed 124 Vitest files with 3,353 tests, ESLint, TypeScript,
+production build, clean Supabase reset, all 63 pgTAP files with 5,943 assertions, every committed
+concurrency harness including the six-scenario dedicated Client Request suite, the focused secure
+Request and Managed Service Chromium journeys, all 18 accepted Chromium journeys in one 3.6-minute
+run, and `git diff --check`.
+
+The next autonomous starting point is Service Delivery Playbooks V1. Use immutable Playbook
+versions and explicit application to existing Service Obligations and Client Requests; do not build
+a generic workflow designer or silently assign a person from a default role.

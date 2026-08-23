@@ -1,10 +1,16 @@
 import { notFound } from "next/navigation";
 
 import { enterManagedPortfolioItem } from "@/app/managed-portfolio-actions";
+import { enterManagedClientRequestPortfolioItem } from "@/app/client-request-actions";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ActionForm } from "@/components/forms/action-form";
 import { getCurrentContext } from "@/lib/auth";
+import {
+  loadManagedClientRequestPortfolio,
+  managedClientRequestPortfolioEvaluation,
+  type ManagedClientRequestPortfolioItem,
+} from "@/lib/client-requests";
 import {
   loadManagedClientPortfolio,
   type ManagedClientPortfolioItem,
@@ -44,8 +50,12 @@ export default async function ManagedPortfolioPage({
   if (await loadCurrentManagedServiceContext(supabase)) notFound();
 
   let portfolio: Awaited<ReturnType<typeof loadManagedClientPortfolio>>;
+  let requestItems: ManagedClientRequestPortfolioItem[];
   try {
-    portfolio = await loadManagedClientPortfolio(supabase);
+    [portfolio, requestItems] = await Promise.all([
+      loadManagedClientPortfolio(supabase),
+      loadManagedClientRequestPortfolio(),
+    ]);
   } catch {
     return <PortfolioUnavailable />;
   }
@@ -64,15 +74,29 @@ export default async function ManagedPortfolioPage({
     && (!selectedResponsibility || item.responsibility === selectedResponsibility)
     && (!selectedService || item.serviceName === selectedService)
     && (!selectedStatus || item.queue === selectedStatus));
+  const filteredRequests = requestItems.filter((item) =>
+    (!selectedClient || item.managedClientName === selectedClient)
+    && (!selectedUrgency || item.urgency === selectedUrgency)
+    && (!selectedResponsibility
+      || selectedResponsibility === (item.queue === "waiting_on_client" ? "client" : "provider_operator"))
+    && !selectedOperator && !selectedService
+    && (!selectedStatus || item.queue === selectedStatus));
 
   const options = {
-    clients: distinct(portfolio.items, "managedClientName"),
+    clients: [...new Set([
+      ...distinct(portfolio.items, "managedClientName"),
+      ...requestItems.map((item) => item.managedClientName),
+    ])].sort((left, right) => left.localeCompare(right)),
     operators: distinct(portfolio.items, "assignedOperatorName"),
-    urgencies: distinct(portfolio.items, "urgency"),
-    responsibilities: distinct(portfolio.items, "responsibility"),
+    urgencies: [...new Set([...distinct(portfolio.items, "urgency"), ...requestItems.map((item) => item.urgency)])],
+    responsibilities: [...new Set([...distinct(portfolio.items, "responsibility"), "client"])],
     services: distinct(portfolio.items, "serviceName"),
-    statuses: distinct(portfolio.items, "queue"),
+    statuses: [...new Set([...distinct(portfolio.items, "queue"), ...requestItems.map((item) => item.queue)])],
   };
+  const requestMetadata = managedClientRequestPortfolioEvaluation(requestItems);
+  const requestResultsComplete = requestMetadata.evaluationComplete
+    && !requestMetadata.isTruncated;
+  const resultsComplete = portfolio.resultsComplete && requestResultsComplete;
 
   return (
     <>
@@ -82,17 +106,17 @@ export default async function ManagedPortfolioPage({
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-200">Provider workspace</p>
           <h2 className="mt-2 max-w-3xl text-3xl font-black tracking-tight">Every assigned Client, one operating view</h2>
           <p className="mt-2 max-w-3xl text-sm text-slate-200">
-            Authoritative Service work only. Client Requests, external dependencies, financial details,
-            Direct Mail, and raw Tasks remain absent until their own delegated contracts exist.
+            Authoritative Service work and Client Requests across your exact active assignments. External dependencies,
+            financial details, Direct Mail, and raw Tasks remain absent until their own delegated contracts exist.
           </p>
           <div className="mt-5 grid gap-3 sm:grid-cols-3">
             <Metric label="Managed relationships evaluated" value={String(portfolio.evaluatedRelationshipCount)} />
             <Metric label="Service queues evaluated" value={String(portfolio.evaluatedServiceQueueCount)} />
-            <Metric label="Visible evidence" value={portfolio.isTruncated ? `${portfolio.items.length}+` : String(portfolio.items.length)} />
+            <Metric label="Visible evidence" value={portfolio.isTruncated || requestMetadata.isTruncated ? `${portfolio.items.length + requestItems.length}+` : String(portfolio.items.length + requestItems.length)} />
           </div>
         </section>
 
-        {!portfolio.resultsComplete ? (
+        {!resultsComplete ? (
           <section className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
             <h2 className="text-xl font-black">Portfolio results are incomplete</h2>
             <p className="mt-1 text-sm">
@@ -100,10 +124,10 @@ export default async function ManagedPortfolioPage({
               Review individual Client workspaces before relying on an empty section.
             </p>
           </section>
-        ) : portfolio.items.length === 0 && portfolio.evaluatedRelationshipCount > 0 ? (
+        ) : portfolio.items.length === 0 && requestItems.length === 0 && portfolio.evaluatedRelationshipCount > 0 ? (
           <section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
-            <h2 className="text-xl font-black">No assigned managed Clients need Service attention</h2>
-            <p className="mt-1 text-sm">Every authorized relationship and supported Service queue in this complete window was evaluated.</p>
+            <h2 className="text-xl font-black">No assigned managed Clients need attention</h2>
+            <p className="mt-1 text-sm">Every authorized relationship and supported Service and Client Request queue in this complete window was evaluated.</p>
           </section>
         ) : null}
 
@@ -117,7 +141,8 @@ export default async function ManagedPortfolioPage({
         }} />
 
         <div className="mt-5 grid gap-5">
-          <UnsupportedQueue title="Waiting on Client" detail="No authoritative Client Request state is implemented in this portfolio yet." />
+          <ClientRequestSection title="Waiting on Client" rows={filteredRequests.filter((item) => item.queue === "waiting_on_client")} filtered={filteredRequests.length !== requestItems.length} />
+          <ClientRequestSection title="Human Review Required" rows={filteredRequests.filter((item) => item.queue === "human_review_required")} filtered={filteredRequests.length !== requestItems.length} />
           <UnsupportedQueue title="Waiting on External Party" detail="No authoritative external-dependency evidence is implemented in this portfolio yet." />
           {(["human_action_required", "upcoming", "recently_completed"] as const).map((queue) => (
             <PortfolioSection
@@ -130,6 +155,35 @@ export default async function ManagedPortfolioPage({
         </div>
       </PageContainer>
     </>
+  );
+}
+
+function ClientRequestSection({ title, rows, filtered }: {
+  title: string;
+  rows: ManagedClientRequestPortfolioItem[];
+  filtered: boolean;
+}) {
+  return (
+    <section className="rounded-2xl border border-cyan-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-black">{title}</h2><span className="rounded-full bg-cyan-50 px-3 py-1 text-sm font-bold text-cyan-950">{rows.length}</span></div>
+      {rows.length === 0 ? <p className="mt-3 text-sm text-slate-600">{filtered ? "No Requests match the current filters." : "No authoritative Request evidence is present in this section."}</p> : (
+        <ul className="mt-4 grid gap-3 lg:grid-cols-2">
+          {rows.map((item) => (
+            <li key={item.itemKey} className="rounded-2xl border border-slate-200 p-4">
+              <div className="flex flex-wrap gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${item.urgency === "urgent" ? "bg-rose-100 text-rose-800" : "bg-cyan-50 text-cyan-900"}`}>{item.urgency === "urgent" ? "Overdue" : "Current"}</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">{item.queue === "waiting_on_client" ? "Client responsible" : "304 responsible"}</span></div>
+              <p className="mt-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">{item.managedClientName}</p>
+              <h3 className="mt-1 break-words text-lg font-black [overflow-wrap:anywhere]">{item.title}</h3>
+              <p className="mt-1 text-sm font-semibold text-slate-700">{item.clientName}</p>
+              <p className="mt-2 text-sm text-slate-600">{item.reason}</p>
+              <p className="mt-2 text-xs text-slate-600">Due: {item.dueOn ?? "No due date"}</p>
+              <ActionForm action={enterManagedClientRequestPortfolioItem} submitLabel="Open Client Request" className="mt-4">
+                <input type="hidden" name="itemKey" value={item.itemKey} />
+              </ActionForm>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

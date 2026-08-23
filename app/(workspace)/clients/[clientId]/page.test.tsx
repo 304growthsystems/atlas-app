@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   loadClient360Summary: vi.fn(),
   loadClientContacts: vi.fn(),
   loadClientLocations: vi.fn(),
+  loadClientRequests360: vi.fn(),
+  loadCurrentManagedServiceContext: vi.fn(),
   loadClientServices: vi.fn(),
   loadServiceCatalog: vi.fn(),
   loadWorkspaceModuleAccess: vi.fn(),
@@ -23,6 +25,13 @@ vi.mock("@/lib/client-access", () => ({
 }));
 vi.mock("@/lib/client-360", () => ({
   loadClient360Summary: mocks.loadClient360Summary,
+}));
+vi.mock("@/lib/client-requests", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/client-requests")>(),
+  loadClientRequests360: mocks.loadClientRequests360,
+}));
+vi.mock("@/lib/managed-service", () => ({
+  loadCurrentManagedServiceContext: mocks.loadCurrentManagedServiceContext,
 }));
 vi.mock("@/lib/client-resources", () => ({
   clientContactPurposes: ["primary", "billing", "service", "advertising"],
@@ -120,7 +129,8 @@ async function renderPage(options: { clientId?: string; services?: string } = {}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getCurrentContext.mockResolvedValue({ membership: { role: "owner" } });
+  mocks.getCurrentContext.mockResolvedValue({ membership: { role: "owner" }, supabase: {} });
+  mocks.loadCurrentManagedServiceContext.mockResolvedValue(null);
   mocks.loadWorkspaceModuleAccess.mockResolvedValue({
     clientOperations: true,
     directMail: false,
@@ -138,6 +148,7 @@ beforeEach(() => {
   });
   mocks.loadClientContacts.mockResolvedValue([contact]);
   mocks.loadClientLocations.mockResolvedValue([location]);
+  mocks.loadClientRequests360.mockResolvedValue([]);
   mocks.loadClientServices.mockResolvedValue([service]);
   mocks.loadClientAccountOwnerOptions.mockResolvedValue([]);
   mocks.loadServiceCatalog.mockResolvedValue([]);
@@ -250,6 +261,23 @@ describe("Client detail workspace", () => {
     expect(html).not.toContain("Services visible");
     expect(mocks.loadClientServices).not.toHaveBeenCalled();
     expect(mocks.loadServiceCatalog).not.toHaveBeenCalled();
+  });
+
+  it("keeps delegated Client Core visible without the Client Requests scope", async () => {
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "Northstar Managed Services",
+      clientName: "Smith Plumbing",
+      effectiveRole: "administrator",
+      scopes: ["client_core", "service_delivery"],
+    });
+
+    const html = await renderPage();
+
+    expect(html).toContain("Smith Plumbing");
+    expect(html).toContain("Contacts");
+    expect(html).toContain("Services");
+    expect(html).not.toContain("Client Requests");
+    expect(mocks.loadClientRequests360).not.toHaveBeenCalled();
   });
 
   it("denies Designer and malformed route IDs before entity reads", async () => {

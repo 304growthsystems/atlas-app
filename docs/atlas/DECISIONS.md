@@ -310,3 +310,24 @@ timezones, evaluation of every implemented queue, no truncation, and no query fa
 clock, truncation, or read/parser failure yields incomplete or unavailable language without a health
 claim. Responsibility is the provider operator; no Client or external blocker is inferred from raw
 Tasks, notes, or absence of evidence.
+
+## 2026-08-23: Client Requests own the external-response lifecycle
+
+Client Requests are a distinct private aggregate rather than a Human Task subtype. REQUESTED,
+RECEIVED, RESOLVED, and CANCELED are PostgreSQL-owned states with immutable transition and operation
+evidence. Exact source lineage prevents only proven duplicates; unrelated manual Requests may
+coexist. The external channel records how a Request was communicated and never claims Atlas sent a
+message. Restricted projection follows explicit creator, responsible-owner, supervisory,
+Client-response, and provider-delegation lineage and otherwise redacts content and capabilities.
+
+REQUESTED is authoritative Waiting on Client evidence; RECEIVED is Human Review Required. Client
+and provider attention no longer infer those states from Tasks or notes, and complete-window health
+requires successful bounded Request evaluation alongside Service evaluation. Organization-local
+due dates determine urgency.
+
+V1 rejects linked Task identifiers because no accepted delegated Task authority and atomic
+cross-domain transition contract exists yet. It also omits uploads because private Artwork Storage
+is purpose-bound and cannot truthfully provide a generic Request attachment, malware-scanning, or
+safe filename contract. Both are later coherent milestones. Ordinary text fields reject
+credential-like, payment-card-like, and Unicode format-control content; credentials must travel
+through a separate secure channel.

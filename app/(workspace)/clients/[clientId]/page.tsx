@@ -13,6 +13,7 @@ import {
   LocationControls,
 } from "@/components/clients/administration-controls";
 import { Client360SummaryPanel } from "@/components/clients/client-360-summary";
+import { CreateClientRequestForm } from "@/components/clients/create-client-request-form";
 import {
   Breadcrumbs,
   EmptyState,
@@ -27,6 +28,7 @@ import {
 import { getCurrentContext } from "@/lib/auth";
 import { loadClient, loadClientAccountOwnerOptions } from "@/lib/client-access";
 import { loadClient360Summary } from "@/lib/client-360";
+import { loadClientRequests360 } from "@/lib/client-requests";
 import {
   loadClientServices,
   type ClientServiceScope,
@@ -38,6 +40,7 @@ import {
   type ClientLocationPurpose,
 } from "@/lib/client-resources";
 import { loadWorkspaceModuleAccess } from "@/lib/module-entitlements";
+import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
 import { ApplicationQueryError } from "@/lib/query";
 import { canAccessClientWorkspace, canManageFirstSlice } from "@/lib/security";
 import { loadServiceCatalog } from "@/lib/service-definitions";
@@ -66,17 +69,22 @@ export default async function ClientDetailPage({ params, searchParams }: {
   params: Promise<{ clientId: string }>;
   searchParams: Promise<{ services?: string | string[] }>;
 }) {
-  const [{ clientId }, query, { membership }, moduleAccess] = await Promise.all([
+  const [{ clientId }, query, context, moduleAccess] = await Promise.all([
     params,
     searchParams,
     getCurrentContext(),
     loadWorkspaceModuleAccess(),
   ]);
+  const { membership } = context;
   if (!isCanonicalUuid(clientId)
     || !canAccessClientWorkspace(membership.role)) notFound();
   const serviceScope = resolveServiceScope(query.services);
   const canManageResources = canManageFirstSlice(membership.role);
   const serviceDeliveryEnabled = moduleAccess.clientOperations;
+  const managedContext = await loadCurrentManagedServiceContext(context.supabase);
+  const clientRequestsEnabled = managedContext
+    ? managedContext.scopes.includes("client_requests")
+    : membership.role === "owner" || membership.role === "administrator";
 
   let result;
   try {
@@ -85,6 +93,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
       loadClient360Summary(clientId),
       loadClientContacts(clientId),
       loadClientLocations(clientId),
+      clientRequestsEnabled ? loadClientRequests360(clientId) : Promise.resolve([]),
       serviceDeliveryEnabled
         ? loadClientServices(clientId, serviceScope)
         : Promise.resolve([]),
@@ -102,6 +111,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
     client360,
     contacts,
     locations,
+    clientRequests,
     services,
     ownerOptions,
     serviceDefinitions,
@@ -213,6 +223,38 @@ export default async function ClientDetailPage({ params, searchParams }: {
             </div>
           ) : <EmptyState>No locations are currently recorded.</EmptyState>}
         </section>
+
+        {clientRequestsEnabled ? <section aria-labelledby="client-requests-heading" className="space-y-4">
+          <div>
+            <h2 id="client-requests-heading" className="text-xl font-bold">Client Requests</h2>
+            <p className="mt-1 text-sm text-slate-600">Trace information, document, confirmation, and approval requests without treating email or phone activity as Atlas-delivered messaging.</p>
+          </div>
+          {managedContext && canManageResources && client.status === "active" ? (
+            <CreateClientRequestForm
+              clientId={clientId}
+              owners={ownerOptions.map((owner) => ({ id: owner.membershipId, label: owner.displayName }))}
+              contacts={presentedContacts.map((contact) => ({ id: contact.contactId, label: contact.name }))}
+            />
+          ) : null}
+          {clientRequests.length > 0 ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {clientRequests.map((request) => (
+                <Link key={request.requestKey} href={`/client-requests/${request.requestKey}`} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-cyan-500">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge value={request.state} />
+                    <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold capitalize text-slate-700">{request.kind}</span>
+                    {request.detailRedacted ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">Restricted</span> : null}
+                  </div>
+                  <h3 className="mt-3 break-words font-bold text-slate-950 [overflow-wrap:anywhere]">{request.title}</h3>
+                  <p className="mt-2 text-sm text-slate-600">Due: {formatDate(request.dueOn)}</p>
+                </Link>
+              ))}
+            </div>
+          ) : <EmptyState>No Client Requests are visible for this Client.</EmptyState>}
+          {clientRequests[0]?.isTruncated || clientRequests[0]?.evaluationComplete === false ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Request history is incomplete in this bounded view.</p>
+          ) : null}
+        </section> : null}
 
         {serviceDeliveryEnabled ? (
           <section aria-labelledby="services-heading" className="space-y-4">

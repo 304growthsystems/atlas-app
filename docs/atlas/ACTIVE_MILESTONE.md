@@ -1,36 +1,41 @@
-# Active Milestone: Managed Client Portfolio Command Center V1
+# Active Milestone: Client Requests and Approvals V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Give an assigned provider operator one provider-context view of authoritative Service attention
-across every managed Client they are currently allowed to operate, with safe exact-work entry and
-no broad cross-Organization reads.
+Give managed-service operators and authorized Client Owners or Administrators one authoritative,
+traceable Request lifecycle for information, assets, documents, approvals, and confirmations.
 
 ## Decision
 
-PostgreSQL derives the portfolio only from the authenticated operator's active provider Membership,
-active assignment and relationship, delegated Service Delivery scope, archived execution lineage,
-client entitlement, underlying effective role, and current Service evidence. Browser rows contain
-opaque item keys and safe presentation fields only. Client Requests and external dependencies are
-explicitly unsupported rather than inferred from Tasks or notes.
+Client Requests are a distinct private aggregate with REQUESTED, RECEIVED, RESOLVED, and CANCELED
+states, immutable events, exact replay, stale-version protection, and optional exact source
+lineage. PostgreSQL resolves direct and delegated authority, sensitivity, selected Organization,
+Client, responsible owner, Client Contact, provider relationship, assignment, scope, execution
+lineage, and current version. Browser references are actor-bound opaque keys.
 
-An empty portfolio is healthy only when every authorized relationship and all three implemented
-Service queues were evaluated, timezones were confirmed, no read failed, and the bounded result was
-not truncated. Item entry revalidates current evidence and atomically selects the exact managed
-Client before opening focused work; managed-context actions invalidate the workspace layout so the
-selected Organization and navigation cannot remain stale.
+REQUESTED projects as Waiting on Client and RECEIVED as Human Review Required in Client Command
+Center and the Managed Client Portfolio. Portfolio health now requires complete Service and Request
+queue evaluation. The recorded channel describes external communication but does not claim Atlas
+sent it. Restricted content is redacted outside accepted creator, owner, supervisory, Client
+response, and provider lineage.
+
+Attachments are deferred because the accepted private Artwork upload contract is not a safe generic
+Request file system. Linked Tasks are also deferred and rejected in V1 because delegated Task
+authority and exact cross-domain lifecycle correlation are not yet proven. Request text rejects
+credential-like, card-like, and Unicode format-control content.
 
 ## Acceptance
 
-Focused Vitest, TypeScript, ESLint, pgTAP, and Chromium checks cover strict projection parsing,
-filters, incomplete and unavailable states, stale/forged references, pending locks, exact replay,
-changed replay redaction, satisfy/waive behavior, item-bound context entry, revocation denial,
-cross-client isolation, and durable recently completed evidence. Full milestone validation totals
-are recorded in `HANDOFF.md`.
+Focused and full Vitest, TypeScript, ESLint, production build, clean reset, pgTAP, dedicated Request
+concurrency, and secure Chromium coverage prove lifecycle transitions, outcome constraints,
+standard and restricted projection, exact and changed replay, stale state, source-lineage dedup,
+concurrent winners, revocation, forged references, no raw identifiers, pending locks, complete
+attention semantics, immutable history, and fixture cleanup. Exact totals are recorded in
+`HANDOFF.md`.
 
 ## Next
 
-Build Client Requests and Approvals V1 as its own authoritative aggregate, then project REQUESTED
-as Waiting on Client and RECEIVED as Human Review Required in Client and provider attention views.
+Build Service Delivery Playbooks V1 with immutable versions, constrained obligation and Request
+templates, explicit assignee selection, and snapshot lineage over the existing engines.

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadOperationalAttention: vi.fn(),
   loadServiceOperationalAttention: vi.fn(),
+  loadClientRequestAttention: vi.fn(),
   loadOperationalSummary: vi.fn(),
   loadTaskOperationalFollowUp: vi.fn(),
   loadTaskAssignableMembersForCreation: vi.fn(),
@@ -47,6 +48,14 @@ vi.mock("@/lib/first-use-readiness", () => ({
 }));
 vi.mock("@/lib/module-entitlements", () => ({
   loadWorkspaceModuleAccess: mocks.loadWorkspaceModuleAccess,
+}));
+vi.mock("@/lib/client-requests", () => ({
+  loadClientRequestAttention: mocks.loadClientRequestAttention,
+  clientRequestAttentionEvaluation: (rows: unknown[]) => ({
+    evaluatedRequestCount: rows.length,
+    isTruncated: false,
+    evaluationComplete: true,
+  }),
 }));
 vi.mock("@/lib/managed-service", () => ({
   loadCurrentManagedServiceContext: mocks.loadCurrentManagedServiceContext,
@@ -257,6 +266,7 @@ beforeEach(() => {
       },
     }),
   ]);
+  mocks.loadClientRequestAttention.mockResolvedValue([]);
   mocks.loadServiceOperationalAttention.mockResolvedValue([serviceAttention()]);
 
   mocks.loadOperationalSummary.mockResolvedValue([
@@ -1102,6 +1112,27 @@ describe("dashboard command center page", () => {
     expect(html).toContain("complete Command Center window");
     expect(html).toContain("Build the pilot foundation");
     expect(html).toContain("Assign and activate a Service for a Client");
+  });
+
+  it("fails the Client Request queue closed when its authoritative read is unavailable", async () => {
+    mocks.loadClientRequestAttention.mockRejectedValueOnce(new Error("query failed"));
+    mocks.loadOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([]);
+    mocks.loadCommandCenterEvaluation.mockResolvedValueOnce({
+      evaluatedAt: "2026-08-19T12:00:00.000Z",
+      workflowCount: 0,
+      serviceCount: 0,
+      taskCount: 0,
+      complete: true,
+      noVisibleAttention: true,
+    });
+
+    const html = await renderPage();
+    expect(html).toContain("Client Request attention is unavailable");
+    expect(html).toContain("Do not rely on this section as a complete health signal");
+    expect(html).not.toContain("No current attention required");
+    expect(html).not.toContain("No Client Request attention is visible in this bounded view");
   });
 
   it("renders only a coarse administrator blocker for other internal roles", async () => {
