@@ -87,6 +87,7 @@ export async function enterManagedClient(
     logFailure("Managed client selection", error);
     return { message: safeFailure(error) };
   }
+  revalidatePath("/", "layout");
   redirect("/dashboard");
 }
 
@@ -102,6 +103,7 @@ export async function returnToProviderWorkspace(): Promise<void> {
     logFailure("Managed client exit", error);
   }
   if (!returned) redirect("/organizations/select");
+  revalidatePath("/", "layout");
   redirect("/managed-clients");
 }
 

@@ -56,6 +56,7 @@ describe("managed-service server actions", () => {
     expect(rpc).toHaveBeenCalledWith("set_active_managed_organization_by_key", {
       p_assignment_key: relationshipKey,
     });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
 
   it.each(["", "msp1_NOT_VALID", operationId, `msp1_${"A".repeat(64)}`])(
@@ -75,6 +76,7 @@ describe("managed-service server actions", () => {
     await expect(returnToProviderWorkspace())
       .rejects.toThrow("NEXT_REDIRECT:/managed-clients");
     expect(rpc).toHaveBeenCalledWith("return_to_managed_service_provider", {});
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
 
   it("falls back to the safe Organization selector when provider return fails", async () => {

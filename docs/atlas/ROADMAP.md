@@ -74,11 +74,15 @@
 - Dependency Security Remediation with aligned Next.js tooling, patched production and development
   transitive dependencies, zero npm audit findings, and the complete application, database,
   concurrency, and Chromium baseline preserved without a forced or semver-major upgrade.
+- Managed Client Portfolio Command Center V1 with provider-context cross-client Service attention,
+  assignment- and scope-derived authority, Organization-local urgency, explicit complete-window
+  semantics, opaque item-bound managed entry, focused completion, and truthful unsupported queues.
 
 ## Recommended next
 
-Build the Managed Client Portfolio Command Center from active operator-scoped relationships and
-authoritative existing attention, with complete-window semantics and stale-safe client entry.
+Build Client Requests and Approvals V1 as a distinct authoritative aggregate with constrained
+request types, standard/restricted sensitivity, explicit external communication records, immutable
+state transitions, and exact provider/client authority before integrating its attention projections.
 
 ## Later, not implied by the active milestone
 

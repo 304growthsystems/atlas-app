@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
@@ -67,6 +68,9 @@ export default async function ManagedClientsPage() {
             Each operator assignment is tied to an active provider relationship and the scopes shown below.
             Direct Mail is never inherited, and financial access is always a separate read-only scope.
           </p>
+          <Link href="/managed-portfolio" className="mt-4 inline-flex rounded-lg bg-white px-4 py-2 text-sm font-bold text-slate-950">
+            Open provider Portfolio
+          </Link>
         </section>
 
         {details.length === 0 ? (

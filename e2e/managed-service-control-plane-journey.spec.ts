@@ -46,6 +46,9 @@ const ASSIGNED_OPERATOR_MEMBERSHIP_ID = "fd300000-0000-4000-8000-000000000002";
 const UNAUTHORIZED_OPERATOR_MEMBERSHIP_ID = "fd300000-0000-4000-8000-000000000003";
 const SERVICE_DEFINITION_ID = "fd500000-0000-4000-8000-000000000001";
 const SERVICE_NAME = "Continuity Operations Review";
+const CLIENT_SERVICE_ID = "fd510000-0000-4000-8000-000000000001";
+const SERVICE_OBLIGATION_ID = "fd520000-0000-4000-8000-000000000001";
+const SERVICE_OCCURRENCE_ID = "fd530000-0000-4000-8000-000000000001";
 const PROVISION_OPERATION_ID = "fd600000-0000-4000-8000-000000000001";
 const FORGED_CLIENT_ID = "fd400000-0000-4000-8000-000000000099";
 
@@ -93,6 +96,12 @@ function verifyFixtureIdsAreAvailable(): void {
          where id in ('${MANAGED_CLIENT.clientId}'::uuid, '${UNRELATED_CLIENT.clientId}'::uuid))
       + (select count(*) from public.service_definitions
          where id='${SERVICE_DEFINITION_ID}'::uuid)
+      + (select count(*) from public.client_services
+         where id='${CLIENT_SERVICE_ID}'::uuid)
+      + (select count(*) from public.service_obligations
+         where id='${SERVICE_OBLIGATION_ID}'::uuid)
+      + (select count(*) from public.service_obligation_occurrences
+         where id='${SERVICE_OCCURRENCE_ID}'::uuid)
       + (select count(*) from public.managed_service_control_operations
          where operation_id='${PROVISION_OPERATION_ID}'::uuid);
   `);
@@ -135,6 +144,19 @@ function cleanupFixture(): void {
        or client_organization_id in (
          '${MANAGED_CLIENT.id}'::uuid, '${UNRELATED_CLIENT.id}'::uuid
        );
+    delete from public.service_occurrence_operation_results
+    where occurrence_id='${SERVICE_OCCURRENCE_ID}'::uuid;
+    delete from public.service_occurrence_operations
+    where occurrence_id='${SERVICE_OCCURRENCE_ID}'::uuid
+       or service_obligation_id='${SERVICE_OBLIGATION_ID}'::uuid;
+    delete from public.service_occurrence_resolution_evidence
+    where occurrence_id='${SERVICE_OCCURRENCE_ID}'::uuid;
+    delete from public.service_obligation_occurrences
+    where id='${SERVICE_OCCURRENCE_ID}'::uuid;
+    delete from public.service_obligations
+    where id='${SERVICE_OBLIGATION_ID}'::uuid;
+    delete from public.client_services
+    where id='${CLIENT_SERVICE_ID}'::uuid;
     delete from public.service_definitions
     where id='${SERVICE_DEFINITION_ID}'::uuid
       and organization_id='${MANAGED_CLIENT.id}'::uuid;
@@ -177,6 +199,12 @@ function cleanupFixture(): void {
       ) or exists (
         select 1 from public.service_definitions
         where id='${SERVICE_DEFINITION_ID}'::uuid
+      ) or exists (
+        select 1 from public.client_services where id='${CLIENT_SERVICE_ID}'::uuid
+      ) or exists (
+        select 1 from public.service_obligations where id='${SERVICE_OBLIGATION_ID}'::uuid
+      ) or exists (
+        select 1 from public.service_obligation_occurrences where id='${SERVICE_OCCURRENCE_ID}'::uuid
       ) or exists (
         select 1 from public.organization_direct_mail_entitlements
         where organization_id in (${sqlList(FIXTURE_ORGANIZATION_IDS)})
@@ -299,6 +327,32 @@ function setupFixture(): void {
       'continuity_operations_review', '${SERVICE_NAME}',
       'Fictional recurring operational review for browser acceptance.', 'active'
     );
+    insert into public.client_services(
+      id, organization_id, client_id, service_definition_id, status,
+      primary_owner_membership_id, started_on
+    ) values (
+      '${CLIENT_SERVICE_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
+      '${MANAGED_CLIENT.clientId}'::uuid, '${SERVICE_DEFINITION_ID}'::uuid,
+      'active', '${MANAGED_CLIENT.membershipId}'::uuid, current_date - 30
+    );
+    insert into public.service_obligations(
+      id, organization_id, client_service_id, code, title,
+      status, schedule_type, anchor_on
+    ) values (
+      '${SERVICE_OBLIGATION_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
+      '${CLIENT_SERVICE_ID}'::uuid, 'continuity_review',
+      'Complete continuity operations review', 'active', 'weekly', current_date - 8
+    );
+    insert into public.service_obligation_occurrences(
+      id, organization_id, service_obligation_id, client_service_id,
+      scheduled_on, status, obligation_code_snapshot,
+      obligation_title_snapshot, schedule_type_snapshot, anchor_on_snapshot
+    ) values (
+      '${SERVICE_OCCURRENCE_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
+      '${SERVICE_OBLIGATION_ID}'::uuid, '${CLIENT_SERVICE_ID}'::uuid,
+      current_date - 1, 'open', 'continuity_review',
+      'Complete continuity operations review', 'weekly', current_date - 8
+    );
     insert into public.organization_direct_mail_entitlements(organization_id, enabled)
     values ('${MANAGED_CLIENT.id}'::uuid, true)
     on conflict (organization_id) do update set enabled=true;
@@ -402,10 +456,46 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await expect(unauthorizedSelector).not.toContainText(MANAGED_CLIENT.name);
     await expect(unauthorizedSelector).not.toContainText(UNRELATED_CLIENT.name);
     await expectCoarseDenial(unauthorizedPage, "/managed-clients");
+    await unauthorizedPage.goto("/managed-portfolio");
+    await expect(unauthorizedPage.getByRole("heading", { name: "Portfolio results are unavailable" }))
+      .toBeVisible();
+    await expect(unauthorizedPage.getByText(MANAGED_CLIENT.name)).toHaveCount(0);
 
     operatorContext = await browser.newContext();
     const operatorPage = await operatorContext.newPage();
     await signIn(operatorPage, ASSIGNED_OPERATOR.email);
+    await operatorPage.goto("/managed-portfolio");
+    await expect(operatorPage.getByRole("heading", { level: 1, name: "Managed Client Portfolio" }))
+      .toBeVisible();
+    await expect(operatorPage.getByRole("listitem").getByText(MANAGED_CLIENT.name)).toBeVisible();
+    await expect(operatorPage.getByText(MANAGED_CLIENT.clientName)).toBeVisible();
+    await expect(operatorPage.getByText("Complete continuity operations review")).toBeVisible();
+    await expect(operatorPage.getByRole("heading", { name: "Waiting on Client" })).toBeVisible();
+    await expect(operatorPage.getByRole("heading", { name: "Waiting on External Party" })).toBeVisible();
+    await operatorPage.getByLabel("Managed Client").selectOption(MANAGED_CLIENT.name);
+    await operatorPage.getByRole("button", { name: "Apply filters" }).click();
+    await expect(operatorPage).toHaveURL(/managed-portfolio\?client=/);
+    await operatorPage.getByRole("button", { name: "Open exact work" }).click();
+    await expect(operatorPage).toHaveURL(/\/managed-work\/msp1_[0-9a-f]{64}$/u);
+    expect(operatorPage.url()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu);
+    await expect(operatorPage.getByRole("heading", { level: 1, name: "Focused Service Work" }))
+      .toBeVisible();
+    await expect(operatorPage.getByRole("region", { name: "Selected organization" }))
+      .toContainText(MANAGED_CLIENT.name);
+    await operatorPage.getByLabel("Resolution note").first()
+      .fill("Reviewed and completed through the provider Portfolio.");
+    await operatorPage.getByRole("button", { name: "Complete Service work" }).click();
+    await expect(operatorPage.getByText("Service work was completed")).toBeVisible();
+    await expect(operatorPage.getByRole("button", { name: "Complete Service work" })).toHaveCount(0);
+    await operatorPage.getByRole("region", { name: "Selected organization" })
+      .getByRole("button", { name: "Return to provider workspace" }).click();
+    await expect(operatorPage).toHaveURL(/\/managed-clients$/);
+    await operatorPage.goto("/managed-portfolio");
+    const recentSection = operatorPage.locator("section").filter({
+      has: operatorPage.getByRole("heading", { name: "Recently Completed" }),
+    });
+    await expect(recentSection.getByText("Complete continuity operations review")).toBeVisible();
+
     await operatorPage.goto("/organizations/select");
     const operatorSelector = operatorPage.getByLabel("Organization");
     await expect(operatorSelector).toContainText(PROVIDER.name);

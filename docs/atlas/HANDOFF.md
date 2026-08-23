@@ -301,3 +301,42 @@ suites, all 17 accepted Chromium journeys, owned browser fixture cleanup, and `g
 The first sandboxed build attempt encountered a Windows permission lock on generated
 `.next/trace-build`; removing only that verified generated file outside the sandbox produced the
 successful authoritative build.
+
+Managed Client Portfolio Command Center V1 is implemented over four authenticated browser RPCs and
+two private helpers. The provider projection aggregates only active, entitled, Service-scoped
+assignments and relationships with underlying effective-role authority. It emits safe labels,
+Organization-local dates, opaque item keys, relationship/queue evaluation counts, truncation, and
+completion metadata. Human Action Required covers due or overdue open Occurrences; Upcoming covers
+the next seven client-local dates; Recently Completed covers satisfied Occurrences in the prior
+seven client-local dates. Waiting on Client and Waiting on External Party are visibly unsupported,
+not empty inferred queues.
+
+Item entry is bound to the opaque evidence key and atomically revalidates relationship, assignment,
+scope, entitlement, timezone, role, and current work before selecting the managed Client. The focus
+projection revalidates again. Satisfy and waive use an opaque wrapper over the accepted occurrence
+operation with normalized required evidence, exact replay, changed-replay rejection, stale-state
+denial, and safe redaction. Root-layout invalidation on managed entry and provider return prevents
+stale Organization or navigation presentation after a context mutation.
+
+The application adds a provider-only Portfolio navigation destination, filters over only the
+authorized bounded snapshot, complete/incomplete/unavailable states, exact-work cards, pending
+locks, focused resolution, and durable recent-completion presentation. Direct Mail, Finance, Sales,
+Reporting, raw Tasks, Client Requests, UUIDs, operation identifiers, and Storage locators remain
+absent. The existing managed-service Chromium journey now covers authorized and unauthorized
+Portfolio projection, filter behavior, opaque exact entry, visible context switch, completion,
+provider return, recently completed evidence, later managed access, terminal revocation, and zero
+fixture residue.
+
+Final Portfolio validation passed ESLint; TypeScript; all 119 Vitest files with 3,290 tests;
+production build; a clean Supabase reset; all 62 pgTAP files with 5,863 assertions; the general,
+Artwork, Renewal, Membership/Organization, Service Catalog, and Managed Service concurrency suites;
+and every one of the 17 accepted Chromium journeys. The browser matrix passed 15 journeys in the
+full run; one transient owner login and one pre-existing paid-Artwork status assertion both passed
+immediately in a clean focused rerun. The new managed-service Portfolio journey passed in both its
+focused run and the full matrix, all browser fixture cleanup completed, and `git diff --check`
+passed.
+
+The next autonomous starting point is Client Requests and Approvals V1. Treat it as a distinct
+aggregate; do not redefine Tasks. Begin without attachments if private immutable upload reuse cannot
+be proven within the milestone, and do not claim outbound communication execution from a channel
+record alone.

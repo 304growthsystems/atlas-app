@@ -17,6 +17,7 @@ export const navigationItems = [
   { label: "Payments", href: "/payments" },
   { label: "Tasks", href: "/tasks" },
   { label: "Reports", href: "/reports" },
+  { label: "Portfolio", href: "/managed-portfolio" },
   { label: "Managed Clients", href: "/managed-clients" },
   { label: "Organization Settings", href: "/organizations/settings" },
 ] as const satisfies readonly NavigationItem[];
@@ -60,6 +61,10 @@ export function navigationItemsForRole(
     }
     if (item.href === "/managed-clients") {
       return role === "owner" || role === "administrator";
+    }
+    if (item.href === "/managed-portfolio") {
+      return ["owner", "administrator", "sales_manager", "salesperson"]
+        .includes(role);
     }
     return true;
   });

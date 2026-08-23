@@ -55,7 +55,7 @@ describe("role-aware workspace navigation", () => {
     }).map((item) => item.href);
 
     expect(visibleHrefs).toEqual([
-      "/dashboard", "/clients", "/services", "/tasks", "/managed-clients",
+      "/dashboard", "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
       "/organizations/settings",
     ]);
   });
@@ -102,6 +102,25 @@ describe("role-aware workspace navigation", () => {
     (role) => {
       expect(navigationItemsForRole(role, enabled).some(
         (item) => item.href === "/managed-clients",
+      )).toBe(false);
+    },
+  );
+
+  it.each(["owner", "administrator", "sales_manager", "salesperson"])(
+    "makes the provider Portfolio discoverable for internal role %s",
+    (role) => {
+      expect(navigationItemsForRole(role, enabled)).toContainEqual({
+        label: "Portfolio",
+        href: "/managed-portfolio",
+      });
+    },
+  );
+
+  it.each(["designer", "finance", "advertiser", "unknown"])(
+    "does not expose the provider Portfolio to %s",
+    (role) => {
+      expect(navigationItemsForRole(role, enabled).some(
+        (item) => item.href === "/managed-portfolio",
       )).toBe(false);
     },
   );

@@ -1,28 +1,36 @@
-# Active Milestone: Dependency Security Remediation
+# Active Milestone: Managed Client Portfolio Command Center V1
 
-Status: completed by the maintenance commit containing this document.
+Status: completed by the product commit containing this document.
 
 ## Objective
 
-Remove the six high-severity npm audit findings reported at the Managed Service Control Plane
-baseline without a forced or semver-major dependency rewrite.
+Give an assigned provider operator one provider-context view of authoritative Service attention
+across every managed Client they are currently allowed to operate, with safe exact-work entry and
+no broad cross-Organization reads.
 
 ## Decision
 
-Atlas aligns `next` and `eslint-config-next` at `16.3.2`. The compatible framework update brings
-patched Next.js, PostCSS, and Sharp lines; the lockfile also selects patched Nano ID, JS-YAML, and
-Brace Expansion versions. Atlas does not add overrides, force incompatible upgrades, or claim that
-tooling-only code paths are application runtime surfaces.
+PostgreSQL derives the portfolio only from the authenticated operator's active provider Membership,
+active assignment and relationship, delegated Service Delivery scope, archived execution lineage,
+client entitlement, underlying effective role, and current Service evidence. Browser rows contain
+opaque item keys and safe presentation fields only. Client Requests and external dependencies are
+explicitly unsupported rather than inferred from Tasks or notes.
+
+An empty portfolio is healthy only when every authorized relationship and all three implemented
+Service queues were evaluated, timezones were confirmed, no read failed, and the bounded result was
+not truncated. Item entry revalidates current evidence and atomically selects the exact managed
+Client before opening focused work; managed-context actions invalidate the workspace layout so the
+selected Organization and navigation cannot remain stale.
 
 ## Acceptance
 
-The resulting dependency tree reports zero npm audit findings. ESLint, TypeScript, all 115 Vitest
-files with 3,253 tests, production build, a clean Supabase reset, all 61 pgTAP files with 5,817
-assertions, all six established concurrency suites, all 17 accepted Chromium journeys, fixture
-cleanup, and diff checks pass.
+Focused Vitest, TypeScript, ESLint, pgTAP, and Chromium checks cover strict projection parsing,
+filters, incomplete and unavailable states, stale/forged references, pending locks, exact replay,
+changed replay redaction, satisfy/waive behavior, item-bound context entry, revocation denial,
+cross-client isolation, and durable recently completed evidence. Full milestone validation totals
+are recorded in `HANDOFF.md`.
 
 ## Next
 
-Build the provider- and operator-scoped Managed Client Portfolio Command Center over only active
-relationships, active assignments, implemented scopes, authoritative Service evidence, and
-explicit complete-window semantics.
+Build Client Requests and Approvals V1 as its own authoritative aggregate, then project REQUESTED
+as Waiting on Client and RECEIVED as Human Review Required in Client and provider attention views.

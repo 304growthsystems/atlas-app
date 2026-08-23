@@ -288,3 +288,25 @@ PostCSS, Sharp, Nano ID, JS-YAML, and Brace Expansion releases. No package overr
 rewrite is introduced. Direct framework exposure is treated separately from build- and lint-only
 transitive paths, but every actionable compatible fix is applied and validated against the full
 local product baseline.
+
+## 2026-08-22: Provider portfolios aggregate only delegated authoritative evidence
+
+The Managed Client Portfolio is a provider-context PostgreSQL projection, not a browser join or an
+analytics cache. It derives authorized managed Clients from the authenticated operator's active
+provider Membership, assignment, relationship, Service Delivery scope, archived execution lineage,
+client entitlement, and underlying effective role. It currently projects due/overdue open Service
+Occurrences, seven-day upcoming Service Obligations, and recently satisfied Occurrences. Waiting on
+Client and Waiting on External Party remain explicitly unsupported until their own aggregates exist.
+
+Portfolio item keys are actor- and assignment-bound opaque references. Entry revalidates current
+authority and evidence in one transaction before changing Profile context. Focus and resolution
+revalidate the active managed context, and occurrence completion or waiver preserves the accepted
+operation replay contract. Context-changing Server Actions invalidate the root workspace layout so
+the Organization name, managed-context marker, and navigation reflect database authority
+immediately.
+
+No-attention language requires a nonzero evaluated relationship set, confirmed valid client
+timezones, evaluation of every implemented queue, no truncation, and no query failure. Any missing
+clock, truncation, or read/parser failure yields incomplete or unavailable language without a health
+claim. Responsibility is the provider operator; no Client or external blocker is inferred from raw
+Tasks, notes, or absence of evidence.
