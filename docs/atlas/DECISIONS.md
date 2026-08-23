@@ -351,3 +351,21 @@ summary. Task templates, recurring Request generation, configurable evidence pol
 of existing Client Services are omitted rather than simulated. Generic Request attachments remain
 parked because Artwork Storage is purpose-specific and Atlas has no accepted generic malware-
 scanned immutable upload contract.
+
+## 2026-08-23: Client activity is a bounded evidence projection
+
+Client Activity Timeline V1 derives a Client-specific view from accepted immutable Client,
+Contact, Location, Client Service, occurrence, resolution, and Client Request evidence. Atlas does
+not persist a duplicate generic activity stream. Opportunity audit payloads, Tasks, organization-
+level managed relationship events, financials, and Direct Mail remain absent until each has an
+exact Client attribution and safe role projection.
+
+Direct timeline reads are Owner/Admin only. Managed reads require current `client_core` authority;
+Service and Request event families independently require `service_delivery` and `client_requests`.
+Restricted Request detail is replaced by a generic label, and actors are categorized rather than
+named. Every result uses actor-bound opaque keys and contains no source identifiers or payloads.
+
+The projection computes 30- or 90-day windows in the confirmed selected Organization timezone and
+returns at most 50 newest events. Truncation is incomplete by definition. Missing timezone
+authority returns an incomplete sentinel rather than an empty-history claim. Only a complete,
+untruncated zero-row evaluation may say no supported activity was recorded.

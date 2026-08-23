@@ -13,6 +13,7 @@ import {
   LocationControls,
 } from "@/components/clients/administration-controls";
 import { Client360SummaryPanel } from "@/components/clients/client-360-summary";
+import { ClientActivityTimeline } from "@/components/clients/client-activity-timeline";
 import { CreateClientRequestForm } from "@/components/clients/create-client-request-form";
 import {
   Breadcrumbs,
@@ -28,6 +29,11 @@ import {
 import { getCurrentContext } from "@/lib/auth";
 import { loadClient, loadClientAccountOwnerOptions } from "@/lib/client-access";
 import { loadClient360Summary } from "@/lib/client-360";
+import {
+  clientActivityEvaluation,
+  loadClientActivityTimeline,
+  type ClientActivityWindow,
+} from "@/lib/client-activity";
 import { loadClientRequests360 } from "@/lib/client-requests";
 import {
   loadClientServices,
@@ -65,9 +71,28 @@ function resolveServiceScope(value: string | string[] | undefined): ClientServic
   return value === "ended" ? "ended" : "current";
 }
 
+function resolveActivityWindow(value: string | string[] | undefined): ClientActivityWindow {
+  return value === "90" ? 90 : 30;
+}
+
+function clientDetailHref(
+  clientId: string,
+  serviceScope: ClientServiceScope,
+  activityWindow: ClientActivityWindow,
+): string {
+  const query = new URLSearchParams();
+  if (serviceScope === "ended") query.set("services", "ended");
+  if (activityWindow === 90) query.set("activity", "90");
+  const suffix = query.toString();
+  return `/clients/${clientId}${suffix ? `?${suffix}` : ""}`;
+}
+
 export default async function ClientDetailPage({ params, searchParams }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ services?: string | string[] }>;
+  searchParams: Promise<{
+    services?: string | string[];
+    activity?: string | string[];
+  }>;
 }) {
   const [{ clientId }, query, context, moduleAccess] = await Promise.all([
     params,
@@ -79,11 +104,15 @@ export default async function ClientDetailPage({ params, searchParams }: {
   if (!isCanonicalUuid(clientId)
     || !canAccessClientWorkspace(membership.role)) notFound();
   const serviceScope = resolveServiceScope(query.services);
+  const activityWindow = resolveActivityWindow(query.activity);
   const canManageResources = canManageFirstSlice(membership.role);
   const serviceDeliveryEnabled = moduleAccess.clientOperations;
   const managedContext = await loadCurrentManagedServiceContext(context.supabase);
   const clientRequestsEnabled = managedContext
     ? managedContext.scopes.includes("client_requests")
+    : membership.role === "owner" || membership.role === "administrator";
+  const clientActivityEnabled = managedContext
+    ? managedContext.scopes.includes("client_core")
     : membership.role === "owner" || membership.role === "administrator";
 
   let result;
@@ -101,6 +130,9 @@ export default async function ClientDetailPage({ params, searchParams }: {
       serviceDeliveryEnabled && canManageResources
         ? loadServiceCatalog("active")
         : Promise.resolve([]),
+      clientActivityEnabled
+        ? loadClientActivityTimeline(clientId, activityWindow, 50)
+        : Promise.resolve([]),
     ]);
   } catch (error) {
     if (error instanceof ApplicationQueryError) notFound();
@@ -115,11 +147,13 @@ export default async function ClientDetailPage({ params, searchParams }: {
     services,
     ownerOptions,
     serviceDefinitions,
+    clientActivity,
   ] = result;
   if (!client || !client360
     || client360.serviceDeliveryEnabled !== serviceDeliveryEnabled) notFound();
   const presentedContacts = orderContactsForPresentation(contacts);
   const presentedLocations = orderLocationsForPresentation(locations);
+  const activityEvaluation = clientActivityEvaluation(clientActivity);
 
   return (
     <>
@@ -141,6 +175,15 @@ export default async function ClientDetailPage({ params, searchParams }: {
         ]} />
 
         <Client360SummaryPanel summary={client360} />
+
+        {clientActivityEnabled ? (
+          <ClientActivityTimeline
+            items={clientActivity}
+            evaluation={activityEvaluation}
+            thirtyDayHref={clientDetailHref(clientId, serviceScope, 30)}
+            ninetyDayHref={clientDetailHref(clientId, serviceScope, 90)}
+          />
+        ) : null}
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold">Relationship</h2>
@@ -267,8 +310,16 @@ export default async function ClientDetailPage({ params, searchParams }: {
               label="Client Service status"
               selected={serviceScope}
               options={[
-                { value: "current", label: "Current", href: `/clients/${clientId}` },
-                { value: "ended", label: "Ended", href: `/clients/${clientId}?services=ended` },
+                {
+                  value: "current",
+                  label: "Current",
+                  href: clientDetailHref(clientId, "current", activityWindow),
+                },
+                {
+                  value: "ended",
+                  label: "Ended",
+                  href: clientDetailHref(clientId, "ended", activityWindow),
+                },
               ]}
             />
           </div>

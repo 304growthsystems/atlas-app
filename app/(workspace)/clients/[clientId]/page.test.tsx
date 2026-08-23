@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   getCurrentContext: vi.fn(),
   loadClient: vi.fn(),
   loadClientAccountOwnerOptions: vi.fn(),
+  loadClientActivityTimeline: vi.fn(),
+  clientActivityEvaluation: vi.fn(),
   loadClient360Summary: vi.fn(),
   loadClientContacts: vi.fn(),
   loadClientLocations: vi.fn(),
@@ -25,6 +27,10 @@ vi.mock("@/lib/client-access", () => ({
 }));
 vi.mock("@/lib/client-360", () => ({
   loadClient360Summary: mocks.loadClient360Summary,
+}));
+vi.mock("@/lib/client-activity", () => ({
+  loadClientActivityTimeline: mocks.loadClientActivityTimeline,
+  clientActivityEvaluation: mocks.clientActivityEvaluation,
 }));
 vi.mock("@/lib/client-requests", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/client-requests")>(),
@@ -63,6 +69,7 @@ const clientId = "40000000-0000-4000-8000-000000000001";
 const contactId = "41000000-0000-4000-8000-000000000001";
 const locationId = "42000000-0000-4000-8000-000000000001";
 const serviceId = "43000000-0000-4000-8000-000000000001";
+const activityKey = `act1_${"a".repeat(64)}`;
 
 const client = {
   clientId,
@@ -120,10 +127,27 @@ const service = {
   canEnd: true,
 };
 
-async function renderPage(options: { clientId?: string; services?: string } = {}) {
+const clientActivity = [{
+  activityKey,
+  kind: "contact_created",
+  summary: "Client contact added.",
+  contextLabel: "Client contact",
+  actorCategory: "client",
+  occurredAt: "2028-01-02T15:30:00.000Z",
+  destination: null,
+}];
+
+async function renderPage(options: {
+  clientId?: string;
+  services?: string;
+  activity?: string;
+} = {}) {
   return renderToStaticMarkup(await ClientDetailPage({
     params: Promise.resolve({ clientId: options.clientId ?? clientId }),
-    searchParams: Promise.resolve({ services: options.services }),
+    searchParams: Promise.resolve({
+      services: options.services,
+      activity: options.activity,
+    }),
   }));
 }
 
@@ -149,6 +173,14 @@ beforeEach(() => {
   mocks.loadClientContacts.mockResolvedValue([contact]);
   mocks.loadClientLocations.mockResolvedValue([location]);
   mocks.loadClientRequests360.mockResolvedValue([]);
+  mocks.loadClientActivityTimeline.mockResolvedValue(clientActivity);
+  mocks.clientActivityEvaluation.mockReturnValue({
+    organizationTimezone: "America/New_York",
+    windowDays: 30,
+    evaluatedActivityCount: 1,
+    isTruncated: false,
+    evaluationComplete: true,
+  });
   mocks.loadClientServices.mockResolvedValue([service]);
   mocks.loadClientAccountOwnerOptions.mockResolvedValue([]);
   mocks.loadServiceCatalog.mockResolvedValue([]);
@@ -163,17 +195,19 @@ describe("Client detail workspace", () => {
       mocks.loadClientContacts,
       mocks.loadClientLocations,
       mocks.loadClientServices,
+      mocks.loadClientActivityTimeline,
     ]) expect(loader).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientAccountOwnerOptions).toHaveBeenCalledOnce();
     expect(mocks.loadServiceCatalog).toHaveBeenCalledWith("active");
     expect(mocks.loadClient).toHaveBeenCalledWith(clientId);
     expect(mocks.loadClient360Summary).toHaveBeenCalledWith(clientId);
     expect(mocks.loadClientServices).toHaveBeenCalledWith(clientId, "current");
+    expect(mocks.loadClientActivityTimeline).toHaveBeenCalledWith(clientId, 30, 50);
     for (const value of [
       "Relationship", "Sam Sales", "Contacts", "Alex Smith", "Primary", "Service",
       "Locations", "12 Main Street", "Mailing", "Services", "Website Care", "Olivia Owner",
       "Client 360", "Primary contact and location recorded", "Tracked open Occurrences",
-      "Guide Service onboarding",
+      "Guide Service onboarding", "Recent Client Activity", "Client contact added.",
     ]) expect(html).toContain(value);
     expect(html).toContain(`href="/clients/${clientId}/services/${serviceId}"`);
   });
@@ -182,6 +216,24 @@ describe("Client detail workspace", () => {
     await renderPage({ services: "ended" });
     expect(mocks.loadClientServices).toHaveBeenCalledOnce();
     expect(mocks.loadClientServices).toHaveBeenCalledWith(clientId, "ended");
+  });
+
+  it("loads the 90-day timeline and preserves independent URL scopes", async () => {
+    mocks.clientActivityEvaluation.mockReturnValue({
+      organizationTimezone: "America/New_York",
+      windowDays: 90,
+      evaluatedActivityCount: 1,
+      isTruncated: false,
+      evaluationComplete: true,
+    });
+    const html = await renderPage({ services: "ended", activity: "90" });
+    expect(mocks.loadClientActivityTimeline).toHaveBeenCalledOnce();
+    expect(mocks.loadClientActivityTimeline).toHaveBeenCalledWith(clientId, 90, 50);
+    expect(html).toContain(`href="/clients/${clientId}?services=ended"`);
+    expect(html).toContain(
+      `href="/clients/${clientId}?services=ended&amp;activity=90"`,
+    );
+    expect(html).toContain(`href="/clients/${clientId}?activity=90"`);
   });
 
   it("renders exact empty states without making operational claims", async () => {
@@ -218,6 +270,8 @@ describe("Client detail workspace", () => {
     expect(html).toContain("Billing");
     expect(html.replace(/<[^>]+>/g, "")).not.toContain("hidden");
     expect(mocks.loadClientServices).toHaveBeenCalledTimes(1);
+    expect(mocks.loadClientActivityTimeline).not.toHaveBeenCalled();
+    expect(html).not.toContain("Recent Client Activity");
     expect(html).not.toContain("Client administration");
     expect(html).not.toContain("Add Contact");
     expect(html).not.toContain("Add Location");
@@ -235,6 +289,8 @@ describe("Client detail workspace", () => {
     const html = await renderPage();
     expect(html).toContain("Smith Plumbing");
     expect(mocks.loadClient).toHaveBeenCalledTimes(1);
+    expect(mocks.loadClientActivityTimeline).not.toHaveBeenCalled();
+    expect(html).not.toContain("Recent Client Activity");
   });
 
   it("keeps Client Core visible without loading or rendering Service Delivery", async () => {
@@ -278,6 +334,8 @@ describe("Client detail workspace", () => {
     expect(html).toContain("Services");
     expect(html).not.toContain("Client Requests");
     expect(mocks.loadClientRequests360).not.toHaveBeenCalled();
+    expect(mocks.loadClientActivityTimeline).toHaveBeenCalledWith(clientId, 30, 50);
+    expect(html).toContain("Recent Client Activity");
   });
 
   it("denies Designer and malformed route IDs before entity reads", async () => {
@@ -313,6 +371,7 @@ describe("Client detail workspace", () => {
     for (const id of [clientId, contactId, locationId, serviceId, service.serviceDefinitionId]) {
       expect(visibleText).not.toContain(id);
     }
+    expect(visibleText).not.toContain(activityKey);
     for (const forbidden of ["UUID", "Membership ID", "Organization ID", "obligation count", "Task count"]) {
       expect(html).not.toContain(forbidden);
     }

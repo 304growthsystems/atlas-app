@@ -1,43 +1,41 @@
-# Active Milestone: Service Delivery Playbooks V1
+# Active Milestone: Client Activity Timeline V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Let authorized operators define a constrained, repeatable delivery standard for one Service and
-launch a new Client Service without manually recreating its obligations and Client Requests.
+Give authorized provider operators and Client Owners or Administrators one trustworthy,
+human-readable Client 360 history derived from existing immutable evidence.
 
 ## Decision
 
-Playbooks are a private versioned configuration aggregate over the accepted Service, Client
-Service, Obligation, and Client Request engines. Draft configuration is replaceable under an
-expected revision. Activation makes the version immutable, retires the prior active version, and
-never rewrites an existing Client Service. Editing an active Playbook therefore creates the next
-draft version.
+The timeline is a bounded PostgreSQL projection, not a generic activity table. V1 derives Client,
+Contact, Location, Client Service, Service occurrence/materialization/resolution, and Client Request
+events. It deliberately omits raw audit payloads, Opportunities, Tasks, managed-relationship events,
+financials, Direct Mail, and unsupported Playbook application events where safe Client attribution
+or role projection is not yet exact.
 
-Application is one PostgreSQL transaction. It revalidates selected Organization, active Service,
-Client, explicit eligible Owner or Administrator, active Playbook revision, delegated Service
-Delivery authority, and Client Request scope where Request templates exist. It then creates and
-activates the Client Service, creates and activates obligations, creates exact-lineage Requests,
-and records immutable application, child-lineage, event, and operation evidence. Browser DTOs use
-actor-bound opaque keys and never expose internal identifiers.
+Direct access is limited to the Client Organization Owner and Administrator. Delegated access
+requires the active selected managed assignment and `client_core`; Service activity additionally
+requires `service_delivery`, and Request activity requires `client_requests`. Revocation is checked
+at execution time. Restricted Request titles are replaced by a generic label. Actor identity is
+coarsened to Client team, provider team, or Atlas.
 
-V1 supports one shared responsible role, explicit first-delivery date, one-time/weekly/monthly
-obligations, required completion summaries, and one-shot Client Requests. Task templates,
-per-obligation assignees, configurable evidence policies, recurrence-generating Requests, and
-adoption by existing Client Services remain absent because their accepted engines do not yet
-provide the necessary authority or effective-dated migration contracts.
+The browser receives only actor-bound activity keys, safe summaries/context, constrained kinds,
+optional actor-bound Request destinations, Client-local timestamps, and completeness metadata.
+The 30- or 90-day view is limited to 50 rows. Truncation and an unconfirmed/invalid Organization
+timezone explicitly produce incomplete semantics; a no-activity statement appears only for a
+complete evaluated window.
 
 ## Acceptance
 
-A clean Supabase reset, 74 focused pgTAP assertions, 45 focused application tests, TypeScript,
-scoped ESLint, `git diff --check`, and the dedicated activation/application concurrency harness
-pass. Coverage proves private-table authority, immutable active versions, strict template input,
-exact and changed replay, stale revision denial, atomic rollback, duplicate prevention, missing
-Request scope, revocation, wrong Organization, same-tick locks, safe redaction, and zero loser
-residue.
+The focused contract passes 23 pgTAP assertions, 36 Vitest tests, TypeScript, scoped ESLint, and
+`git diff --check`. Coverage proves direct and delegated role projection, independent source-scope
+gating, restricted Request redaction, wrong Organization and revoked-assignment denial, opaque-only
+DTOs, Client-local 30/90-day windows, truncation, complete zero rows, incomplete timezone semantics,
+strict payload parsing, safe error containment, and Client 360 integration.
 
 ## Next
 
-Keep generic Client Request attachments parked until a private malware-scanned immutable upload
-boundary exists. Build Client Activity Timeline V1 directly from accepted immutable evidence.
+Build Client Service Reporting V1 from authoritative bounded evidence. Add Playbook application
+events to the timeline only through the committed exact Client Service application lineage.

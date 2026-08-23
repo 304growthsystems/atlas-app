@@ -414,3 +414,23 @@ zero loser evidence/residue, and complete cleanup. Generic Request attachments r
 because the accepted Artwork Storage contract is purpose-bound and no generic malware-scanned
 immutable Request upload boundary exists. Task templates, per-obligation assignees, configurable
 completion evidence, recurring Requests, and adoption remain intentionally absent.
+
+Client Activity Timeline V1 is complete as a read-only bounded projection on Client 360. It derives
+safe entries from immutable Client, Contact, Location, Client Service, Service occurrence and
+resolution, and Client Request evidence without creating a duplicate activity table. Owners and
+Administrators can view their Organization's timeline. Managed operators require current
+`client_core`; Service and Request event families independently require `service_delivery` and
+`client_requests`, and revocation denies the read immediately.
+
+Entries contain only actor-bound opaque activity keys, constrained event kinds, safe summaries and
+context labels, coarse actor categories, Client-local timestamps, and optional opaque Client
+Request destinations. Restricted Request titles are replaced by `Restricted request`. Opportunities,
+Tasks, organization-level managed relationship events, financials, Direct Mail, raw payloads, and
+internal identifiers remain absent. The 30/90-day, 50-row bound reports truncation explicitly, and
+unconfirmed timezone authority cannot produce a no-activity claim.
+
+Focused Timeline validation passed 23 pgTAP assertions; 36 Vitest tests across the loader,
+presentation, and Client page; TypeScript with incremental output disabled; scoped ESLint; and
+`git diff --check`. Coverage includes direct and delegated projection, independent scope gating,
+restricted redaction, wrong Organization, revocation, opaque-only DTOs, ordering and metadata
+validation, complete zero rows, truncation, missing-timezone incompleteness, and safe failures.

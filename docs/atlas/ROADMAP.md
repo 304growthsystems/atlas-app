@@ -84,12 +84,15 @@
 - Service Delivery Playbooks V1 with immutable Service-owned versions, constrained obligation and
   Client Request templates, explicit owner and first-date selection, one-transaction application,
   exact child lineage, and actor-bound browser-safe identities.
+- Client Activity Timeline V1 with a bounded evidence-derived Client 360 history, independent
+  managed source-scope gating, restricted Request redaction, Client-local time, opaque destinations,
+  and explicit complete, truncated, or unavailable-window semantics.
 
 ## Recommended next
 
-Build Client Activity Timeline V1 directly from accepted immutable Client, Service, occurrence,
-and Request evidence. Keep generic Request attachments parked until a private malware-scanned
-immutable upload contract is proven.
+Build Client Service Reporting V1 from authoritative bounded Service, occurrence, Request, and
+Playbook application evidence. Keep financials and Direct Mail absent without their separate scope
+and entitlement contracts.
 
 ## Later, not implied by the active milestone
 
