@@ -51,6 +51,9 @@ const SERVICE_OBLIGATION_ID = "fd520000-0000-4000-8000-000000000001";
 const SERVICE_OCCURRENCE_ID = "fd530000-0000-4000-8000-000000000001";
 const PROVISION_OPERATION_ID = "fd600000-0000-4000-8000-000000000001";
 const FORGED_CLIENT_ID = "fd400000-0000-4000-8000-000000000099";
+const REPORT_SUMMARY = "304 reviewed the scheduled continuity work and confirmed the current follow-up.";
+const REPORT_PRIORITIES = "Complete the open continuity review and confirm the next service date.";
+const LEAD_BUSINESS_NAME = "Juniper Neighborhood Referral";
 
 const FIXTURE_USER_IDS = [
   PROVIDER_OWNER.id,
@@ -74,6 +77,16 @@ function runSql(sql: string): string {
     throw new Error(`Managed-service browser fixture failed: ${result.stderr || result.stdout}`);
   }
   return result.stdout.trim();
+}
+
+function clientLocalDate(offset: number): string {
+  if (!Number.isSafeInteger(offset) || Math.abs(offset) > 30) {
+    throw new Error("Managed-service browser date offset is invalid.");
+  }
+  return runSql(`
+    select ((statement_timestamp() at time zone 'America/New_York')::date
+      + (${offset}))::text;
+  `);
 }
 
 function verifyFixtureIdsAreAvailable(): void {
@@ -119,6 +132,21 @@ function cleanupFixture(): void {
         active_managed_service_assignment_id=null
     where id in (${sqlList(FIXTURE_USER_IDS)});
 
+    delete from public.client_service_report_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_service_report_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_service_report_snapshots
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_service_reports
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.managed_lead_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.managed_lead_contact_attempts
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.managed_leads
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+
     delete from public.managed_service_control_operations
     where actor_user_id in (${sqlList(FIXTURE_USER_IDS)})
        or relationship_id in (
@@ -153,8 +181,12 @@ function cleanupFixture(): void {
     where occurrence_id='${SERVICE_OCCURRENCE_ID}'::uuid;
     delete from public.service_obligation_occurrences
     where id='${SERVICE_OCCURRENCE_ID}'::uuid;
+    delete from public.service_obligation_events
+    where service_obligation_id='${SERVICE_OBLIGATION_ID}'::uuid;
     delete from public.service_obligations
     where id='${SERVICE_OBLIGATION_ID}'::uuid;
+    delete from public.client_service_events
+    where client_service_id='${CLIENT_SERVICE_ID}'::uuid;
     delete from public.client_services
     where id='${CLIENT_SERVICE_ID}'::uuid;
     delete from public.service_definitions
@@ -206,11 +238,38 @@ function cleanupFixture(): void {
       ) or exists (
         select 1 from public.service_obligation_occurrences where id='${SERVICE_OCCURRENCE_ID}'::uuid
       ) or exists (
+        select 1 from public.service_obligation_events
+        where service_obligation_id='${SERVICE_OBLIGATION_ID}'::uuid
+      ) or exists (
+        select 1 from public.client_service_events
+        where client_service_id='${CLIENT_SERVICE_ID}'::uuid
+      ) or exists (
         select 1 from public.organization_direct_mail_entitlements
         where organization_id in (${sqlList(FIXTURE_ORGANIZATION_IDS)})
       ) or exists (
         select 1 from public.organization_client_operations_entitlements
         where organization_id in (${sqlList(FIXTURE_ORGANIZATION_IDS)})
+      ) or exists (
+        select 1 from public.client_service_reports
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.client_service_report_snapshots
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.client_service_report_events
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.client_service_report_operations
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.managed_leads
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.managed_lead_contact_attempts
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.managed_lead_operations
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
       ) or exists (
         select 1 from public.managed_service_relationships
         where provider_organization_id='${PROVIDER.id}'::uuid
@@ -341,7 +400,26 @@ function setupFixture(): void {
     ) values (
       '${SERVICE_OBLIGATION_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
       '${CLIENT_SERVICE_ID}'::uuid, 'continuity_review',
-      'Complete continuity operations review', 'active', 'weekly', current_date - 8
+      'Complete continuity operations review', 'active', 'weekly',
+      (statement_timestamp() at time zone 'America/New_York')::date - 8
+    );
+    insert into public.client_service_events(
+      organization_id, client_service_id, actor_membership_id,
+      event_type, new_values, created_at
+    ) values (
+      '${MANAGED_CLIENT.id}'::uuid, '${CLIENT_SERVICE_ID}'::uuid,
+      '${MANAGED_CLIENT.membershipId}'::uuid, 'activated', '{"status":"active"}',
+      (((statement_timestamp() at time zone 'America/New_York')::date - 10)::timestamp
+        at time zone 'America/New_York')
+    );
+    insert into public.service_obligation_events(
+      organization_id, service_obligation_id, actor_membership_id,
+      event_type, new_values, created_at
+    ) values (
+      '${MANAGED_CLIENT.id}'::uuid, '${SERVICE_OBLIGATION_ID}'::uuid,
+      '${MANAGED_CLIENT.membershipId}'::uuid, 'activated', '{"status":"active"}',
+      (((statement_timestamp() at time zone 'America/New_York')::date - 10)::timestamp
+        at time zone 'America/New_York')
     );
     insert into public.service_obligation_occurrences(
       id, organization_id, service_obligation_id, client_service_id,
@@ -352,7 +430,8 @@ function setupFixture(): void {
       '${SERVICE_OBLIGATION_ID}'::uuid, '${CLIENT_SERVICE_ID}'::uuid,
       (statement_timestamp() at time zone 'America/New_York')::date - 1,
       'open', 'continuity_review',
-      'Complete continuity operations review', 'weekly', current_date - 8
+      'Complete continuity operations review', 'weekly',
+      (statement_timestamp() at time zone 'America/New_York')::date - 8
     );
     insert into public.organization_direct_mail_entitlements(organization_id, enabled)
     values ('${MANAGED_CLIENT.id}'::uuid, true)
@@ -368,7 +447,8 @@ function setupFixture(): void {
     from public.provision_managed_service_relationship(
       '${PROVIDER.id}'::uuid,
       '${MANAGED_CLIENT.id}'::uuid,
-      array['client_core','service_delivery']::public.managed_service_scope[],
+      array['client_core','sales','service_delivery','client_requests','reporting']
+        ::public.managed_service_scope[],
       '${PROVISION_OPERATION_ID}'::uuid
     );
     reset role;
@@ -430,21 +510,31 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await expect(providerPage.getByText(MANAGED_CLIENT.name)).toBeVisible();
     await expect(providerPage.getByText(UNRELATED_CLIENT.name)).toHaveCount(0);
     const grantedScopes = providerPage.getByLabel(`Granted scopes for ${MANAGED_CLIENT.name}`);
-    await expect(grantedScopes.getByText("Client Core", { exact: true })).toBeVisible();
-    await expect(grantedScopes.getByText("Service Delivery", { exact: true })).toBeVisible();
+    for (const label of [
+      "Client Core", "Sales and Opportunities", "Service Delivery", "Client Requests", "Reporting",
+    ]) {
+      await expect(grantedScopes.getByText(label, { exact: true })).toBeVisible();
+    }
     expect(await providerPage.content()).not.toMatch(INTERNAL_IDENTIFIER);
 
     await providerPage.getByLabel("Provider operator").selectOption({
       label: `${ASSIGNED_OPERATOR.name} (administrator)`,
     });
     await providerPage.getByLabel("Effective client role").selectOption("administrator");
-    await providerPage.getByLabel("Client Core").check();
-    await providerPage.getByLabel("Service Delivery").check();
+    for (const label of [
+      "Client Core", "Sales and Opportunities", "Service Delivery", "Client Requests", "Reporting",
+    ]) {
+      await providerPage.getByLabel(label).check();
+    }
     await providerPage.getByRole("button", { name: "Assign operator" }).click();
     await expect(providerPage.getByRole("status")).toContainText("Operator access was assigned.");
     const assignment = providerPage.locator("li").filter({ hasText: ASSIGNED_OPERATOR.name });
     await expect(assignment).toContainText("administrator / active");
-    await expect(assignment).toContainText("Client Core / Service Delivery");
+    for (const label of [
+      "Client Core", "Sales and Opportunities", "Service Delivery", "Client Requests", "Reporting",
+    ]) {
+      await expect(assignment).toContainText(label);
+    }
 
     unauthorizedContext = await browser.newContext();
     const unauthorizedPage = await unauthorizedContext.newPage();
@@ -457,6 +547,8 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await expect(unauthorizedSelector).not.toContainText(MANAGED_CLIENT.name);
     await expect(unauthorizedSelector).not.toContainText(UNRELATED_CLIENT.name);
     await expectCoarseDenial(unauthorizedPage, "/managed-clients");
+    await expectCoarseDenial(unauthorizedPage, "/managed-leads");
+    await expectCoarseDenial(unauthorizedPage, "/client-service-reports");
     await unauthorizedPage.goto("/managed-portfolio");
     await expect(unauthorizedPage.getByRole("heading", { name: "Portfolio results are unavailable" }))
       .toBeVisible();
@@ -471,7 +563,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
     const continuityWorkItems = operatorPage.getByRole("listitem")
       .filter({ hasText: "Complete continuity operations review" })
       .filter({ hasText: MANAGED_CLIENT.clientName });
-    await expect(continuityWorkItems).toHaveCount(1);
+    await expect(continuityWorkItems).toHaveCount(2);
     const continuityWork = continuityWorkItems.first();
     await expect(continuityWork).toBeVisible();
     await expect(continuityWork.getByText(MANAGED_CLIENT.name, { exact: true })).toBeVisible();
@@ -542,13 +634,68 @@ test("provisions, delegates, operates, and revokes one managed client without au
       .toBeVisible();
 
     const managedNavigation = operatorPage.getByRole("navigation", { name: "Primary navigation" });
-    await expect(managedNavigation.getByRole("link")).toHaveText(["Dashboard", "Clients", "Services"]);
+    await expect(managedNavigation.getByRole("link")).toHaveText([
+      "Dashboard", "Service Reports", "Managed Leads", "Clients", "Services",
+    ]);
     for (const label of [
-      "Campaigns", "Advertisers", "Sales Pipeline", "Artwork", "Payments", "Tasks",
+      "Home", "Campaigns", "Advertisers", "Sales Pipeline", "Artwork", "Payments", "Tasks",
       "Reports", "Managed Clients", "Organization Settings",
     ]) {
-      await expect(managedNavigation.getByRole("link", { name: label })).toHaveCount(0);
+      await expect(managedNavigation.getByRole("link", { name: label, exact: true })).toHaveCount(0);
     }
+
+    const reportWindowStart = clientLocalDate(-7);
+    const reportWindowEnd = clientLocalDate(0);
+    await operatorPage.goto("/client-service-reports");
+    await expect(operatorPage.getByRole("heading", { level: 1, name: "Client Service Reports" }))
+      .toBeVisible();
+    await operatorPage.getByLabel("Client Service").selectOption({
+      label: `${MANAGED_CLIENT.clientName} / ${SERVICE_NAME}`,
+    });
+    await operatorPage.getByLabel("Window start").fill(reportWindowStart);
+    await operatorPage.getByLabel("Window end").fill(reportWindowEnd);
+    await operatorPage.getByRole("button", { name: "Preview report" }).click();
+    await expect(operatorPage).toHaveURL(/client-service-reports\?service=msp1_[0-9a-f]{64}&start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}$/u);
+    await expect(operatorPage.getByRole("heading", { level: 3, name: SERVICE_NAME })).toBeVisible();
+    await expect(operatorPage.getByText("This preview is incomplete and cannot be finalized."))
+      .toHaveCount(0);
+    await operatorPage.getByLabel("Client summary").fill(REPORT_SUMMARY);
+    await operatorPage.getByLabel("Priorities for the next period").fill(REPORT_PRIORITIES);
+    await operatorPage.getByRole("button", { name: "Finalize immutable report" }).click();
+    await expect(operatorPage.getByRole("status")).toContainText("Report finalized.");
+    await expect(operatorPage.getByRole("heading", { name: "Finalized Service reports" }))
+      .toBeVisible();
+    await expect(operatorPage.getByText(REPORT_SUMMARY)).toBeVisible();
+
+    const firstFollowUpOn = clientLocalDate(0);
+    const qualifiedFollowUpOn = clientLocalDate(7);
+    await operatorPage.goto("/managed-leads");
+    await expect(operatorPage.getByRole("heading", { level: 1, name: "Lead Intake and Follow-Up" }))
+      .toBeVisible();
+    await operatorPage.getByLabel("Business name").fill(LEAD_BUSINESS_NAME);
+    await operatorPage.getByLabel("Contact name").fill("Jordan Referral");
+    await operatorPage.getByLabel("Email").fill("jordan.referral@example.test");
+    await operatorPage.getByLabel("Lead source").fill("website");
+    await operatorPage.getByLabel("Assigned 304 operator").selectOption({
+      label: `${ASSIGNED_OPERATOR.name} (administrator)`,
+    });
+    await operatorPage.getByLabel("First follow-up date").fill(firstFollowUpOn);
+    await operatorPage.getByLabel("Safe context note (optional)")
+      .fill("Requested a continuity consultation through the managed website form.");
+    await operatorPage.getByRole("button", { name: "Add lead" }).click();
+    await expect(operatorPage.getByRole("status")).toContainText("Lead added.");
+    const leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
+    await expect(leadCard).toBeVisible();
+    await expect(leadCard).toContainText("due today");
+    await leadCard.getByLabel("Channel").selectOption("phone");
+    await leadCard.getByLabel("Outcome").selectOption("connected");
+    await leadCard.getByLabel("Resulting stage").selectOption("qualified");
+    await leadCard.getByLabel("Next follow-up date").fill(qualifiedFollowUpOn);
+    await leadCard.getByLabel("Attempt summary")
+      .fill("Connected with Jordan and confirmed a qualified continuity consultation.");
+    await leadCard.getByRole("button", { name: "Record contact attempt" }).click();
+    await expect(leadCard.getByRole("status")).toContainText("Contact attempt recorded.");
+    await expect(leadCard).toContainText("qualified");
 
     await operatorPage.goto("/clients");
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();
@@ -577,11 +724,45 @@ test("provisions, delegates, operates, and revokes one managed client without au
     clientOwnerContext = await browser.newContext();
     const clientOwnerPage = await clientOwnerContext.newPage();
     await signIn(clientOwnerPage, CLIENT_OWNER.email);
+    await clientOwnerPage.setViewportSize({ width: 390, height: 844 });
+    await clientOwnerPage.goto("/client-home");
+    await expect(clientOwnerPage.getByRole("heading", {
+      level: 1, name: `Welcome to ${MANAGED_CLIENT.name}`,
+    })).toBeVisible();
+    await expect(clientOwnerPage.getByRole("heading", { name: "What 304 is working on" }))
+      .toBeVisible();
+    await expect(clientOwnerPage.getByRole("heading", { name: "Latest Service report" }))
+      .toBeVisible();
+    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+    await expect(clientOwnerPage.getByText(REPORT_PRIORITIES)).toBeVisible();
+    await expect(clientOwnerPage.getByText(LEAD_BUSINESS_NAME)).toHaveCount(0);
+    await expect(clientOwnerPage.getByText(ASSIGNED_OPERATOR.name)).toHaveCount(0);
+    const clientHomeViewport = await clientOwnerPage.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(clientHomeViewport.scrollWidth).toBeLessThanOrEqual(clientHomeViewport.clientWidth);
+
+    await clientOwnerPage.goto("/client-service-reports");
+    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+    await expect(clientOwnerPage.getByText(REPORT_PRIORITIES)).toBeVisible();
+    await expect(clientOwnerPage.getByText("Build from authoritative delivery evidence"))
+      .toHaveCount(0);
+    await clientOwnerPage.emulateMedia({ media: "print" });
+    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+    await clientOwnerPage.emulateMedia({ media: "screen" });
+    await clientOwnerPage.setViewportSize({ width: 1280, height: 900 });
+
     await clientOwnerPage.goto("/managed-clients");
     await expect(clientOwnerPage.getByText(PROVIDER.name)).toBeVisible();
     await expect(clientOwnerPage.getByText(UNRELATED_CLIENT.name)).toHaveCount(0);
 
     await switchDirectOrganization(clientOwnerPage, UNRELATED_CLIENT.name);
+    await clientOwnerPage.goto("/client-service-reports");
+    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toHaveCount(0);
+    await expect(clientOwnerPage.getByText("No finalized Service reports are available."))
+      .toBeVisible();
+    await expectCoarseDenial(clientOwnerPage, "/managed-leads");
     await clientOwnerPage.goto("/managed-clients");
     await expect(clientOwnerPage.getByRole("heading", { name: "No managed-service relationships" }))
       .toBeVisible();
