@@ -105,6 +105,17 @@ describe("managed lead detail projection", () => {
     });
   });
 
+  it("parses a converted Lead as terminal while preserving prior attempt evidence", async () => {
+    mocks.rpc.mockResolvedValue({ data: [row({
+      lead_stage: "converted",
+      next_follow_up_on: null,
+    })], error: null });
+    await expect(loadManagedLeadDetail(leadKey)).resolves.toMatchObject({
+      lead: { stage: "converted", nextFollowUpOn: null },
+      attempts: [{ resultingStage: "follow_up" }],
+    });
+  });
+
   it.each([
     ["extra database field", { ...row(), organization_id: organizationId }],
     ["raw UUID in presentation", row({ business_name: organizationId })],
@@ -112,6 +123,9 @@ describe("managed lead detail projection", () => {
     ["new stage as attempt result", row({ resulting_stage: "new" })],
     ["false complete claim", row({ organization_timezone: null })],
     ["bad attempt key", row({ attempt_key: "msp1_bad" })],
+    ["conversion presented as contact attempt", row({
+      resulting_stage: "converted", attempt_next_follow_up_on: null,
+    })],
   ])("fails closed on %s", async (_label, value) => {
     mocks.rpc.mockResolvedValue({ data: [value], error: null });
     await expect(loadManagedLeadDetail(leadKey)).rejects.toThrow("Managed lead detail could not be loaded");

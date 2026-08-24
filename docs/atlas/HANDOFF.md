@@ -8,10 +8,10 @@ transcript or duplicate changelog.
 - Active branch: `feature/sales-core-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
 - Sprint baseline: `79a35774402171002a41e072f0eba0c7fabb27fe`.
-- Current milestone: General Sales Opportunities V1, completed by the commit containing this
+- Current milestone: Managed Lead Conversion V1, completed by the commit containing this
   handoff.
-- Next milestone: explicit Qualified managed Lead to general Opportunity conversion with a
-  dedicated concurrency suite.
+- Next milestone: Opportunity attention integration across Managed Portfolio, Client Dashboard,
+  Client 360, and an exact focused workspace.
 - Push status: no push is authorized by this sprint.
 
 - Active branch: `feature/client-collaboration-and-sales` in the dedicated
@@ -555,3 +555,14 @@ two-session terminal concurrency race, a real Chromium Won/Lost lifecycle outsid
 TypeScript, scoped ESLint, and `git diff --check`. The next implementation is one-time atomic
 Qualified Lead conversion. Do not close a Lead as `closed_won` for conversion; add an explicit
 terminal Converted state and preserve all contact-attempt evidence.
+
+Managed Lead Conversion V1 adds an explicit Qualified-only command that atomically creates one New
+General Sales Opportunity and transitions the Lead to terminal Converted. It preserves immutable
+attempt history, stores private same-Organization source lineage, revalidates current managed Sales
+authority plus owner and Service eligibility, and clears duplicate qualified-Lead attention. Manual
+closed-won/lost Lead behavior remains distinct.
+
+Validation passed a clean reset, 52 pgTAP assertions, 90 application tests, all five dedicated
+conversion concurrency scenarios, and the full managed-service Chromium journey including
+conversion, Opportunity visibility, attention clearing, revocation, and zero residue. No Direct Mail
+or operational Service record is created by conversion.

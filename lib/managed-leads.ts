@@ -4,7 +4,7 @@ import { getCurrentContext } from "@/lib/auth";
 import { hasExactOwnDataKeys } from "@/lib/validation";
 
 export const MANAGED_LEAD_STAGES = [
-  "new", "follow_up", "qualified", "closed_won", "closed_lost",
+  "new", "follow_up", "qualified", "converted", "closed_won", "closed_lost",
 ] as const;
 export const MANAGED_LEAD_CONTACT_CHANNELS = [
   "email", "phone", "meeting", "other",
@@ -72,10 +72,33 @@ export type RecordManagedLeadAttemptCommand = {
   channel: ManagedLeadContactChannel;
   outcome: ManagedLeadContactOutcome;
   summary: string;
-  resultingStage: Exclude<ManagedLeadStage, "new">;
+  resultingStage: Exclude<ManagedLeadStage, "new" | "converted">;
   nextFollowUpOn: string | null;
   operationId: string;
   expectedVersion: number;
+};
+
+export type ConvertManagedLeadCommand = {
+  leadKey: string;
+  operationId: string;
+  expectedVersion: number;
+  ownerKey: string;
+  nextAction: string;
+  nextActionDueAt: string;
+  estimatedValueCents: string | null;
+  currency: string | null;
+  primaryServiceKey: string | null;
+  additionalServiceKeys: string[];
+};
+
+export type ManagedLeadConversionResult = {
+  leadKey: string;
+  leadStage: "converted";
+  leadVersion: number;
+  opportunityKey: string;
+  opportunityStage: "new";
+  opportunityVersion: number;
+  replayed: boolean;
 };
 
 export type ManagedLeadCommandFailure =
@@ -112,6 +135,10 @@ const LEAD_KEYS = [
   "is_truncated", "evaluation_complete",
 ] as const;
 const COMMAND_KEYS = ["lead_key", "lead_stage", "lead_version", "replayed"] as const;
+const CONVERSION_KEYS = [
+  "lead_key", "lead_stage", "lead_version", "opportunity_key",
+  "opportunity_stage", "opportunity_version", "replayed",
+] as const;
 const ROLES = new Set(["administrator", "sales_manager", "salesperson"]);
 const STAGES = new Set<string>(MANAGED_LEAD_STAGES);
 const URGENCIES = new Set(["overdue", "due_today", "upcoming", "closed"]);
@@ -238,7 +265,8 @@ export async function loadManagedLeads(limit = 100): Promise<ManagedLeadSnapshot
       || typeof value.contact_attempt_count !== "number"
       || !(value.last_contact_attempt_at === null || timestamp(value.last_contact_attempt_at))
       || typeof value.urgency_code !== "string" || !URGENCIES.has(value.urgency_code)
-      || ((value.lead_stage === "closed_won" || value.lead_stage === "closed_lost")
+      || ((value.lead_stage === "converted" || value.lead_stage === "closed_won"
+        || value.lead_stage === "closed_lost")
         !== (value.next_follow_up_on === null && value.urgency_code === "closed"))) fail();
     return [{
       leadKey: value.lead_key,
@@ -322,9 +350,59 @@ export async function executeRecordManagedLeadAttempt(
   }, input.expectedVersion + 1, [input.resultingStage]);
 }
 
+export async function executeConvertManagedLead(
+  input: ConvertManagedLeadCommand,
+): Promise<ManagedLeadConversionResult> {
+  const { organizationId, supabase } = await getCurrentContext();
+  const result = await (supabase as unknown as RpcClient).rpc(
+    "convert_managed_lead_to_general_sales_opportunity",
+    {
+      p_org_id: organizationId,
+      p_lead_key: input.leadKey,
+      p_operation_id: input.operationId,
+      p_expected_version: input.expectedVersion,
+      p_owner_key: input.ownerKey,
+      p_next_action: input.nextAction,
+      p_next_action_due_at: input.nextActionDueAt,
+      p_estimated_value_cents: input.estimatedValueCents,
+      p_currency: input.currency,
+      p_primary_service_key: input.primaryServiceKey,
+      p_additional_service_keys: input.additionalServiceKeys,
+    },
+  );
+  if (result.error) throw result.error;
+  if (!Array.isArray(result.data) || result.data.length !== 1) fail();
+  const value = result.data[0];
+  if (!exact(value, CONVERSION_KEYS)
+    || typeof value.lead_key !== "string" || !OPAQUE_KEY.test(value.lead_key)
+    || value.lead_stage !== "converted"
+    || value.lead_version !== input.expectedVersion + 1
+    || typeof value.opportunity_key !== "string" || !OPAQUE_KEY.test(value.opportunity_key)
+    || value.opportunity_stage !== "new"
+    || value.opportunity_version !== 1
+    || typeof value.replayed !== "boolean") fail();
+  return {
+    leadKey: value.lead_key,
+    leadStage: value.lead_stage,
+    leadVersion: value.lead_version,
+    opportunityKey: value.opportunity_key,
+    opportunityStage: value.opportunity_stage,
+    opportunityVersion: value.opportunity_version,
+    replayed: value.replayed,
+  };
+}
+
 export function managedLeadCommandFailure(error: unknown): ManagedLeadCommandFailure {
   const message = typeof error === "object" && error !== null && "message" in error
     ? String(error.message) : "";
+  for (const [token, publicFailure] of [
+    ["MANAGED_LEAD_CONVERSION_INVALID_INPUT", "MANAGED_LEAD_INVALID_INPUT"],
+    ["MANAGED_LEAD_CONVERSION_OPERATION_CONFLICT", "MANAGED_LEAD_OPERATION_CONFLICT"],
+    ["MANAGED_LEAD_CONVERSION_STALE_VERSION", "MANAGED_LEAD_STALE_VERSION"],
+    ["MANAGED_LEAD_CONVERSION_REQUIRES_QUALIFIED", "MANAGED_LEAD_INVALID_TRANSITION"],
+  ] as const) {
+    if (message.includes(token)) return publicFailure;
+  }
   for (const token of [
     "MANAGED_LEAD_INVALID_INPUT", "MANAGED_LEAD_OPERATION_CONFLICT",
     "MANAGED_LEAD_STALE_VERSION", "MANAGED_LEAD_INVALID_TRANSITION",

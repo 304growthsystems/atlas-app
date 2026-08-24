@@ -86,8 +86,13 @@ export function ManagedLeadDetailView({ snapshot }: {
     <div className="space-y-6">
       <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
         <Link className="font-bold text-red-700 hover:underline" href={backHref}>{backLabel}</Link>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page" className="font-semibold text-slate-950">Lead detail</span>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page" className="font-semibold text-slate-950">Lead detail</span>
+          {lead.stage === "converted" ? (
+            <Link className="ml-auto rounded-lg bg-emerald-800 px-3 py-2 font-bold text-white" href="/sales-opportunities">
+              Open Sales Opportunities
+            </Link>
+          ) : null}
       </nav>
 
       <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">

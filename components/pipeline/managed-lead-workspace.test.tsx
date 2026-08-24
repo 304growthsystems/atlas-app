@@ -4,8 +4,13 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), attempt: vi.fn(), refresh: vi.fn() }));
+import type { GeneralSalesOpportunityOwner } from "@/lib/general-sales-opportunities";
+
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(), attempt: vi.fn(), convert: vi.fn(), refresh: vi.fn(),
+}));
 vi.mock("@/app/managed-lead-actions", () => ({
+  convertManagedLeadToOpportunityAction: mocks.convert,
   createManagedLeadAction: mocks.create,
   recordManagedLeadAttemptAction: mocks.attempt,
 }));
@@ -15,6 +20,10 @@ import { ManagedLeadWorkspace } from "./managed-lead-workspace";
 
 const leadKey = `msp1_${"a".repeat(64)}`;
 const assigneeKey = `msp1_${"b".repeat(64)}`;
+const ownerKey = `msp1_${"c".repeat(64)}`;
+const secondOwnerKey = `msp1_${"d".repeat(64)}`;
+const serviceKey = `msp1_${"e".repeat(64)}`;
+const opportunityKey = `msp1_${"f".repeat(64)}`;
 const operationId = "20000000-0000-4000-8000-000000000001";
 const lead = {
   leadKey,
@@ -36,9 +45,15 @@ const assignees = [{
   assigneeKey, assigneeName: "Pat Operator",
   effectiveRole: "salesperson" as const, isCurrentActor: true,
 }];
+const conversionOwners: GeneralSalesOpportunityOwner[] = [{
+  ownerKey, ownerName: "Alex Owner",
+  effectiveRole: "sales_manager" as const, isCurrentActor: false,
+}];
+const conversionServices = [{ serviceKey, serviceName: "Website Care" }];
 
-function renderWorkspace(overrides: Record<string, unknown> = {}) {
-  return render(<ManagedLeadWorkspace assignees={assignees} snapshot={{
+function renderWorkspace(overrides: Record<string, unknown> = {}, owners = conversionOwners) {
+  return render(<ManagedLeadWorkspace assignees={assignees}
+    conversionOwners={owners} conversionServices={conversionServices} snapshot={{
     leads: [lead], evaluatedLeadCount: 1,
     isTruncated: false, evaluationComplete: true, ...overrides,
   }} />);
@@ -177,14 +192,131 @@ describe("managed lead workspace", () => {
   });
 
   it("distinguishes complete empty and incomplete queue semantics", () => {
-    const { rerender } = render(<ManagedLeadWorkspace assignees={assignees} snapshot={{
+    const { rerender } = render(<ManagedLeadWorkspace assignees={assignees}
+      conversionOwners={conversionOwners} conversionServices={conversionServices} snapshot={{
       leads: [], evaluatedLeadCount: 0, isTruncated: false, evaluationComplete: true,
     }} />);
     expect(screen.getByText(/No managed leads are recorded/)).toBeTruthy();
-    rerender(<ManagedLeadWorkspace assignees={assignees} snapshot={{
+    rerender(<ManagedLeadWorkspace assignees={assignees}
+      conversionOwners={conversionOwners} conversionServices={conversionServices} snapshot={{
       leads: [], evaluatedLeadCount: 0, isTruncated: false, evaluationComplete: false,
     }} />);
     expect(screen.getByText("Lead results are incomplete")).toBeTruthy();
     expect(screen.getByText(/completeness is not confirmed/)).toBeTruthy();
+  });
+
+  it("offers qualified conversion with sole-owner preselection and keeps closed-won attempts", () => {
+    renderWorkspace({ leads: [{ ...lead, stage: "qualified", version: 2 }] });
+    expect(screen.getByRole("heading", { name: "Convert qualified Lead" })).toBeTruthy();
+    expect((screen.getByLabelText("Opportunity owner") as HTMLSelectElement).value).toBe(ownerKey);
+    expect(screen.getByLabelText("Opportunity next action")).toBeTruthy();
+    expect(screen.getByLabelText("Opportunity due date and time (UTC)")).toBeTruthy();
+    expect(screen.getByLabelText("Estimated value (minor units)")).toBeTruthy();
+    expect(screen.getByLabelText("Currency")).toBeTruthy();
+    expect(screen.getByLabelText("Primary Service interest (optional)")).toBeTruthy();
+    expect(screen.getByLabelText("Additional Service interests")).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Closed won" })).toBeTruthy();
+  });
+
+  it("requires explicit Opportunity owner selection when multiple are eligible", () => {
+    renderWorkspace({ leads: [{ ...lead, stage: "qualified", version: 2 }] }, [
+      ...conversionOwners,
+      {
+        ownerKey: secondOwnerKey, ownerName: "Taylor Seller",
+        effectiveRole: "salesperson" as const, isCurrentActor: true,
+      },
+    ]);
+    expect((screen.getByLabelText("Opportunity owner") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("converts a qualified Lead with normalized prospect sales context", async () => {
+    mocks.convert.mockResolvedValue({
+      ok: true,
+      conversion: {
+        leadKey, leadStage: "converted", leadVersion: 3,
+        opportunityKey, opportunityStage: "new", opportunityVersion: 1,
+        replayed: false,
+      },
+    });
+    const { container } = renderWorkspace({
+      leads: [{ ...lead, stage: "qualified", version: 2 }],
+    });
+    fireEvent.change(screen.getByLabelText("Opportunity next action"), {
+      target: { value: "  Review the proposal.  " },
+    });
+    fireEvent.change(screen.getByLabelText("Opportunity due date and time (UTC)"), {
+      target: { value: "2026-08-28T14:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Primary Service interest (optional)"), {
+      target: { value: serviceKey },
+    });
+    fireEvent.change(screen.getByLabelText("Estimated value (minor units)"), {
+      target: { value: "250000" },
+    });
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "USD" } });
+    fireEvent.click(screen.getByRole("button", { name: "Convert to Opportunity" }));
+
+    await screen.findByText("Lead converted.");
+    expect(mocks.convert).toHaveBeenCalledWith({
+      leadKey,
+      operationId,
+      expectedVersion: 2,
+      ownerKey,
+      nextAction: "Review the proposal.",
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: "250000",
+      currency: "USD",
+      primaryServiceKey: serviceKey,
+      additionalServiceKeys: [],
+    });
+    expect(screen.getByRole("link", { name: "Open Sales Opportunities" })
+      .getAttribute("href")).toBe("/sales-opportunities");
+    expect(container.textContent).not.toContain(opportunityKey);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("blocks same-tick conversion submissions and preserves retry identity after ambiguity", async () => {
+    const pending = deferred<{
+      ok: false; code: "MANAGED_LEAD_COMMAND_FAILED";
+    }>();
+    mocks.convert.mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error("private SQLSTATE and operation_id"));
+    renderWorkspace({ leads: [{ ...lead, stage: "qualified", version: 2 }] });
+    fireEvent.change(screen.getByLabelText("Opportunity next action"), {
+      target: { value: "Review the proposal." },
+    });
+    fireEvent.change(screen.getByLabelText("Opportunity due date and time (UTC)"), {
+      target: { value: "2026-08-28T14:00" },
+    });
+    const button = screen.getByRole("button", { name: "Convert to Opportunity" });
+    const form = button.closest("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    fireEvent.click(button);
+    expect(mocks.convert).toHaveBeenCalledOnce();
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      pending.resolve({ ok: false, code: "MANAGED_LEAD_COMMAND_FAILED" });
+      await pending.promise;
+    });
+    await screen.findByText(/could not be completed safely/i);
+    fireEvent.submit(form);
+    await screen.findByText(/result could not be verified/i);
+    expect(globalThis.crypto.randomUUID).toHaveBeenCalledOnce();
+    expect(document.body.textContent).not.toMatch(/SQLSTATE|operation_id/);
+  });
+
+  it("renders converted Leads as terminal with a Sales destination", () => {
+    renderWorkspace({
+      leads: [{
+        ...lead, stage: "converted", version: 3,
+        nextFollowUpOn: null, urgency: "closed",
+      }],
+    });
+    expect(screen.getByText(/contact evidence is read-only/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Convert to Opportunity" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Sales Opportunities" })
+      .getAttribute("href")).toBe("/sales-opportunities");
   });
 });

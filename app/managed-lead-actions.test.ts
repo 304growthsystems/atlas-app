@@ -1,18 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), attempt: vi.fn(), revalidate: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(), attempt: vi.fn(), convert: vi.fn(), revalidate: vi.fn(),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/lib/managed-leads", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/managed-leads")>(),
   executeCreateManagedLead: mocks.create,
   executeRecordManagedLeadAttempt: mocks.attempt,
+  executeConvertManagedLead: mocks.convert,
 }));
 
-import { createManagedLeadAction, recordManagedLeadAttemptAction } from "./managed-lead-actions";
+import {
+  convertManagedLeadToOpportunityAction,
+  createManagedLeadAction,
+  recordManagedLeadAttemptAction,
+} from "./managed-lead-actions";
 
 const key = `msp1_${"a".repeat(64)}`;
 const assigneeKey = `msp1_${"b".repeat(64)}`;
+const ownerKey = `msp1_${"c".repeat(64)}`;
+const serviceKey = `msp1_${"d".repeat(64)}`;
+const opportunityKey = `msp1_${"e".repeat(64)}`;
 const operationId = "20000000-0000-4000-8000-000000000001";
 const createInput = {
   assigneeKey,
@@ -30,6 +40,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.create.mockResolvedValue({ leadKey: key, stage: "new", version: 1, replayed: false });
   mocks.attempt.mockResolvedValue({ leadKey: key, stage: "follow_up", version: 2, replayed: false });
+  mocks.convert.mockResolvedValue({
+    leadKey: key,
+    leadStage: "converted",
+    leadVersion: 3,
+    opportunityKey,
+    opportunityStage: "new",
+    opportunityVersion: 1,
+    replayed: false,
+  });
 });
 
 describe("managed lead actions", () => {
@@ -126,5 +145,118 @@ describe("managed lead actions", () => {
       ok: false, code: "MANAGED_LEAD_COMMAND_FAILED",
     });
     expect(mocks.revalidate).not.toHaveBeenCalled();
+  });
+
+  it("normalizes and submits the exact conversion command", async () => {
+    await expect(convertManagedLeadToOpportunityAction({
+      leadKey: key,
+      operationId,
+      expectedVersion: 2,
+      ownerKey,
+      nextAction: "  Review \u212B proposal  ",
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: "250000",
+      currency: "USD",
+      primaryServiceKey: serviceKey,
+      additionalServiceKeys: [],
+    })).resolves.toMatchObject({
+      ok: true,
+      conversion: { leadStage: "converted", opportunityStage: "new" },
+    });
+    expect(mocks.convert).toHaveBeenCalledWith({
+      leadKey: key,
+      operationId,
+      expectedVersion: 2,
+      ownerKey,
+      nextAction: "Review \u00c5 proposal",
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: "250000",
+      currency: "USD",
+      primaryServiceKey: serviceKey,
+      additionalServiceKeys: [],
+    });
+    expect(mocks.revalidate).toHaveBeenCalledWith("/managed-leads");
+    expect(mocks.revalidate).toHaveBeenCalledWith("/sales-opportunities");
+  });
+
+  it("counts normalized Unicode code points in conversion next actions", async () => {
+    const base = {
+      leadKey: key, operationId, expectedVersion: 2, ownerKey,
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: null, currency: null, primaryServiceKey: null,
+      additionalServiceKeys: [],
+    };
+    await expect(convertManagedLeadToOpportunityAction({
+      ...base, nextAction: "\ud83d\ude80".repeat(500),
+    })).resolves.toMatchObject({ ok: true });
+    expect(mocks.convert).toHaveBeenCalledOnce();
+
+    vi.clearAllMocks();
+    await expect(convertManagedLeadToOpportunityAction({
+      ...base, nextAction: "\ud83d\ude80".repeat(501),
+    })).resolves.toEqual({ ok: false, code: "MANAGED_LEAD_INVALID_INPUT" });
+    expect(mocks.convert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["raw owner UUID", { ownerKey: operationId }],
+    ["invalid timestamp", { nextActionDueAt: "2026-08-28T14:00" }],
+    ["numeric value", { estimatedValueCents: 250000 }],
+    ["missing currency", { estimatedValueCents: "250000", currency: null }],
+    ["currency without value", { estimatedValueCents: null, currency: "USD" }],
+    ["duplicate Service", { additionalServiceKeys: [serviceKey, serviceKey] }],
+    ["primary duplicated", { primaryServiceKey: serviceKey, additionalServiceKeys: [serviceKey] }],
+    ["authority injection", { actorRole: "owner" }],
+  ])("rejects conversion %s before invoking authority", async (_label, overrides) => {
+    await expect(convertManagedLeadToOpportunityAction({
+      leadKey: key, operationId, expectedVersion: 2, ownerKey,
+      nextAction: "Review the proposal.",
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: null, currency: null, primaryServiceKey: null,
+      additionalServiceKeys: [],
+      ...overrides,
+    })).resolves.toEqual({ ok: false, code: "MANAGED_LEAD_INVALID_INPUT" });
+    expect(mocks.convert).not.toHaveBeenCalled();
+  });
+
+  it("preserves conversion replay evidence and safely coarsens stale and unknown failures", async () => {
+    const input = {
+      leadKey: key, operationId, expectedVersion: 2, ownerKey,
+      nextAction: "Review the proposal.",
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: null, currency: null, primaryServiceKey: null,
+      additionalServiceKeys: [],
+    };
+    mocks.convert.mockResolvedValueOnce({
+      leadKey: key, leadStage: "converted", leadVersion: 3,
+      opportunityKey, opportunityStage: "new", opportunityVersion: 1,
+      replayed: true,
+    });
+    await expect(convertManagedLeadToOpportunityAction(input)).resolves.toMatchObject({
+      ok: true, conversion: { replayed: true },
+    });
+
+    mocks.convert.mockRejectedValueOnce(new Error(
+      "MANAGED_LEAD_CONVERSION_STALE_VERSION private SQL",
+    ));
+    await expect(convertManagedLeadToOpportunityAction(input)).resolves.toEqual({
+      ok: false, code: "MANAGED_LEAD_STALE_VERSION",
+    });
+    mocks.convert.mockRejectedValueOnce(new Error(
+      "MANAGED_LEAD_CONVERSION_OPERATION_CONFLICT private SQL",
+    ));
+    await expect(convertManagedLeadToOpportunityAction(input)).resolves.toEqual({
+      ok: false, code: "MANAGED_LEAD_OPERATION_CONFLICT",
+    });
+    mocks.convert.mockRejectedValueOnce(new Error(
+      "MANAGED_LEAD_CONVERSION_REQUIRES_QUALIFIED private SQL",
+    ));
+    await expect(convertManagedLeadToOpportunityAction(input)).resolves.toEqual({
+      ok: false, code: "MANAGED_LEAD_INVALID_TRANSITION",
+    });
+    mocks.convert.mockRejectedValueOnce(new Error(`operation_id ${operationId} SQLSTATE XX000`));
+    await expect(convertManagedLeadToOpportunityAction(input)).resolves.toEqual({
+      ok: false, code: "MANAGED_LEAD_COMMAND_FAILED",
+    });
   });
 });

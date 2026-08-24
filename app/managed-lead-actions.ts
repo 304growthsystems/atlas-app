@@ -6,16 +6,28 @@ import { z } from "zod";
 import {
   MANAGED_LEAD_CONTACT_CHANNELS,
   MANAGED_LEAD_CONTACT_OUTCOMES,
+  executeConvertManagedLead,
   executeCreateManagedLead,
   executeRecordManagedLeadAttempt,
   managedLeadCommandFailure,
   type ManagedLeadCommandFailure,
   type ManagedLeadCommandResult,
+  type ManagedLeadConversionResult,
 } from "@/lib/managed-leads";
-import { hasExactOwnDataKeys, isCanonicalUuid } from "@/lib/validation";
+import {
+  hasExactOwnDataKeys,
+  isCanonicalCurrencyCode,
+  isCanonicalIsoTimestamp,
+  isCanonicalNonNegativeBigintString,
+  isCanonicalUuid,
+} from "@/lib/validation";
 
 export type ManagedLeadActionResult =
   | { ok: true; lead: ManagedLeadCommandResult }
+  | { ok: false; code: ManagedLeadCommandFailure };
+
+export type ManagedLeadConversionActionResult =
+  | { ok: true; conversion: ManagedLeadConversionResult }
   | { ok: false; code: ManagedLeadCommandFailure };
 
 const OPAQUE_KEY = /^msp1_[0-9a-f]{64}$/;
@@ -60,6 +72,24 @@ const attemptInput = z.object({
   ["follow_up", "qualified"].includes(value.resultingStage)
 ) === (value.nextFollowUpOn !== null));
 
+const conversionInput = z.object({
+  leadKey: opaqueKey,
+  operationId: uuid,
+  expectedVersion: z.number().int().safe().min(1),
+  ownerKey: opaqueKey,
+  nextAction: canonicalText(500),
+  nextActionDueAt: z.string().refine(isCanonicalIsoTimestamp),
+  estimatedValueCents: z.string().refine(isCanonicalNonNegativeBigintString).nullable(),
+  currency: z.string().refine(isCanonicalCurrencyCode).nullable(),
+  primaryServiceKey: opaqueKey.nullable(),
+  additionalServiceKeys: z.array(opaqueKey).max(20),
+}).strict()
+  .refine((value) => (value.estimatedValueCents === null) === (value.currency === null))
+  .refine((value) => new Set(value.additionalServiceKeys).size
+    === value.additionalServiceKeys.length)
+  .refine((value) => value.primaryServiceKey === null
+    || !value.additionalServiceKeys.includes(value.primaryServiceKey));
+
 function safeInput<T extends z.ZodType>(schema: T, value: unknown,
   keys: readonly string[]): z.output<T> | null {
   if (!hasExactOwnDataKeys(value, keys)) return null;
@@ -75,6 +105,19 @@ async function run(command: () => Promise<ManagedLeadCommandResult>): Promise<Ma
     const lead = await command();
     revalidatePath("/managed-leads");
     return { ok: true, lead };
+  } catch (error) {
+    return { ok: false, code: managedLeadCommandFailure(error) };
+  }
+}
+
+async function runConversion(
+  command: () => Promise<ManagedLeadConversionResult>,
+): Promise<ManagedLeadConversionActionResult> {
+  try {
+    const conversion = await command();
+    revalidatePath("/managed-leads");
+    revalidatePath("/sales-opportunities");
+    return { ok: true, conversion };
   } catch (error) {
     return { ok: false, code: managedLeadCommandFailure(error) };
   }
@@ -98,4 +141,38 @@ export async function recordManagedLeadAttemptAction(
   ]);
   if (!parsed) return { ok: false, code: "MANAGED_LEAD_INVALID_INPUT" };
   return run(() => executeRecordManagedLeadAttempt(parsed));
+}
+
+function exactDataArray(value: unknown): value is unknown[] {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype
+    || Object.getOwnPropertySymbols(value).length > 0) return false;
+  const descriptors = Object.getOwnPropertyDescriptors(value) as Record<string, PropertyDescriptor>;
+  if (Object.keys(descriptors).length !== value.length + 1
+    || descriptors.length?.value !== value.length) return false;
+  return value.every((_item, index) => {
+    const descriptor = descriptors[String(index)];
+    return descriptor?.enumerable === true && Object.hasOwn(descriptor, "value");
+  });
+}
+
+export async function convertManagedLeadToOpportunityAction(
+  input: unknown,
+): Promise<ManagedLeadConversionActionResult> {
+  const keys = [
+    "leadKey", "operationId", "expectedVersion", "ownerKey", "nextAction",
+    "nextActionDueAt", "estimatedValueCents", "currency", "primaryServiceKey",
+    "additionalServiceKeys",
+  ] as const;
+  if (!hasExactOwnDataKeys(input, keys)) {
+    return { ok: false, code: "MANAGED_LEAD_INVALID_INPUT" };
+  }
+  const descriptors = Object.getOwnPropertyDescriptors(input);
+  if (keys.some((key) => descriptors[key]?.enumerable !== true
+      || "get" in descriptors[key] || "set" in descriptors[key])
+    || !exactDataArray(descriptors.additionalServiceKeys?.value)) {
+    return { ok: false, code: "MANAGED_LEAD_INVALID_INPUT" };
+  }
+  const parsed = conversionInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "MANAGED_LEAD_INVALID_INPUT" };
+  return runConversion(() => executeConvertManagedLead(parsed.data));
 }

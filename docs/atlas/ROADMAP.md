@@ -99,6 +99,9 @@
 - General Sales Opportunities V1 with a Direct Mail-independent aggregate, required eligible owner
   and active next action, terminal Won/Lost lifecycle, optional currency-bound value, same-tenant
   Service interests, direct and delegated Sales authority, immutable events, and exact replay.
+- Managed Lead Conversion V1 with explicit Qualified-only conversion, terminal Converted history,
+  one correlated New General Opportunity, immutable source lineage, atomic replay/concurrency, and
+  no Direct Mail or operational Service side effects.
 
 ## Recommended next
 
@@ -130,6 +133,10 @@ force managed leads into Direct Mail or repeat Organization-wide lead totals on 
 General Sales Opportunities V1 is complete. Next, convert a Qualified managed Lead exactly once in
 one transaction, preserving Lead evidence while creating one correlated general Opportunity and no
 Direct Mail state. Follow with portfolio integration only after conversion concurrency is proven.
+
+Managed Lead Conversion V1 is complete with dedicated concurrency proof. Next, integrate one
+authoritative Opportunity attention queue into Managed Portfolio, Client Dashboard, Client 360, and
+an exact focused Opportunity destination without duplicating converted Lead attention.
 
 ## Later, not implied by the active milestone
 

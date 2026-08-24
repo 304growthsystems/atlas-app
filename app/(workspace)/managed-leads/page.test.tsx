@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  loadLeads: vi.fn(), loadAssignees: vi.fn(),
+  loadLeads: vi.fn(), loadAssignees: vi.fn(), loadOwners: vi.fn(), loadServices: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 vi.mock("server-only", () => ({}));
@@ -10,11 +10,17 @@ vi.mock("@/lib/managed-leads", () => ({
   loadManagedLeads: mocks.loadLeads,
   loadManagedLeadAssignees: mocks.loadAssignees,
 }));
+vi.mock("@/lib/general-sales-opportunities", () => ({
+  loadGeneralSalesOpportunityOwners: mocks.loadOwners,
+  loadGeneralSalesOpportunityServices: mocks.loadServices,
+}));
 vi.mock("@/components/pipeline/managed-lead-workspace", () => ({
-  ManagedLeadWorkspace: ({ snapshot, assignees }: {
+  ManagedLeadWorkspace: ({ snapshot, assignees, conversionOwners, conversionServices }: {
     snapshot: { leads: Array<{ businessName: string }> };
     assignees: Array<{ assigneeName: string }>;
-  }) => <div>{snapshot.leads[0]?.businessName} / {assignees[0]?.assigneeName}</div>,
+    conversionOwners: Array<{ ownerName: string }>;
+    conversionServices: Array<{ serviceName: string }>;
+  }) => <div>{snapshot.leads[0]?.businessName} / {assignees[0]?.assigneeName} / {conversionOwners[0]?.ownerName} / {conversionServices[0]?.serviceName}</div>,
 }));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
@@ -27,6 +33,8 @@ beforeEach(() => {
     evaluatedLeadCount: 1, isTruncated: false, evaluationComplete: true,
   });
   mocks.loadAssignees.mockResolvedValue([{ assigneeName: "Pat Operator" }]);
+  mocks.loadOwners.mockResolvedValue([{ ownerName: "Pat Sales" }]);
+  mocks.loadServices.mockResolvedValue([{ serviceName: "Growth Strategy" }]);
 });
 
 describe("managed leads page", () => {
@@ -35,18 +43,26 @@ describe("managed leads page", () => {
     expect(html).toContain("Managed sales");
     expect(html).toContain("Lead Intake and Follow-Up");
     expect(html).toContain("Every lead has an owner and a next step");
-    expect(html).toContain("Atlas Dental / Pat Operator");
+    expect(html).toContain("Atlas Dental / Pat Operator / Pat Sales / Growth Strategy");
     expect(mocks.loadLeads).toHaveBeenCalledOnce();
     expect(mocks.loadAssignees).toHaveBeenCalledOnce();
+    expect(mocks.loadOwners).toHaveBeenCalledOnce();
+    expect(mocks.loadServices).toHaveBeenCalledOnce();
   });
 
-  it.each(["lead projection", "assignee projection"])(
+  it.each(["lead projection", "assignee projection", "owner projection", "Service projection"])(
     "coarsens %s failures to the same not-found boundary",
     async (source) => {
       if (source === "lead projection") {
         mocks.loadLeads.mockRejectedValueOnce(new Error("private database detail"));
       } else {
-        mocks.loadAssignees.mockRejectedValueOnce(new Error("private relationship detail"));
+        if (source === "assignee projection") {
+          mocks.loadAssignees.mockRejectedValueOnce(new Error("private relationship detail"));
+        } else if (source === "owner projection") {
+          mocks.loadOwners.mockRejectedValueOnce(new Error("private owner detail"));
+        } else {
+          mocks.loadServices.mockRejectedValueOnce(new Error("private Service detail"));
+        }
       }
       await expect(ManagedLeadsPage()).rejects.toThrow("NEXT_NOT_FOUND");
       expect(mocks.notFound).toHaveBeenCalledOnce();

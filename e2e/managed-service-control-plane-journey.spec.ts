@@ -140,6 +140,18 @@ function cleanupFixture(): void {
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.client_service_reports
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.managed_lead_conversion_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.managed_lead_conversion_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.general_sales_opportunity_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.general_sales_opportunity_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.general_sales_opportunity_service_interests
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.general_sales_opportunities
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.managed_lead_operations
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.managed_lead_contact_attempts
@@ -260,6 +272,21 @@ function cleanupFixture(): void {
         where organization_id='${MANAGED_CLIENT.id}'::uuid
       ) or exists (
         select 1 from public.client_service_report_operations
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.managed_lead_conversion_operations
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.managed_lead_conversion_events
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.general_sales_opportunities
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.general_sales_opportunity_events
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.general_sales_opportunity_operations
         where organization_id='${MANAGED_CLIENT.id}'::uuid
       ) or exists (
         select 1 from public.managed_leads
@@ -434,8 +461,8 @@ function setupFixture(): void {
       (statement_timestamp() at time zone 'America/New_York')::date - 8
     );
     insert into public.organization_direct_mail_entitlements(organization_id, enabled)
-    values ('${MANAGED_CLIENT.id}'::uuid, true)
-    on conflict (organization_id) do update set enabled=true;
+    values ('${MANAGED_CLIENT.id}'::uuid, false)
+    on conflict (organization_id) do update set enabled=false;
 
     select pg_catalog.set_config(
       'request.jwt.claims',
@@ -635,7 +662,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
 
     const managedNavigation = operatorPage.getByRole("navigation", { name: "Primary navigation" });
     await expect(managedNavigation.getByRole("link")).toHaveText([
-      "Dashboard", "Service Reports", "Managed Leads", "Clients", "Services",
+      "Dashboard", "Service Reports", "Managed Leads", "Sales Opportunities", "Clients", "Services",
     ]);
     for (const label of [
       "Home", "Campaigns", "Advertisers", "Sales Pipeline", "Artwork", "Payments", "Tasks",
@@ -647,7 +674,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
     const reportWindowStart = clientLocalDate(-7);
     const reportWindowEnd = clientLocalDate(0);
     await operatorPage.goto(`/clients/${MANAGED_CLIENT.clientId}`);
-    await operatorPage.getByRole("link", { name: "Service Reports" }).click();
+    await operatorPage.getByRole("main").getByRole("link", { name: "Service Reports" }).click();
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Client Service Reports" }))
       .toBeVisible();
     await expect(operatorPage.getByText("Build from authoritative delivery evidence"))
@@ -699,6 +726,45 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await leadCard.getByRole("button", { name: "Record contact attempt" }).click();
     await expect(leadCard.getByRole("status")).toContainText("Contact attempt recorded.");
     await expect(leadCard).toContainText("qualified");
+
+    await expect(leadCard.getByRole("heading", { name: "Convert qualified Lead" })).toBeVisible();
+    await leadCard.getByLabel("Opportunity owner").selectOption({ index: 1 });
+    await leadCard.getByLabel("Opportunity next action").fill("Prepare a continuity proposal");
+    await leadCard.getByLabel("Opportunity due date and time (UTC)").fill("2099-09-01T14:00");
+    await leadCard.getByLabel("Estimated value (minor units)").fill("175000");
+    await leadCard.getByLabel("Currency").fill("USD");
+    await leadCard.getByLabel("Primary Service interest (optional)").selectOption({ label: SERVICE_NAME });
+    await leadCard.getByRole("button", { name: "Convert to Opportunity" }).click();
+    await expect(leadCard.getByText("Lead converted.", { exact: true })).toBeVisible();
+    await expect(leadCard).toContainText("converted");
+    await expect(leadCard.getByRole("button", { name: "Record contact attempt" })).toHaveCount(0);
+    await expect(leadCard.getByRole("link", { name: "Open Sales Opportunities" })).toBeVisible();
+
+    await leadCard.getByRole("link", { name: "Open Sales Opportunities" }).click();
+    await expect(operatorPage).toHaveURL(/\/sales-opportunities$/);
+    const convertedOpportunity = operatorPage.getByRole("listitem")
+      .filter({ hasText: LEAD_BUSINESS_NAME });
+    await expect(convertedOpportunity).toContainText("new", { ignoreCase: true });
+    await expect(convertedOpportunity).toContainText("Prepare a continuity proposal");
+    await expect(convertedOpportunity).toContainText(SERVICE_NAME);
+    await expect(convertedOpportunity).toContainText("USD 175000 minor units");
+    expect(await operatorPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
+    expect(runSql(`
+      select lead.stage::text || '|' ||
+        (select count(*) from public.managed_lead_contact_attempts attempt
+         where attempt.managed_lead_id=lead.id) || '|' ||
+        (select count(*) from public.managed_lead_conversion_events conversion
+         where conversion.managed_lead_id=lead.id) || '|' ||
+        (select count(*) from public.general_sales_opportunities opportunity
+         where opportunity.source_managed_lead_id=lead.id) || '|' ||
+        (select count(*) from public.opportunities legacy
+         where legacy.organization_id=lead.organization_id)
+      from public.managed_leads lead
+      where lead.organization_id='${MANAGED_CLIENT.id}'::uuid
+        and lead.business_name='${LEAD_BUSINESS_NAME}';
+    `)).toBe("converted|1|1|1|0");
+    await operatorPage.goto("/managed-portfolio");
+    await expect(operatorPage.getByText(LEAD_BUSINESS_NAME)).toHaveCount(0);
 
     await operatorPage.goto("/clients");
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();

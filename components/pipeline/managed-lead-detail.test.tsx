@@ -88,4 +88,16 @@ describe("managed lead detail", () => {
     expect(html).toContain("attempt timeline cannot be presented as complete");
     expect(html).not.toContain("Sent the service outline.");
   });
+
+  it("shows the Sales destination for a converted terminal Lead", () => {
+    const value = snapshot();
+    value.lead = {
+      ...value.lead,
+      stage: "converted",
+      nextFollowUpOn: null,
+    };
+    const html = renderToStaticMarkup(<ManagedLeadDetailView snapshot={value} />);
+    expect(html).toContain("Open Sales Opportunities");
+    expect(html).toContain('href="/sales-opportunities"');
+  });
 });

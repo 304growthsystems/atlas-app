@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ getCurrentContext: mocks.context }));
 
 import {
+  executeConvertManagedLead,
   executeCreateManagedLead,
   executeRecordManagedLeadAttempt,
   loadManagedLeadAssignees,
@@ -16,6 +17,9 @@ const organizationId = "10000000-0000-4000-8000-000000000001";
 const operationId = "20000000-0000-4000-8000-000000000001";
 const key = `msp1_${"a".repeat(64)}`;
 const assigneeKey = `msp1_${"b".repeat(64)}`;
+const ownerKey = `msp1_${"c".repeat(64)}`;
+const serviceKey = `msp1_${"d".repeat(64)}`;
+const opportunityKey = `msp1_${"e".repeat(64)}`;
 
 function leadRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -91,6 +95,18 @@ describe("managed leads projection", () => {
     });
   });
 
+  it("parses converted Leads as terminal closed rows", async () => {
+    mocks.rpc.mockResolvedValue({ data: [leadRow({
+      lead_stage: "converted",
+      next_follow_up_on: null,
+      urgency_code: "closed",
+      lead_version: 3,
+    })], error: null });
+    await expect(loadManagedLeads()).resolves.toMatchObject({
+      leads: [{ stage: "converted", urgency: "closed", nextFollowUpOn: null }],
+    });
+  });
+
   it.each([
     ["extra database field", { ...leadRow(), organization_id: organizationId }],
     ["raw UUID in presentation", leadRow({ business_name: organizationId })],
@@ -151,6 +167,76 @@ describe("managed leads projection", () => {
     );
   });
 
+  it("executes conversion with exact authority inputs and verifies replay evidence", async () => {
+    mocks.rpc.mockResolvedValue({ data: [{
+      lead_key: key,
+      lead_stage: "converted",
+      lead_version: 3,
+      opportunity_key: opportunityKey,
+      opportunity_stage: "new",
+      opportunity_version: 1,
+      replayed: true,
+    }], error: null });
+    await expect(executeConvertManagedLead({
+      leadKey: key,
+      operationId,
+      expectedVersion: 2,
+      ownerKey,
+      nextAction: "Review the proposal.",
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: "250000",
+      currency: "USD",
+      primaryServiceKey: serviceKey,
+      additionalServiceKeys: [],
+    })).resolves.toEqual({
+      leadKey: key,
+      leadStage: "converted",
+      leadVersion: 3,
+      opportunityKey,
+      opportunityStage: "new",
+      opportunityVersion: 1,
+      replayed: true,
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "convert_managed_lead_to_general_sales_opportunity",
+      {
+        p_org_id: organizationId,
+        p_lead_key: key,
+        p_operation_id: operationId,
+        p_expected_version: 2,
+        p_owner_key: ownerKey,
+        p_next_action: "Review the proposal.",
+        p_next_action_due_at: "2026-08-28T14:00:00.000Z",
+        p_estimated_value_cents: "250000",
+        p_currency: "USD",
+        p_primary_service_key: serviceKey,
+        p_additional_service_keys: [],
+      },
+    );
+  });
+
+  it("fails closed on malformed conversion evidence and preserves database failures", async () => {
+    const input = {
+      leadKey: key, operationId, expectedVersion: 2, ownerKey,
+      nextAction: "Review the proposal.",
+      nextActionDueAt: "2026-08-28T14:00:00.000Z",
+      estimatedValueCents: null, currency: null, primaryServiceKey: null,
+      additionalServiceKeys: [],
+    };
+    mocks.rpc.mockResolvedValueOnce({ data: [{
+      lead_key: key, lead_stage: "converted", lead_version: 3,
+      opportunity_key: opportunityKey, opportunity_stage: "new",
+      opportunity_version: 2, replayed: false,
+    }], error: null });
+    await expect(executeConvertManagedLead(input)).rejects.toThrow(
+      "Managed leads could not be loaded",
+    );
+
+    const stale = { message: "MANAGED_LEAD_STALE_VERSION private SQL" };
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: stale });
+    await expect(executeConvertManagedLead(input)).rejects.toBe(stale);
+  });
+
   it("rejects malformed command snapshots and redacts unknown failures", async () => {
     mocks.rpc.mockResolvedValue({ data: [{
       lead_key: key, lead_stage: "new", lead_version: 1,
@@ -164,6 +250,15 @@ describe("managed leads projection", () => {
     })).rejects.toThrow("Managed leads could not be loaded");
     expect(managedLeadCommandFailure({ message: "MANAGED_LEAD_STALE_VERSION private SQL" }))
       .toBe("MANAGED_LEAD_STALE_VERSION");
+    expect(managedLeadCommandFailure({
+      message: "MANAGED_LEAD_CONVERSION_INVALID_INPUT private SQL",
+    })).toBe("MANAGED_LEAD_INVALID_INPUT");
+    expect(managedLeadCommandFailure({
+      message: "MANAGED_LEAD_CONVERSION_OPERATION_CONFLICT private SQL",
+    })).toBe("MANAGED_LEAD_OPERATION_CONFLICT");
+    expect(managedLeadCommandFailure({
+      message: "MANAGED_LEAD_CONVERSION_REQUIRES_QUALIFIED private SQL",
+    })).toBe("MANAGED_LEAD_INVALID_TRANSITION");
     expect(managedLeadCommandFailure({ message: `operation_id=${operationId} SQLSTATE XX000` }))
       .toBe("MANAGED_LEAD_COMMAND_FAILED");
   });

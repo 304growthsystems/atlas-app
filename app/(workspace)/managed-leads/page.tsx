@@ -4,6 +4,12 @@ import { ApplicationHeader } from "@/components/application-shell/application-he
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ManagedLeadWorkspace } from "@/components/pipeline/managed-lead-workspace";
 import {
+  loadGeneralSalesOpportunityOwners,
+  loadGeneralSalesOpportunityServices,
+  type GeneralSalesOpportunityOwner,
+  type GeneralSalesOpportunityServiceOption,
+} from "@/lib/general-sales-opportunities";
+import {
   loadManagedLeadAssignees,
   loadManagedLeads,
   type ManagedLeadAssignee,
@@ -13,10 +19,14 @@ import {
 export default async function ManagedLeadsPage() {
   let snapshot: ManagedLeadSnapshot;
   let assignees: ManagedLeadAssignee[];
+  let conversionOwners: GeneralSalesOpportunityOwner[];
+  let conversionServices: GeneralSalesOpportunityServiceOption[];
   try {
-    [snapshot, assignees] = await Promise.all([
+    [snapshot, assignees, conversionOwners, conversionServices] = await Promise.all([
       loadManagedLeads(),
       loadManagedLeadAssignees(),
+      loadGeneralSalesOpportunityOwners(),
+      loadGeneralSalesOpportunityServices(),
     ]);
   } catch {
     notFound();
@@ -31,7 +41,7 @@ export default async function ManagedLeadsPage() {
           <h1 className="mt-2 max-w-3xl text-3xl font-black tracking-tight sm:text-4xl">Every lead has an owner and a next step.</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-200">Capture safe contact context, preserve outreach evidence, and keep follow-up dates visible without mixing generic leads into Direct Mail Opportunities.</p>
         </header>
-        <ManagedLeadWorkspace snapshot={snapshot} assignees={assignees} />
+        <ManagedLeadWorkspace snapshot={snapshot} assignees={assignees} conversionOwners={conversionOwners} conversionServices={conversionServices} />
       </PageContainer>
     </>
   );

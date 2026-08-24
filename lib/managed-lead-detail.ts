@@ -35,7 +35,7 @@ export type ManagedLeadAttempt = {
   channel: ManagedLeadContactChannel;
   outcome: ManagedLeadContactOutcome;
   summary: string | null;
-  resultingStage: Exclude<ManagedLeadStage, "new">;
+  resultingStage: Exclude<ManagedLeadStage, "new" | "converted">;
   nextFollowUpOn: string | null;
   attemptedAt: string;
   recordedByName: string;
@@ -164,7 +164,8 @@ function parseLead(row: Record<(typeof ROW_KEYS)[number], unknown>): ManagedLead
     || row.updated_at < row.created_at
     || !(row.organization_timezone === null || validTimezone(row.organization_timezone))) fail();
 
-  const closed = row.lead_stage === "closed_won" || row.lead_stage === "closed_lost";
+  const closed = row.lead_stage === "converted" || row.lead_stage === "closed_won"
+    || row.lead_stage === "closed_lost";
   if (closed !== (row.next_follow_up_on === null)
     || row.viewer_kind === "client"
       && (row.context_note !== null || row.assigned_operator_name !== "304 team")) fail();
@@ -195,7 +196,8 @@ function parseAttempt(
     || typeof row.attempt_channel !== "string" || !CHANNELS.has(row.attempt_channel)
     || typeof row.attempt_outcome !== "string" || !OUTCOMES.has(row.attempt_outcome)
     || !nullableSafeText(row.attempt_summary, 2_000)
-    || typeof row.resulting_stage !== "string" || row.resulting_stage === "new"
+    || typeof row.resulting_stage !== "string"
+    || row.resulting_stage === "new" || row.resulting_stage === "converted"
     || !STAGES.has(row.resulting_stage)
     || !nullableDate(row.attempt_next_follow_up_on)
     || !isCanonicalIsoTimestamp(row.attempted_at)

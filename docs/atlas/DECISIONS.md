@@ -448,3 +448,17 @@ Direct access follows selected-Organization Sales authority. Delegated access al
 provider Membership, relationship, individual assignment, Sales scope on both, archived execution
 lineage, and effective Sales role. Immutable events and operation evidence preserve exact replay;
 actor-bound opaque references are revalidated on every read and mutation.
+
+## 2026-08-24: Qualified managed Lead conversion is explicit and terminal
+
+A managed Lead converts only through one Qualified-only transactional command. Conversion changes
+the Lead to the distinct terminal `converted` state, preserves contact-attempt history, creates one
+New General Sales Opportunity with private same-Organization source lineage, and records immutable
+conversion and Opportunity evidence. It does not reinterpret manual `closed_won`, copy prior
+operation identities or provider-only notes, or create Client, Service delivery, or Direct Mail
+state.
+
+Current managed Sales authority and current Lead ownership are checked before exact replay. Exact
+replay is returned before stale evaluation; changed replay conflicts; distinct concurrent attempts
+serialize on the Lead and the loser leaves no Opportunity or evidence residue. Owner and Service
+eligibility are revalidated under the same transaction.
