@@ -138,6 +138,10 @@ describe("local browser acceptance runner", () => {
     expect(sql).toContain("pg_catalog.lower(email)='owner@example.com'");
     expect(sql).toContain("pg_catalog.lower(email) like 'onboarding-%@atlas-local.test'");
     expect(sql).toContain("object.name like 'organizations/' || organization.id::text || '/%'");
+    expect(sql).toContain("delete from public.organization_client_operations_entitlements");
+    expect(sql).toContain("delete from public.organization_direct_mail_entitlements");
+    expect(sql.indexOf("delete from public.organization_client_operations_entitlements"))
+      .toBeLessThan(sql.indexOf("delete from public.organizations"));
     expect(sql).not.toContain("truncate");
     expect(message).toBe("Local browser acceptance fixture cleanup failed.");
     expect(deleteUser).toHaveBeenCalledWith("10000000-0000-4000-8000-000000000001");

@@ -135,6 +135,16 @@ export async function cleanupLocalAcceptanceFixtures(
       join atlas_acceptance_users as actor on actor.id=membership.user_id;
 
       set local session_replication_role=replica;
+      delete from public.organization_client_operations_entitlements as entitlement
+      where not exists (
+        select 1 from public.organizations as organization
+        where organization.id=entitlement.organization_id
+      );
+      delete from public.organization_direct_mail_entitlements as entitlement
+      where not exists (
+        select 1 from public.organizations as organization
+        where organization.id=entitlement.organization_id
+      );
       delete from storage.objects as object
       using atlas_acceptance_organizations as organization
       where object.bucket_id='artwork-assets'
