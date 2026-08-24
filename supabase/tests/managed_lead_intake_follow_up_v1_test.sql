@@ -3,7 +3,7 @@ create extension if not exists pgtap;
 select no_plan();
 
 select enum_has_labels('public', 'managed_lead_stage',
-  array['new','follow_up','qualified','closed_won','closed_lost'],
+  array['new','follow_up','qualified','closed_won','closed_lost','converted'],
   'managed lead stages are constrained');
 select enum_has_labels('public', 'managed_lead_contact_channel',
   array['email','phone','meeting','other'],
