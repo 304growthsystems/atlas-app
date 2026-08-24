@@ -1,35 +1,38 @@
-# Active Milestone: Managed Lead Portfolio Attention V1
+# Active Milestone: Managed Lead Detail and Attempt Timeline V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Project authoritative managed-lead work into the provider-context Managed Client Portfolio so an
-authorized 304 operator can find current Sales attention without opening every managed Client.
+Give authorized 304 operators and direct Client Owners/Administrators one exact lead workspace that
+shows authoritative lead state and immutable contact-attempt history without creating a duplicate
+event log or exposing provider-private evidence.
 
 ## Decision
 
-The Portfolio reads one bounded PostgreSQL projection under the current provider Organization.
-Active relationship, individual assignment, Sales scope on both, archived execution lineage,
-effective role, assignee validity, Client status, and Client timezone are revalidated before a row
-or completeness claim is returned. Direct Client actors are denied; operators with managed work but
-no current Sales assignment receive an explicit non-applicable result rather than a false zero.
+One actor-bound opaque lead key resolves an exact selected-Organization read in PostgreSQL. Managed
+provider readers require the current relationship, individual assignment, Sales scope, eligible
+effective role, and assigned-lead authority. Direct Client Owners and Administrators may read their
+own Organization's safe projection; other Client roles are denied. Portfolio entry atomically
+selects the exact managed Client and preserves the validated key in the detail destination.
 
-Attention is derived from immutable lead state and contact-attempt transitions. Every untouched new
-lead is actionable; overdue first contact, bounded upcoming/overdue follow-up, and qualified Sales
-action are distinguished. Cards expose only managed Client, safe business label, sanitized source,
-urgency, assigned operator, next date, and an actor-bound opaque entry key. Contact details, context
-notes, operation evidence, Direct Mail, and identifiers remain absent.
+The timeline is newest-first immutable contact-attempt evidence, bounded to at most 100 rows. Client
+output removes provider context, attempt summaries, and individual operator attribution. Provider
+output retains safe working evidence. Timestamps use the Client Organization timezone; an invalid or
+unconfirmed timezone and truncation both prevent complete-history semantics.
+
+No source-submission identity exists in the accepted manual lead aggregate. Atlas therefore does not
+deduplicate by name, email, phone, or free text. Existing command operation replay remains exact and
+conflicting payload replay remains rejected; a trusted-source dedup contract is parked with the
+Sites Studio integration boundary.
 
 ## Acceptance
 
-A clean Supabase reset applies the migration. Focused database coverage passes 29 pgTAP assertions,
-including direct-Client denial, Salesperson row scope, timezone incompleteness, truncation, stranded
-assignee detection, revocation, stale/forged entry, and exact context selection. Focused application
-coverage passes 28 tests for strict DTO parsing, safe errors, filters, non-applicability, and healthy
-semantics.
+A clean Supabase reset applies the detail migration. Focused coverage passes 26 pgTAP assertions and
+33 application tests across exact route loading, strict DTO parsing, provider and Client projection,
+workspace navigation, stale/error coarsening, and pending/double-submit behavior.
 
 ## Next
 
-Add the exact role-projected managed-lead detail and immutable contact-attempt timeline, then align
-Portfolio entry with that fail-closed destination.
+Do not force conversion into Direct Mail Opportunities. Resolve the general Sales Opportunity and
+lead-to-Service reporting lineage decisions before implementing conversion or report snapshots.

@@ -9,9 +9,11 @@ transcript or duplicate changelog.
   `atlas-managed-service-platform` worktree.
 - Sprint baseline: `4133bfb8d7eadc043361c464e7b6629f76697f43`.
 - Collaboration destinations: `e1b5532 feat: add client collaboration destinations`.
-- Current milestone: Managed Lead Portfolio Attention V1, completed by the commit containing this
-  handoff.
-- Next milestone: Managed Lead Detail and Attempt Timeline V1.
+- Managed Lead Portfolio milestone: `f892327 feat: add managed lead portfolio attention`.
+- Current milestone: Managed Lead Detail and Attempt Timeline V1, completed by the commit containing
+  this handoff.
+- Next milestone: resolve the general Sales Opportunity and lead-to-Service lineage product
+  decisions; Sites Studio ingestion remains contract-blocked.
 
 - Branch: `feature/managed-service-operations` in the dedicated
   `atlas-managed-service-platform` worktree.
@@ -56,6 +58,14 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+Managed Lead Detail and Attempt Timeline V1 provides one exact actor-bound detail route from both
+the managed lead queue and provider Portfolio. PostgreSQL revalidates selected Organization and
+current delegated Sales authority; direct Client access is Owner/Admin-only. The bounded timeline is
+derived from immutable attempts, uses Client-local timestamps, and reports truncation or invalid
+timezone as incomplete. Client output removes provider notes, attempt summaries, and individual
+operator attribution. No stable trusted-source submission identity exists, so manual leads may
+coexist and only the accepted operation-level exact replay contract applies.
 
 Managed Lead Portfolio Attention V1 derives provider-context Sales attention across current
 assignments. Every new lead remains visible, while first-contact overdue, follow-up upcoming or

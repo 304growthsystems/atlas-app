@@ -37,5 +37,5 @@ export async function enterManagedLeadPortfolioItem(
     return unavailable();
   }
   revalidatePath("/", "layout");
-  redirect("/managed-leads");
+  redirect(`/managed-leads/${itemKey}`);
 }

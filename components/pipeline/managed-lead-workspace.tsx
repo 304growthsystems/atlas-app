@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
@@ -231,6 +232,9 @@ function LeadCard({ lead }: { lead: ManagedLead }) {
       <p className="mt-1 break-words text-sm font-semibold text-slate-700">{lead.contactName}</p>
       <dl className="mt-4 grid gap-2 text-sm text-slate-700 sm:grid-cols-2"><div><dt className="font-bold">Contact</dt><dd className="break-words [overflow-wrap:anywhere]">{lead.contactEmail ?? lead.contactPhone}</dd></div><div><dt className="font-bold">Assigned operator</dt><dd>{lead.assignedOperatorName}</dd></div><div><dt className="font-bold">Source</dt><dd>{lead.sourceLabel}</dd></div><div><dt className="font-bold">Next follow-up</dt><dd>{formatDate(lead.nextFollowUpOn)}</dd></div><div><dt className="font-bold">Contact attempts</dt><dd>{lead.contactAttemptCount}</dd></div></dl>
       {lead.contextNote ? <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">{lead.contextNote}</p> : null}
+      <Link className="mt-4 inline-flex rounded-lg border border-cyan-700 px-3 py-2 text-sm font-bold text-cyan-900 hover:bg-cyan-50" href={`/managed-leads/${lead.leadKey}`}>
+        Open lead detail
+      </Link>
       <AttemptForm lead={lead} />
     </li>
   );

@@ -66,6 +66,8 @@ describe("managed lead workspace", () => {
     expect(container.textContent).not.toContain(leadKey);
     expect(container.textContent).not.toContain(operationId);
     expect(container.textContent).not.toMatch(/organization_id|membership_id|assignment_id/i);
+    expect(screen.getByRole("link", { name: "Open lead detail" }).getAttribute("href"))
+      .toBe(`/managed-leads/${leadKey}`);
   });
 
   it("submits normalized intake with an explicit opaque assignee", async () => {

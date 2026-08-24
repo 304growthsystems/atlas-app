@@ -29,7 +29,7 @@ describe("Managed Lead Portfolio entry", () => {
     const formData = new FormData();
     formData.set("itemKey", itemKey);
     await expect(enterManagedLeadPortfolioItem({}, formData))
-      .rejects.toThrow("NEXT_REDIRECT:/managed-leads");
+      .rejects.toThrow(`NEXT_REDIRECT:/managed-leads/${itemKey}`);
     expect(rpc).toHaveBeenCalledWith("enter_managed_lead_portfolio_item", {
       p_item_key: itemKey,
     });

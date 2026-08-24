@@ -4,6 +4,15 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-24: Managed Lead history is one role-projected immutable timeline
+
+Managed Lead Detail resolves one actor-bound key in PostgreSQL and derives history solely from the
+accepted immutable contact-attempt aggregate. Provider authority remains relationship-, assignment-,
+Sales-scope-, and effective-role-bound. Direct Client Owners and Administrators receive team-level
+progress without provider context, attempt summaries, or individual operator attribution. Arbitrary
+manual leads are never deduplicated by personal data; stable source deduplication requires a future
+authoritative source-submission identity.
+
 ## 2026-08-24: Managed Lead Portfolio applicability is explicit
 
 Managed Lead attention is a bounded provider-context Sales projection, not a browser join and not a

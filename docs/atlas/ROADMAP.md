@@ -93,6 +93,9 @@
 - Managed Lead Portfolio Attention V1 with provider-context Sales authority, cross-Client new and
   follow-up attention, Client-local urgency, safe source/stage/status filters, explicit applicability
   and complete-window semantics, and actor-bound managed-Client entry.
+- Managed Lead Detail and Attempt Timeline V1 with exact actor-bound lookup, immutable bounded
+  history, provider and direct Client role projections, Client-local timestamps, provider-note
+  redaction, and immediate assignment revocation.
 
 ## Recommended next
 
@@ -116,6 +119,10 @@ Managed Lead Portfolio Attention V1 is complete. Next, expose one exact actor-bo
 immutable contact-attempt timeline for providers and safe direct Client Owner/Admin readers. General
 lead conversion remains parked until the Sales Opportunity aggregate and Client/service lineage are
 authoritatively decided.
+
+Managed Lead Detail and Attempt Timeline V1 is complete. The next autonomous starting point is the
+general Sales Opportunity decision plus lead-to-Service lineage. Until those are approved, do not
+force managed leads into Direct Mail or repeat Organization-wide lead totals on every Service report.
 
 ## Later, not implied by the active milestone
 
