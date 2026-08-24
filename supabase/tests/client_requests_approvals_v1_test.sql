@@ -153,7 +153,8 @@ select 'approval', request_key from public.create_client_request(
   'd7200000-0000-4000-8000-000000000002',
   'd7400000-0000-4000-8000-000000000001','approval',
   U&'\FF21pprove website copy', 'Review the attached copy in the agreed external channel.',
-  'd7310000-0000-4000-8000-000000000001',null,'email',current_date - 1,
+  'd7310000-0000-4000-8000-000000000001',null,'email',
+  pg_catalog.timezone('America/New_York',pg_catalog.statement_timestamp())::date - 1,
   'restricted',null,'playbook','website-copy-v1',
   'd7700000-0000-4000-8000-000000000001');
 reset role;
@@ -183,14 +184,16 @@ select is((select replayed from public.create_client_request(
   'd7200000-0000-4000-8000-000000000002',
   'd7400000-0000-4000-8000-000000000001','approval',
   U&'\FF21pprove website copy', 'Review the attached copy in the agreed external channel.',
-  'd7310000-0000-4000-8000-000000000001',null,'email',current_date - 1,
+  'd7310000-0000-4000-8000-000000000001',null,'email',
+  pg_catalog.timezone('America/New_York',pg_catalog.statement_timestamp())::date - 1,
   'restricted',null,'playbook','website-copy-v1',
   'd7700000-0000-4000-8000-000000000001')), true,
   'exact create replay returns the first result');
 select throws_ok(format($sql$select * from public.create_client_request(
   'd7200000-0000-4000-8000-000000000002','d7400000-0000-4000-8000-000000000001',
   'approval','Changed title','Review the attached copy in the agreed external channel.',
-  'd7310000-0000-4000-8000-000000000001',null,'email',current_date - 1,
+  'd7310000-0000-4000-8000-000000000001',null,'email',
+  pg_catalog.timezone('America/New_York',pg_catalog.statement_timestamp())::date - 1,
   'restricted',null,'playbook','website-copy-v1','d7700000-0000-4000-8000-000000000001')$sql$),
   '23505','CLIENT_REQUEST_OPERATION_CONFLICT','changed create replay conflicts');
 select throws_ok(format($sql$select * from public.create_client_request(
