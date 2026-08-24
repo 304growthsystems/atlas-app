@@ -61,6 +61,9 @@ function text(value: unknown, max = 1_000): value is string {
 function count(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
+function optionalCount(value: unknown): value is number | null {
+  return value === null || count(value);
+}
 function rows(result: { data: unknown; error: unknown }, max: number, label: string): unknown[] {
   if (result.error || !Array.isArray(result.data) || result.data.length > max) fail(label);
   return result.data;
@@ -100,41 +103,75 @@ export async function loadReportPreview(key: string, start: string, end: string)
     priority: raw.priority_code as ReportPreview["priority"], derivedSummary: raw.summary_text,
     expectedCount: raw.expected_occurrence_count, satisfiedCount: raw.satisfied_occurrence_count,
     waivedCount: raw.waived_occurrence_count, openCount: raw.open_occurrence_count,
-    overdueCount: raw.overdue_occurrence_count, standardRequestCount: raw.standard_request_count,
+    overdueCount: raw.overdue_occurrence_count,
+    standardRequestCount: raw.standard_request_count as number | null,
     evaluatedSourceCount: raw.evaluated_source_count, isTruncated: raw.is_truncated,
     evaluationComplete: raw.evaluation_complete };
 }
 
 const FINAL_KEYS = ["report_key", "report_snapshot_key", "supersedes_snapshot_key", "client_service_key", "report_revision", "is_current", "window_start", "window_end", "organization_timezone", "client_name", "service_code", "service_name", "service_status", "playbook_version", "playbook_applied_on", "request_lineage_available", "expected_occurrence_count", "satisfied_occurrence_count", "waived_occurrence_count", "open_occurrence_count", "overdue_occurrence_count", "on_time_satisfied_count", "standard_request_count", "requested_request_count", "received_request_count", "resolved_request_count", "canceled_request_count", "priority_code", "summary_text", "operator_summary_text", "operator_priorities_text", "finalized_at", "evaluated_report_count", "is_truncated", "evaluation_complete"] as const;
+
+function parseFinalizedReport(raw: unknown): FinalizedReport {
+  const requestCounts = exact(raw, FINAL_KEYS) ? [
+    raw.standard_request_count, raw.requested_request_count,
+    raw.received_request_count, raw.resolved_request_count,
+    raw.canceled_request_count,
+  ] : [];
+  if (!exact(raw, FINAL_KEYS) || typeof raw.report_key !== "string" || !KEY.test(raw.report_key)
+    || typeof raw.report_snapshot_key !== "string" || !KEY.test(raw.report_snapshot_key)
+    || !(raw.supersedes_snapshot_key === null || typeof raw.supersedes_snapshot_key === "string" && KEY.test(raw.supersedes_snapshot_key))
+    || typeof raw.client_service_key !== "string" || !KEY.test(raw.client_service_key) || !count(raw.report_revision)
+    || typeof raw.is_current !== "boolean" || typeof raw.window_start !== "string" || !DATE.test(raw.window_start)
+    || typeof raw.window_end !== "string" || !DATE.test(raw.window_end) || !text(raw.organization_timezone, 100)
+    || !text(raw.client_name, 160) || !text(raw.service_code, 64) || !text(raw.service_name, 160)
+    || !text(raw.service_status, 40) || !PRIORITIES.has(String(raw.priority_code)) || !text(raw.summary_text, 500)
+    || !(raw.playbook_version === null || Number.isSafeInteger(raw.playbook_version)
+      && (raw.playbook_version as number) > 0)
+    || !(raw.playbook_applied_on === null || typeof raw.playbook_applied_on === "string"
+      && DATE.test(raw.playbook_applied_on))
+    || (raw.playbook_version === null) !== (raw.playbook_applied_on === null)
+    || typeof raw.request_lineage_available !== "boolean"
+    || !text(raw.operator_summary_text) || !text(raw.operator_priorities_text) || !count(raw.expected_occurrence_count)
+    || !count(raw.satisfied_occurrence_count) || !count(raw.waived_occurrence_count) || !count(raw.open_occurrence_count)
+    || !count(raw.overdue_occurrence_count) || !count(raw.on_time_satisfied_count)
+    || !requestCounts.every(optionalCount)
+    || (raw.request_lineage_available
+      ? requestCounts.some((value) => value === null)
+      : requestCounts.some((value) => value !== null))
+    || !isCanonicalIsoTimestamp(raw.finalized_at) || !count(raw.evaluated_report_count)
+    || typeof raw.is_truncated !== "boolean" || raw.evaluation_complete !== !raw.is_truncated) fail("Finalized reports");
+  return { reportKey: raw.report_key, snapshotKey: raw.report_snapshot_key, supersedesSnapshotKey: raw.supersedes_snapshot_key,
+    clientServiceKey: raw.client_service_key, revision: raw.report_revision, isCurrent: raw.is_current,
+    windowStart: raw.window_start, windowEnd: raw.window_end, organizationTimezone: raw.organization_timezone,
+    clientName: raw.client_name, serviceCode: raw.service_code, serviceName: raw.service_name, serviceStatus: raw.service_status,
+    priority: raw.priority_code as ReportPriority, derivedSummary: raw.summary_text, operatorSummary: raw.operator_summary_text,
+    operatorPriorities: raw.operator_priorities_text, expectedCount: raw.expected_occurrence_count,
+    satisfiedCount: raw.satisfied_occurrence_count, waivedCount: raw.waived_occurrence_count, openCount: raw.open_occurrence_count,
+    overdueCount: raw.overdue_occurrence_count,
+    standardRequestCount: raw.standard_request_count as number | null,
+    finalizedAt: raw.finalized_at, evaluatedReportCount: raw.evaluated_report_count,
+    isTruncated: raw.is_truncated, evaluationComplete: raw.evaluation_complete };
+}
+
 export async function loadFinalizedReports(): Promise<FinalizedReport[]> {
   const { supabase, organizationId } = await getCurrentContext();
   const data = rows(await (supabase as unknown as Rpc).rpc("get_finalized_client_service_reports", { p_org_id: organizationId, p_limit: 50 }), 50, "Finalized reports");
   if (data.length === 1 && exact(data[0], FINAL_KEYS) && data[0].report_key === null) return [];
-  return data.map((raw) => {
-    if (!exact(raw, FINAL_KEYS) || typeof raw.report_key !== "string" || !KEY.test(raw.report_key)
-      || typeof raw.report_snapshot_key !== "string" || !KEY.test(raw.report_snapshot_key)
-      || !(raw.supersedes_snapshot_key === null || typeof raw.supersedes_snapshot_key === "string" && KEY.test(raw.supersedes_snapshot_key))
-      || typeof raw.client_service_key !== "string" || !KEY.test(raw.client_service_key) || !count(raw.report_revision)
-      || typeof raw.is_current !== "boolean" || typeof raw.window_start !== "string" || !DATE.test(raw.window_start)
-      || typeof raw.window_end !== "string" || !DATE.test(raw.window_end) || !text(raw.organization_timezone, 100)
-      || !text(raw.client_name, 160) || !text(raw.service_code, 64) || !text(raw.service_name, 160)
-      || !text(raw.service_status, 40) || !PRIORITIES.has(String(raw.priority_code)) || !text(raw.summary_text, 500)
-      || !text(raw.operator_summary_text) || !text(raw.operator_priorities_text) || !count(raw.expected_occurrence_count)
-      || !count(raw.satisfied_occurrence_count) || !count(raw.waived_occurrence_count) || !count(raw.open_occurrence_count)
-      || !count(raw.overdue_occurrence_count) || !(raw.standard_request_count === null || count(raw.standard_request_count))
-      || !isCanonicalIsoTimestamp(raw.finalized_at) || !count(raw.evaluated_report_count)
-      || typeof raw.is_truncated !== "boolean" || raw.evaluation_complete !== !raw.is_truncated) fail("Finalized reports");
-    return { reportKey: raw.report_key, snapshotKey: raw.report_snapshot_key, supersedesSnapshotKey: raw.supersedes_snapshot_key,
-      clientServiceKey: raw.client_service_key, revision: raw.report_revision, isCurrent: raw.is_current,
-      windowStart: raw.window_start, windowEnd: raw.window_end, organizationTimezone: raw.organization_timezone,
-      clientName: raw.client_name, serviceCode: raw.service_code, serviceName: raw.service_name, serviceStatus: raw.service_status,
-      priority: raw.priority_code as ReportPriority, derivedSummary: raw.summary_text, operatorSummary: raw.operator_summary_text,
-      operatorPriorities: raw.operator_priorities_text, expectedCount: raw.expected_occurrence_count,
-      satisfiedCount: raw.satisfied_occurrence_count, waivedCount: raw.waived_occurrence_count, openCount: raw.open_occurrence_count,
-      overdueCount: raw.overdue_occurrence_count, standardRequestCount: raw.standard_request_count,
-      finalizedAt: raw.finalized_at, evaluatedReportCount: raw.evaluated_report_count,
-      isTruncated: raw.is_truncated, evaluationComplete: raw.evaluation_complete };
-  });
+  return data.map(parseFinalizedReport);
+}
+
+export async function loadFinalizedReport(snapshotKey: string): Promise<FinalizedReport | null> {
+  if (!KEY.test(snapshotKey)) fail("Finalized report");
+  const { supabase, organizationId } = await getCurrentContext();
+  const data = rows(await (supabase as unknown as Rpc).rpc(
+    "get_finalized_client_service_report_focus",
+    { p_org_id: organizationId, p_snapshot_key: snapshotKey },
+  ), 1, "Finalized report");
+  if (data.length === 0) return null;
+  const report = parseFinalizedReport(data[0]);
+  if (report.snapshotKey !== snapshotKey || report.evaluatedReportCount !== 1
+    || report.isTruncated || !report.evaluationComplete) fail("Finalized report");
+  return report;
 }
 
 export async function executeFinalizeReport(input: { clientServiceKey: string; windowStart: string; windowEnd: string;

@@ -11,6 +11,15 @@ select function_privs_are(
   'authenticated', array['EXECUTE'],
   'authenticated is the only application execution role'
 );
+select has_function(
+  'public', 'get_finalized_client_service_report_focus', array['uuid','text'],
+  'finalized report focus is exposed through one exact RPC'
+);
+select function_privs_are(
+  'public', 'get_finalized_client_service_report_focus', array['uuid','text'],
+  'authenticated', array['EXECUTE'],
+  'authenticated is the only application execution role for report focus'
+);
 select ok(
   not pg_catalog.has_function_privilege(
     'authenticated', 'public.resolve_client_home_actor(uuid)', 'EXECUTE'
@@ -135,17 +144,63 @@ select is((select headline_text from public.get_client_home(
 select ok(not exists(select 1 from public.get_client_home(
   'fa200000-0000-4000-8000-000000000001',40)
   where headline_text like '%Private launch plan%'), 'restricted title is absent');
+select is((select destination_kind from public.get_client_home(
+  'fa200000-0000-4000-8000-000000000001',40)
+  where headline_text = 'Confirm opening hours'), 'client_request',
+  'Client Request attention exposes only an opaque focused destination kind');
+select matches((select destination_key from public.get_client_home(
+  'fa200000-0000-4000-8000-000000000001',40)
+  where headline_text = 'Confirm opening hours'), '^msp1_[0-9a-f]{64}$',
+  'Client Request destination is opaque');
+select is((select pg_catalog.count(*) from public.get_client_request_focus(
+  'fa200000-0000-4000-8000-000000000001', (select destination_key
+    from public.get_client_home('fa200000-0000-4000-8000-000000000001',40)
+    where headline_text = 'Confirm opening hours'))), 1::bigint,
+  'Client Home Request destination resolves through current Request authority');
 select is((select operator_summary_text from public.get_client_home(
   'fa200000-0000-4000-8000-000000000001',40) where section_code = 'latest_report'),
   'Current finalized summary.', 'latest report uses only the current immutable revision');
 select is((select pg_catalog.count(*) from public.get_client_home(
   'fa200000-0000-4000-8000-000000000001',40) where section_code = 'latest_report'),
   1::bigint, 'exactly one latest finalized report is returned');
+select is((select destination_kind from public.get_client_home(
+  'fa200000-0000-4000-8000-000000000001',40)
+  where section_code = 'latest_report'), 'service_report',
+  'latest report exposes the finalized snapshot destination kind');
+select matches((select destination_key from public.get_client_home(
+  'fa200000-0000-4000-8000-000000000001',40)
+  where section_code = 'latest_report'), '^msp1_[0-9a-f]{64}$',
+  'latest finalized snapshot destination is opaque');
+select is((select pg_catalog.count(*)
+  from public.get_finalized_client_service_report_focus(
+    'fa200000-0000-4000-8000-000000000001', (select destination_key
+      from public.get_client_home('fa200000-0000-4000-8000-000000000001',40)
+      where section_code = 'latest_report'))), 1::bigint,
+  'latest report destination resolves one exact immutable snapshot');
+select throws_ok($$select * from public.get_finalized_client_service_report_focus(
+  'fa200000-0000-4000-8000-000000000001','msp1_bad')$$,
+  '42501', 'NOT_AUTHORIZED', 'malformed report focus fails closed');
 select is((select pg_catalog.count(*) from public.get_client_home(
   'fa200000-0000-4000-8000-000000000001',40) where section_code = 'provider_work'),
   0::bigint, 'provider work is absent without active scoped relationship evidence');
 
 reset role;
+update public.organization_client_operations_entitlements set enabled = false
+where organization_id = 'fa200000-0000-4000-8000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-8000-000000000001',true);
+select is((select pg_catalog.count(*) from public.get_client_home(
+  'fa200000-0000-4000-8000-000000000001',40)
+  where section_code = 'latest_report'), 0::bigint,
+  'Home omits report destinations when Client Operations is disabled');
+select throws_ok($$select * from public.get_finalized_client_service_report_focus(
+  'fa200000-0000-4000-8000-000000000001',
+  'msp1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')$$,
+  '42501', 'NOT_AUTHORIZED', 'disabled entitlement denies report focus');
+reset role;
+update public.organization_client_operations_entitlements set enabled = true
+where organization_id = 'fa200000-0000-4000-8000-000000000001';
+
 insert into public.managed_service_relationships(
   id, provider_organization_id, client_organization_id, scopes, status
 ) values ('fa480000-0000-4000-8000-000000000001','fa200000-0000-4000-8000-000000000002',

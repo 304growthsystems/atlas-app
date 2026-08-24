@@ -88,6 +88,7 @@ function safeInput<T extends z.ZodType>(
 
 function refreshClientRequestSurfaces(): void {
   revalidatePath("/clients");
+  revalidatePath("/client-home");
   revalidatePath("/dashboard");
   revalidatePath("/managed-portfolio");
 }

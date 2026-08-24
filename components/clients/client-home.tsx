@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import type { ClientHomeEvaluation, ClientHomeItem, ClientHomeSection } from "@/lib/client-home";
 
 const SECTION_COPY: Record<ClientHomeSection, { title: string; description: string }> = {
@@ -18,6 +20,20 @@ const SECTION_COPY: Record<ClientHomeSection, { title: string; description: stri
     description: "Your newest immutable finalized report snapshot.",
   },
 };
+
+const ACTION_COPY: Partial<Record<ClientHomeItem["reason"], string>> = {
+  client_request_waiting: "Respond to Request",
+  response_under_review: "Open Request history",
+  request_completed: "View Request history",
+  finalized_service_report: "Open finalized report",
+};
+
+function destinationHref(item: ClientHomeItem): string | null {
+  if (!item.destination) return null;
+  return item.destination.kind === "client_request"
+    ? `/client-requests/${item.destination.key}`
+    : `/client-service-reports?report=${item.destination.key}`;
+}
 
 function formatDate(value: string, timezone: string | null): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -42,6 +58,11 @@ export function ClientHome({ items, evaluation }: {
                   {copy.title}
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">{copy.description}</p>
+                {section === "latest_report" && sectionItems.length > 0 ? (
+                  <Link className="mt-2 inline-flex text-sm font-bold text-cyan-800 underline decoration-cyan-300 underline-offset-4" href="/client-service-reports">
+                    View report history
+                  </Link>
+                ) : null}
               </div>
               {sectionItems.length ? (
                 <div className="grid gap-4 lg:grid-cols-2">
@@ -61,6 +82,14 @@ export function ClientHome({ items, evaluation }: {
                         ) : null}
                       </div>
                       <p className="mt-3 text-sm leading-6 text-slate-600">{item.detail}</p>
+                      {destinationHref(item) ? (
+                        <Link
+                          className="mt-4 inline-flex rounded-lg bg-slate-950 px-4 py-2 text-sm font-bold text-white"
+                          href={destinationHref(item) as string}
+                        >
+                          {ACTION_COPY[item.reason]}
+                        </Link>
+                      ) : null}
                       {item.operatorSummary ? (
                         <div className="mt-4 border-t border-slate-100 pt-4">
                           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Summary</p>

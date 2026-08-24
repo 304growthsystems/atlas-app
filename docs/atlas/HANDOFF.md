@@ -486,3 +486,17 @@ status, or event contract. Atlas therefore records no fake Sites status. A futur
 an approved versioned contract and coordinated change in both products. The 304 starter-package
 audit likewise found no authoritative included-services, pricing, eligibility, or approval rules;
 no speculative package was created.
+
+Client Collaboration Destinations V1 is complete. Client Home now emits strict actor-bound focused
+destinations for requested, provider-review, and recently resolved Client Requests and for the
+latest immutable finalized Service report. Exact report focus is resolved in PostgreSQL independently
+of the 50-row history bound. Client 360 exposes Service Reports only under entitlement- and scope-
+aligned authority, and Client Request/report mutations invalidate Client Home. Repeated, malformed,
+mixed-mode, stale, wrong-Organization, and revoked locators fail closed without raw identifiers.
+
+Validation passed a clean reset, 31 focused pgTAP assertions, 130 focused application tests,
+TypeScript, scoped ESLint, `git diff --check`, and focused real Chromium Request and Reporting
+journeys with disposable cleanup. The next starting point is Managed Lead Portfolio Attention V1.
+The existing Direct Mail Opportunity aggregate remains structurally incompatible with general
+managed sales; conversion needs a separately decided general Opportunity boundary rather than a
+forced Advertiser or postcard record.

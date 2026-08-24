@@ -646,8 +646,11 @@ test("provisions, delegates, operates, and revokes one managed client without au
 
     const reportWindowStart = clientLocalDate(-7);
     const reportWindowEnd = clientLocalDate(0);
-    await operatorPage.goto("/client-service-reports");
+    await operatorPage.goto(`/clients/${MANAGED_CLIENT.clientId}`);
+    await operatorPage.getByRole("link", { name: "Service Reports" }).click();
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Client Service Reports" }))
+      .toBeVisible();
+    await expect(operatorPage.getByText("Build from authoritative delivery evidence"))
       .toBeVisible();
     await operatorPage.getByLabel("Client Service").selectOption({
       label: `${MANAGED_CLIENT.clientName} / ${SERVICE_NAME}`,
@@ -743,7 +746,14 @@ test("provisions, delegates, operates, and revokes one managed client without au
     }));
     expect(clientHomeViewport.scrollWidth).toBeLessThanOrEqual(clientHomeViewport.clientWidth);
 
-    await clientOwnerPage.goto("/client-service-reports");
+    const focusedReportLink = clientOwnerPage.getByRole("link", {
+      name: "Open finalized report",
+    });
+    const focusedReportPath = await focusedReportLink.getAttribute("href");
+    expect(focusedReportPath).toMatch(
+      /^\/client-service-reports\?report=msp1_[0-9a-f]{64}$/u,
+    );
+    await focusedReportLink.click();
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
     await expect(clientOwnerPage.getByText(REPORT_PRIORITIES)).toBeVisible();
     await expect(clientOwnerPage.getByText("Build from authoritative delivery evidence"))
@@ -753,11 +763,20 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await clientOwnerPage.emulateMedia({ media: "screen" });
     await clientOwnerPage.setViewportSize({ width: 1280, height: 900 });
 
+    await clientOwnerPage.goto("/client-home");
+    await clientOwnerPage.getByRole("link", { name: "View report history" }).click();
+    await expect(clientOwnerPage).toHaveURL(/\/client-service-reports$/u);
+    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+    await clientOwnerPage.goto(`/clients/${MANAGED_CLIENT.clientId}`);
+    await clientOwnerPage.getByRole("link", { name: "Service Reports" }).click();
+    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+
     await clientOwnerPage.goto("/managed-clients");
     await expect(clientOwnerPage.getByText(PROVIDER.name)).toBeVisible();
     await expect(clientOwnerPage.getByText(UNRELATED_CLIENT.name)).toHaveCount(0);
 
     await switchDirectOrganization(clientOwnerPage, UNRELATED_CLIENT.name);
+    await expectCoarseDenial(clientOwnerPage, focusedReportPath!);
     await clientOwnerPage.goto("/client-service-reports");
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toHaveCount(0);
     await expect(clientOwnerPage.getByText("No finalized Service reports are available."))
@@ -778,6 +797,8 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await expect(clientRelationship.getByRole("button", { name: "Revoke managed access" }))
       .toHaveCount(0);
 
+    await operatorPage.goto("/client-service-reports");
+    await expect(operatorPage).toHaveURL(/\/organizations\/select$/);
     await operatorPage.goto("/clients");
     await expect(operatorPage).toHaveURL(/\/organizations\/select$/);
     const staleSelector = operatorPage.getByLabel("Organization");

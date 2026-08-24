@@ -4,6 +4,16 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-24: Collaboration destinations are actor-bound locators
+
+Client Home links only evidence with an accepted focused workflow. Request links reuse the existing
+current-actor Request key; finalized-report links use an immutable snapshot key resolved by one
+exact PostgreSQL function rather than filtering bounded history in application code. Locators grant
+no authority: selected Organization, role, entitlement, managed relationship, assignment, scope,
+sensitivity, state, and current visibility remain authoritative at destination load and mutation.
+Report history is a separate bounded view. The current Request lifecycle has no correction-return
+transition, so no correction destination is inferred from response labels or free text.
+
 ## 2026-08-23: Managed leads remain distinct from Direct Mail Opportunities
 
 Generic managed-service demand uses a narrow private lead aggregate. Direct Mail Opportunities

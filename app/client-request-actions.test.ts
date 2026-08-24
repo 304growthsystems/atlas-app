@@ -96,7 +96,7 @@ describe("Client Request actions", () => {
       p_operation_id: operationId,
     });
     expect(mocks.revalidatePath.mock.calls).toEqual([
-      ["/clients"], ["/dashboard"], ["/managed-portfolio"],
+      ["/clients"], ["/client-home"], ["/dashboard"], ["/managed-portfolio"],
     ]);
   });
 

@@ -7,7 +7,8 @@ import { hasExactOwnDataKeys } from "@/lib/validation";
 const ROW_KEYS = [
   "section_code", "reason_code", "client_name", "service_name",
   "headline_text", "detail_text", "relevant_on", "operator_summary_text",
-  "operator_priorities_text", "organization_timezone",
+  "operator_priorities_text", "destination_kind", "destination_key",
+  "organization_timezone",
   "evaluated_source_count", "is_truncated", "evaluation_complete",
 ] as const;
 const SECTIONS = [
@@ -17,6 +18,7 @@ const REASONS = [
   "client_request_waiting", "scheduled_service", "response_under_review",
   "service_completed", "request_completed", "finalized_service_report",
 ] as const;
+const OPAQUE_KEY = /^msp1_[0-9a-f]{64}$/u;
 const UNSAFE_TEXT = /[<>\u0000-\u001f\u007f-\u009f]|\p{Cf}/u;
 const UUID_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
 const INTERNAL_TEXT = /(?:msp1_|org1_|[0-9a-f]{64}|organization_id|membership_id|relationship_id|assignment_id|operation_id|storage\/|direct mail|task)/iu;
@@ -25,6 +27,10 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type ClientHomeSection = typeof SECTIONS[number];
 export type ClientHomeReason = typeof REASONS[number];
+export type ClientHomeDestination = {
+  kind: "client_request" | "service_report";
+  key: string;
+};
 export type ClientHomeItem = {
   section: ClientHomeSection;
   reason: ClientHomeReason;
@@ -35,6 +41,7 @@ export type ClientHomeItem = {
   relevantOn: string | null;
   operatorSummary: string | null;
   operatorPriorities: string | null;
+  destination: ClientHomeDestination | null;
 };
 export type ClientHomeEvaluation = {
   organizationTimezone: string | null;
@@ -119,7 +126,7 @@ export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
 
     if (raw.section_code === null) {
       if (rows.length !== 1 || raw.evaluated_source_count !== 0
-        || ROW_KEYS.slice(1, 9).some((key) => raw[key] !== null)) fail();
+        || ROW_KEYS.slice(1, 11).some((key) => raw[key] !== null)) fail();
       return [];
     }
     if (typeof raw.section_code !== "string" || !SECTIONS.includes(raw.section_code as ClientHomeSection)
@@ -133,6 +140,17 @@ export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
     if (report !== (raw.reason_code === "finalized_service_report")
       || report !== (raw.operator_summary_text !== null)
       || report !== (raw.operator_priorities_text !== null)) fail();
+    const requestDestination = [
+      "client_request_waiting", "response_under_review",
+      "request_completed",
+    ].includes(raw.reason_code);
+    if (requestDestination
+      ? raw.destination_kind !== "client_request"
+        || typeof raw.destination_key !== "string" || !OPAQUE_KEY.test(raw.destination_key)
+      : report
+        ? raw.destination_kind !== "service_report"
+          || typeof raw.destination_key !== "string" || !OPAQUE_KEY.test(raw.destination_key)
+        : raw.destination_kind !== null || raw.destination_key !== null) fail();
     return [{
       section: raw.section_code as ClientHomeSection,
       reason: raw.reason_code as ClientHomeReason,
@@ -143,6 +161,10 @@ export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
       relevantOn: raw.relevant_on,
       operatorSummary: raw.operator_summary_text,
       operatorPriorities: raw.operator_priorities_text,
+      destination: raw.destination_kind === null ? null : {
+        kind: raw.destination_kind as ClientHomeDestination["kind"],
+        key: raw.destination_key as string,
+      },
     }];
   });
   const evaluation = metadataState.value;

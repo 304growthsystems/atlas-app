@@ -61,7 +61,10 @@ vi.mock("@/components/clients/administration-controls", () => ({
   LocationControls: ({ location }: { location: { canEdit: boolean; canDelete: boolean } }) =>
     location.canEdit || location.canDelete ? <div>Location administration</div> : null,
 }));
-vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
+vi.mock("next/navigation", () => ({
+  notFound: mocks.notFound,
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 import ClientDetailPage from "./page";
 
@@ -207,7 +210,8 @@ describe("Client detail workspace", () => {
       "Relationship", "Sam Sales", "Contacts", "Alex Smith", "Primary", "Service",
       "Locations", "12 Main Street", "Mailing", "Services", "Website Care", "Olivia Owner",
       "Client 360", "Primary contact and location recorded", "Tracked open Occurrences",
-      "Guide Service onboarding", "Recent Client Activity", "Client contact added.",
+      "Guide Service onboarding", "Service Reports", "Recent Client Activity",
+      "Client contact added.",
     ]) expect(html).toContain(value);
     expect(html).toContain(`href="/clients/${clientId}/services/${serviceId}"`);
   });
@@ -333,9 +337,24 @@ describe("Client detail workspace", () => {
     expect(html).toContain("Contacts");
     expect(html).toContain("Services");
     expect(html).not.toContain("Client Requests");
+    expect(html).not.toContain("Service Reports");
     expect(mocks.loadClientRequests360).not.toHaveBeenCalled();
     expect(mocks.loadClientActivityTimeline).toHaveBeenCalledWith(clientId, 30, 50);
     expect(html).toContain("Recent Client Activity");
+  });
+
+  it("shows Service Reports only for a fully scoped managed operator", async () => {
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "Northstar Managed Services",
+      clientName: "Smith Plumbing",
+      effectiveRole: "administrator",
+      scopes: ["reporting", "client_core", "service_delivery", "client_requests"],
+    });
+
+    const html = await renderPage();
+
+    expect(html).toContain("Service Reports");
+    expect(html).toContain('href="/client-service-reports"');
   });
 
   it("denies Designer and malformed route IDs before entity reads", async () => {

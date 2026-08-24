@@ -39,6 +39,7 @@ export function navigationItemsForRole(
       if (item.href === "/client-service-reports") {
         return ["reporting", "client_core", "service_delivery", "client_requests"]
           .every((scope) => managedContext.scopes.includes(scope as never))
+          && moduleAccess.clientOperations
           && ["administrator", "sales_manager", "salesperson"].includes(role);
       }
       if (item.href === "/managed-leads") {
@@ -60,7 +61,8 @@ export function navigationItemsForRole(
       return role === "owner" || role === "administrator";
     }
     if (item.href === "/client-service-reports") {
-      return role === "owner" || role === "administrator";
+      return moduleAccess.clientOperations
+        && (role === "owner" || role === "administrator");
     }
     if (item.href === "/managed-leads") return false;
     if (DIRECT_MAIL_DESTINATIONS.has(item.href) && !moduleAccess.directMail) {

@@ -18,6 +18,8 @@ const baseRow = {
   relevant_on: "2028-08-23",
   operator_summary_text: null,
   operator_priorities_text: null,
+  destination_kind: "client_request",
+  destination_key: `msp1_${"a".repeat(64)}`,
   organization_timezone: "America/New_York",
   evaluated_source_count: 1,
   is_truncated: false,
@@ -49,6 +51,7 @@ describe("Client Home loader", () => {
       relevantOn: "2028-08-23",
       operatorSummary: null,
       operatorPriorities: null,
+      destination: { kind: "client_request", key: `msp1_${"a".repeat(64)}` },
     }]);
     expect(clientHomeEvaluation(items)).toEqual({
       organizationTimezone: "America/New_York",
@@ -81,7 +84,9 @@ describe("Client Home loader", () => {
       service_name: "Website Care", headline_text: "Your latest finalized Service report is ready.",
       detail_text: "This is an immutable finalized report snapshot.",
       operator_summary_text: "Delivery stayed on schedule.",
-      operator_priorities_text: "Review the next campaign brief." }]);
+      operator_priorities_text: "Review the next campaign brief.",
+      destination_kind: "service_report",
+      destination_key: `msp1_${"b".repeat(64)}` }]);
     await expect(loadClientHome()).resolves.toMatchObject([{
       section: "latest_report", operatorSummary: "Delivery stayed on schedule.",
     }]);
@@ -95,6 +100,8 @@ describe("Client Home loader", () => {
     [{ ...baseRow, relevant_on: "2028-02-30" }],
     [{ ...baseRow, evaluation_complete: false }],
     [{ ...baseRow, operator_summary_text: "Unexpected draft note" }],
+    [{ ...baseRow, destination_key: `msp1_${"a".repeat(63)}` }],
+    [{ ...baseRow, reason_code: "scheduled_service" }],
   ])("fails closed for malformed or over-broad payload %#", async (rows) => {
     arrange(rows);
     await expect(loadClientHome()).rejects.toBeInstanceOf(ApplicationQueryError);

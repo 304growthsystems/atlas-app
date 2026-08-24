@@ -114,6 +114,12 @@ export default async function ClientDetailPage({ params, searchParams }: {
   const clientActivityEnabled = managedContext
     ? managedContext.scopes.includes("client_core")
     : membership.role === "owner" || membership.role === "administrator";
+  const reportingEnabled = serviceDeliveryEnabled && (managedContext
+    ? ["reporting", "client_core", "service_delivery", "client_requests"]
+      .every((scope) => managedContext.scopes.includes(scope as never))
+      && ["owner", "administrator", "sales_manager", "salesperson"]
+        .includes(membership.role)
+    : membership.role === "owner" || membership.role === "administrator");
 
   let result;
   try {
@@ -160,13 +166,19 @@ export default async function ClientDetailPage({ params, searchParams }: {
       <ApplicationHeader
         title={client.name}
         eyebrow="Client 360"
-        actions={serviceDeliveryEnabled
-          && canManageResources
-          && client360.projection === "operational" ? [{
-          label: "Guide Service onboarding",
-          variant: "primary",
-          href: `/clients/${clientId}/onboarding`,
-        }] : []}
+        actions={[
+          ...(reportingEnabled ? [{
+            label: "Service Reports",
+            variant: "secondary" as const,
+            href: "/client-service-reports",
+          }] : []),
+          ...(serviceDeliveryEnabled && canManageResources
+            && client360.projection === "operational" ? [{
+            label: "Guide Service onboarding",
+            variant: "primary" as const,
+            href: `/clients/${clientId}/onboarding`,
+          }] : []),
+        ]}
       />
       <PageContainer>
         <Breadcrumbs items={[

@@ -87,6 +87,9 @@
 - Client Activity Timeline V1 with a bounded evidence-derived Client 360 history, independent
   managed source-scope gating, restricted Request redaction, Client-local time, opaque destinations,
   and explicit complete, truncated, or unavailable-window semantics.
+- Client Collaboration Destinations V1 with actor-bound Request and finalized-report locators,
+  exact PostgreSQL report focus, actionable mobile Client Home, entitlement-aligned Client 360
+  reporting discovery, and stale/foreign/revoked fail-closed behavior.
 
 ## Recommended next
 
@@ -100,6 +103,11 @@ Studio integration is parked because the separate product currently forbids Core
 no stable cross-product contract. A 304 starter package is parked until authoritative product and
 pricing rules exist. The next approved milestone should define that versioned integration boundary
 or continue Client onboarding and Service activation on Atlas-owned evidence.
+
+Client Collaboration Destinations V1 is complete. Next, add managed-lead attention to the provider
+Portfolio, then expose the immutable contact-attempt timeline. Do not convert leads into the
+Direct Mail Opportunity aggregate; a general Sales Opportunity boundary requires its own explicit
+product and authority contract.
 
 ## Later, not implied by the active milestone
 

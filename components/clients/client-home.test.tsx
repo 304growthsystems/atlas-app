@@ -10,6 +10,7 @@ const items: ClientHomeItem[] = [{
   headline: "Approve the updated homepage.",
   detail: "Please respond through the agreed Client Request channel.",
   relevantOn: "2028-08-23", operatorSummary: null, operatorPriorities: null,
+  destination: { kind: "client_request", key: `msp1_${"a".repeat(64)}` },
 }, {
   section: "latest_report", reason: "finalized_service_report",
   clientName: "Acme Dental", serviceName: "Website Care",
@@ -17,6 +18,7 @@ const items: ClientHomeItem[] = [{
   detail: "This is an immutable finalized report snapshot.",
   relevantOn: "2028-08-22", operatorSummary: "Delivery stayed on schedule.",
   operatorPriorities: "Review the next campaign brief.",
+  destination: { kind: "service_report", key: `msp1_${"b".repeat(64)}` },
 }];
 const complete: ClientHomeEvaluation = {
   organizationTimezone: "America/New_York", evaluatedSourceCount: 2,
@@ -28,10 +30,21 @@ describe("Client Home presentation", () => {
     const html = renderToStaticMarkup(<ClientHome items={items} evaluation={complete} />);
     for (const text of ["Needs your attention", "What 304 is working on", "Recently completed",
       "Latest Service report", "Approve the updated homepage.", "Delivery stayed on schedule.",
-      "Review the next campaign brief.", "Aug 23, 2028"]) expect(html).toContain(text);
+      "Review the next campaign brief.", "Aug 23, 2028", "Respond to Request",
+      "Open finalized report", "View report history"]) expect(html).toContain(text);
+    expect(html).toContain(`/client-requests/msp1_${"a".repeat(64)}`);
+    expect(html).toContain(`/client-service-reports?report=msp1_${"b".repeat(64)}`);
     expect(html).toContain("sm:flex-row");
     expect(html).toContain("lg:grid-cols-2");
     expect(html).not.toContain("No all-clear conclusion");
+  });
+
+  it("does not add a decorative destination when no authoritative locator exists", () => {
+    const html = renderToStaticMarkup(<ClientHome items={[{
+      ...items[0], reason: "scheduled_service", section: "provider_work", destination: null,
+    }]} evaluation={complete} />);
+    expect(html).not.toContain("Respond to Request");
+    expect(html).not.toContain("href=\"/client-requests/");
   });
 
   it("withholds empty and healthy claims when timezone evaluation is incomplete", () => {

@@ -398,17 +398,22 @@ test("moves one restricted Client Request through Client response and provider r
     clientContext = await browser.newContext();
     const clientPage = await clientContext.newPage();
     await signIn(clientPage, CLIENT_OWNER.email);
-    await clientPage.goto(`/clients/${MANAGED_CLIENT.clientId}`);
-    const clientRequestSection = clientPage.locator("section").filter({
-      has: clientPage.getByRole("heading", { name: "Client Requests", exact: true }),
-    });
-    const clientRequestLink = clientRequestSection.getByRole("link").filter({
-      hasText: REQUEST_TITLE,
-    });
-    await expect(clientRequestLink).toBeVisible();
+    await clientPage.setViewportSize({ width: 390, height: 844 });
+    await clientPage.goto("/client-home");
+    await expect(clientPage.getByRole("heading", { name: "Needs your attention", exact: true }))
+      .toBeVisible();
+    await expect(clientPage.getByText("A private Client Request needs your attention."))
+      .toBeVisible();
+    await expect(clientPage.getByText(REQUEST_TITLE, { exact: true })).toHaveCount(0);
+    const clientRequestLink = clientPage.getByRole("link", { name: "Respond to Request" });
     const clientRequestPath = await clientRequestLink.getAttribute("href");
     expect(clientRequestPath).toMatch(/^\/client-requests\/msp1_[0-9a-f]{64}$/u);
     expect(clientRequestPath).not.toBe(providerRequestPath);
+    const clientHomeViewport = await clientPage.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(clientHomeViewport.scrollWidth).toBeLessThanOrEqual(clientHomeViewport.clientWidth);
     await clientRequestLink.click();
     await expect(clientPage.getByRole("heading", { level: 1, name: "Client Request" })).toBeVisible();
     await expect(clientPage.getByText(REQUEST_INSTRUCTIONS, { exact: true })).toBeVisible();
@@ -421,6 +426,11 @@ test("moves one restricted Client Request through Client response and provider r
     await expect(clientPage.getByText("received", { exact: true }).first()).toBeVisible();
     await expect(clientPage.getByText(RESPONSE_NOTE, { exact: true })).toBeVisible();
     await expect(clientPage.getByRole("button", { name: "Resolve request" })).toHaveCount(0);
+    await clientPage.goto("/client-home");
+    await expect(clientPage.getByText("Your response is ready for 304 review."))
+      .toBeVisible();
+    await expect(clientPage.getByRole("link", { name: "Open Request history" }))
+      .toHaveAttribute("href", clientRequestPath!);
 
     await providerPage.goto("/managed-portfolio");
     const reviewSection = providerPage.locator("section").filter({
@@ -441,6 +451,13 @@ test("moves one restricted Client Request through Client response and provider r
     await expect(providerPage.getByText("resolved", { exact: true }).first()).toBeVisible();
     await expect(providerPage.getByText("This Client Request is complete. Its recorded evidence is read-only."))
       .toBeVisible();
+    await clientPage.goto("/client-home");
+    const completedRequest = clientPage.locator("article").filter({
+      hasText: "A Client Request was completed.",
+    });
+    await expect(completedRequest).toBeVisible();
+    await expect(completedRequest.getByRole("link", { name: "View Request history" }))
+      .toHaveAttribute("href", clientRequestPath!);
 
     await providerPage.getByRole("region", { name: "Selected organization" })
       .getByRole("button", { name: "Return to provider workspace" }).click();
