@@ -90,9 +90,9 @@
 
 ## Recommended next
 
-Build Client Service Reporting V1 from authoritative bounded Service, occurrence, Request, and
-Playbook application evidence. Keep financials and Direct Mail absent without their separate scope
-and entitlement contracts.
+Client Service Reporting V1 is complete from authoritative bounded Service, occurrence, Request,
+and Playbook application evidence. Next, build Simple Client Home V1 as a direct Client Owner/Admin
+projection with complete-window semantics and finalized reports only.
 
 ## Later, not implied by the active milestone
 

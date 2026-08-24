@@ -4,6 +4,15 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-23: Client Service reports are immutable bounded evidence
+
+Client Service Reporting derives live preview facts in PostgreSQL and persists only finalized
+snapshots. A delegated operator must hold Reporting and every underlying source scope; direct
+Client Owners and Administrators receive finalized history only. Operator summary and priorities
+are normalized safe snapshot fields, while occurrence and Request metrics remain database-derived.
+Incomplete or truncated source evaluation cannot be finalized. Corrections append a superseding
+revision, and restricted Requests are omitted rather than represented by misleading partial facts.
+
 ## 2026-08-18: Atlas is the 304 Growth Systems operator system
 
 Atlas prioritizes actionable operational decisions for one operator managing many 304

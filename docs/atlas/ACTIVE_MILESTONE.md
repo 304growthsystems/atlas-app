@@ -1,41 +1,36 @@
-# Active Milestone: Client Activity Timeline V1
+# Active Milestone: Client Service Reporting V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Give authorized provider operators and Client Owners or Administrators one trustworthy,
-human-readable Client 360 history derived from existing immutable evidence.
+Give authorized 304 operators a trustworthy Client-local Service report workflow and give Client
+Owners or Administrators finalized, immutable reports without exposing provider-private operations.
 
 ## Decision
 
-The timeline is a bounded PostgreSQL projection, not a generic activity table. V1 derives Client,
-Contact, Location, Client Service, Service occurrence/materialization/resolution, and Client Request
-events. It deliberately omits raw audit payloads, Opportunities, Tasks, managed-relationship events,
-financials, Direct Mail, and unsupported Playbook application events where safe Client attribution
-or role projection is not yet exact.
+Reporting is a PostgreSQL-owned bounded projection and immutable snapshot aggregate. A delegated
+operator needs a current relationship and assignment, Client Operations entitlement, and all of
+`reporting`, `client_core`, `service_delivery`, and `client_requests`. Direct Client actors can read
+finalized snapshots only and cannot preview or finalize.
 
-Direct access is limited to the Client Organization Owner and Administrator. Delegated access
-requires the active selected managed assignment and `client_core`; Service activity additionally
-requires `service_delivery`, and Request activity requires `client_requests`. Revocation is checked
-at execution time. Restricted Request titles are replaced by a generic label. Actor identity is
-coarsened to Client team, provider team, or Atlas.
-
-The browser receives only actor-bound activity keys, safe summaries/context, constrained kinds,
-optional actor-bound Request destinations, Client-local timestamps, and completeness metadata.
-The 30- or 90-day view is limited to 50 rows. Truncation and an unconfirmed/invalid Organization
-timezone explicitly produce incomplete semantics; a no-activity statement appears only for a
-complete evaluated window.
+The operator selects one Client Service and a Client-local window of at most 366 days, reviews
+derived Service occurrence and standard Playbook-linked Request evidence, and supplies a normalized
+summary and priorities. Restricted Requests are omitted. Finalization re-derives and locks the
+authoritative source, refuses incomplete or truncated evaluation, and stores one immutable snapshot.
+Corrections append a superseding revision. Exact replay, changed-replay conflict, stale revision,
+and concurrent one-winner behavior remain database-owned.
 
 ## Acceptance
 
-The focused contract passes 23 pgTAP assertions, 36 Vitest tests, TypeScript, scoped ESLint, and
-`git diff --check`. Coverage proves direct and delegated role projection, independent source-scope
-gating, restricted Request redaction, wrong Organization and revoked-assignment denial, opaque-only
-DTOs, Client-local 30/90-day windows, truncation, complete zero rows, incomplete timezone semantics,
-strict payload parsing, safe error containment, and Client 360 integration.
+The database contract passed a clean Supabase reset, 46 focused pgTAP assertions, and a dedicated
+concurrency harness covering one winner, stale loser, exact replay, changed replay, loser residue,
+and cleanup. The application adds strict opaque DTO parsing, safe action redaction, pending and
+same-tick locks, provider preview/finalize controls, finalized-only Client presentation, mobile-safe
+cards, and print-safe finalized reports. Focused Vitest, TypeScript, ESLint, and `git diff --check`
+complete the committed checkpoint.
 
 ## Next
 
-Build Client Service Reporting V1 from authoritative bounded evidence. Add Playbook application
-events to the timeline only through the committed exact Client Service application lineage.
+Build Simple Client Home V1 as a direct Owner/Admin-only Organization projection over complete,
+plain-language Request, managed work, recent completion, and latest finalized-report evidence.

@@ -434,3 +434,21 @@ presentation, and Client page; TypeScript with incremental output disabled; scop
 `git diff --check`. Coverage includes direct and delegated projection, independent scope gating,
 restricted redaction, wrong Organization, revocation, opaque-only DTOs, ordering and metadata
 validation, complete zero rows, truncation, missing-timezone incompleteness, and safe failures.
+
+Client Service Reporting V1 is complete as a bounded PostgreSQL projection plus immutable snapshot
+aggregate. Delegated operators require a current relationship and assignment, Client Operations
+entitlement, and Reporting plus every underlying source scope. They select a Client-local window,
+review derived occurrence and standard Playbook-linked Request facts, and add normalized summary
+and priorities. Restricted Requests are omitted and incomplete or truncated source evaluation
+cannot be finalized.
+
+Finalization re-locks and re-derives evidence, appends one immutable snapshot, and treats a
+correction as a superseding revision. Exact replay, changed replay, stale revision, concurrent
+one-winner behavior, and immutable events/operations are authoritative database contracts. Direct
+Client Owners and Administrators can read finalized history only; drafts and live preview remain
+provider-only. Reporting database validation passed a clean reset, 46 focused pgTAP assertions,
+and the dedicated concurrency harness.
+
+The next starting point is Simple Client Home V1. It must be selected-Organization-wide,
+direct Owner/Admin-only, plain-language, complete before healthy claims, and backed only by
+authoritative Request, managed-work, recent-completion, and finalized-report evidence.
