@@ -23,9 +23,6 @@ const fixture = {
   attemptLoserOperationId: randomUUID(),
 };
 
-const userIds = [fixture.providerUserId, fixture.salespersonUserId];
-const organizationIds = [fixture.providerOrganizationId, fixture.clientOrganizationId];
-
 function safeFailure(result) {
   const known = safeTokens.find((token) => result.stderr.includes(token));
   if (known) return known;
