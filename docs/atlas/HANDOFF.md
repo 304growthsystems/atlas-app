@@ -5,6 +5,14 @@ transcript or duplicate changelog.
 
 ## Current state
 
+- Active branch: `feature/client-collaboration-and-sales` in the dedicated
+  `atlas-managed-service-platform` worktree.
+- Sprint baseline: `4133bfb8d7eadc043361c464e7b6629f76697f43`.
+- Collaboration destinations: `e1b5532 feat: add client collaboration destinations`.
+- Current milestone: Managed Lead Portfolio Attention V1, completed by the commit containing this
+  handoff.
+- Next milestone: Managed Lead Detail and Attempt Timeline V1.
+
 - Branch: `feature/managed-service-operations` in the dedicated
   `atlas-managed-service-platform` worktree.
 - Accepted predecessor: `ece2130 feat: link renewal opportunities to reservations`.
@@ -48,6 +56,22 @@ absorb. Use explicit staging and verify protected work remains outside milestone
 Do not treat a stale handoff statement as stronger evidence than repository state.
 
 ## Remaining contract work
+
+Managed Lead Portfolio Attention V1 derives provider-context Sales attention across current
+assignments. Every new lead remains visible, while first-contact overdue, follow-up upcoming or
+overdue, and qualified Sales action are constrained categories over authoritative lead state.
+Invalid Client timezone, truncation, stranded assignee authority, or a failed source prevents healthy
+semantics. Direct Client actors are denied and non-Sales managed operators receive explicit
+non-applicability. Cards omit contact and context data and enter the exact managed Client through an
+actor-bound opaque lead key.
+
+The existing Direct Mail Opportunity aggregate remains structurally incompatible with general
+managed Sales because it requires Advertiser and postcard commercial lineage. Product decisions are
+still required for the general Opportunity aggregate, conversion stage, Client/service lineage,
+assignment, value/currency, and duplicate-Client behavior. Client Service Reporting lead evidence is
+also parked because leads have no `client_service_id` lineage; repeating Organization-wide totals on
+each Service report would be misleading. Sites Studio still has no accepted signed, versioned,
+replay-safe cross-product intake event contract. Do not invent any of these boundaries.
 
 The complete accepted Chromium matrix passes in one run from the repaired Portfolio baseline:
 `npm.cmd run test:acceptance` completed all 17 journeys in 4.1 minutes and the launcher completed

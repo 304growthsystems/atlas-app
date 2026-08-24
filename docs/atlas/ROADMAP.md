@@ -90,6 +90,9 @@
 - Client Collaboration Destinations V1 with actor-bound Request and finalized-report locators,
   exact PostgreSQL report focus, actionable mobile Client Home, entitlement-aligned Client 360
   reporting discovery, and stale/foreign/revoked fail-closed behavior.
+- Managed Lead Portfolio Attention V1 with provider-context Sales authority, cross-Client new and
+  follow-up attention, Client-local urgency, safe source/stage/status filters, explicit applicability
+  and complete-window semantics, and actor-bound managed-Client entry.
 
 ## Recommended next
 
@@ -108,6 +111,11 @@ Client Collaboration Destinations V1 is complete. Next, add managed-lead attenti
 Portfolio, then expose the immutable contact-attempt timeline. Do not convert leads into the
 Direct Mail Opportunity aggregate; a general Sales Opportunity boundary requires its own explicit
 product and authority contract.
+
+Managed Lead Portfolio Attention V1 is complete. Next, expose one exact actor-bound Lead Detail and
+immutable contact-attempt timeline for providers and safe direct Client Owner/Admin readers. General
+lead conversion remains parked until the Sales Opportunity aggregate and Client/service lineage are
+authoritatively decided.
 
 ## Later, not implied by the active milestone
 

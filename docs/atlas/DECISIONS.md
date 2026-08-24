@@ -4,6 +4,16 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-24: Managed Lead Portfolio applicability is explicit
+
+Managed Lead attention is a bounded provider-context Sales projection, not a browser join and not a
+duplicate queue. A current managed operator without Sales delegation receives an explicit
+non-applicable result; a direct Client actor is denied. Healthy Portfolio language requires every
+applicable Service, Request, and Sales projection to be complete and untruncated, with valid Client-
+local time and no active lead stranded behind invalid assignee authority. New-lead, contact-deadline,
+follow-up, and qualified-action categories derive only from authoritative lead state and immutable
+attempt transitions.
+
 ## 2026-08-24: Collaboration destinations are actor-bound locators
 
 Client Home links only evidence with an accepted focused workflow. Request links reuse the existing

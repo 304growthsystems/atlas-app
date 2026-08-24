@@ -5,6 +5,7 @@ import { enterManagedClientRequestPortfolioItem } from "@/app/client-request-act
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ActionForm } from "@/components/forms/action-form";
+import { ManagedLeadPortfolioSection } from "@/components/pipeline/managed-lead-portfolio-section";
 import { getCurrentContext } from "@/lib/auth";
 import {
   loadManagedClientRequestPortfolio,
@@ -16,6 +17,9 @@ import {
   type ManagedClientPortfolioItem,
   type PortfolioQueue,
 } from "@/lib/managed-client-portfolio";
+import {
+  loadManagedLeadPortfolio,
+} from "@/lib/managed-lead-portfolio";
 import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
 
 type SearchValue = string | string[] | undefined;
@@ -51,10 +55,12 @@ export default async function ManagedPortfolioPage({
 
   let portfolio: Awaited<ReturnType<typeof loadManagedClientPortfolio>>;
   let requestItems: ManagedClientRequestPortfolioItem[];
+  let leadPortfolio: Awaited<ReturnType<typeof loadManagedLeadPortfolio>>;
   try {
-    [portfolio, requestItems] = await Promise.all([
+    [portfolio, requestItems, leadPortfolio] = await Promise.all([
       loadManagedClientPortfolio(supabase),
       loadManagedClientRequestPortfolio(),
+      loadManagedLeadPortfolio(supabase),
     ]);
   } catch {
     return <PortfolioUnavailable />;
@@ -67,36 +73,75 @@ export default async function ManagedPortfolioPage({
   const selectedResponsibility = one(params.responsibility);
   const selectedService = one(params.service);
   const selectedStatus = one(params.status);
+  const selectedLeadStage = one(params.leadStage);
+  const selectedLeadSource = one(params.leadSource);
+  const selectedFollowUpStatus = one(params.followUpStatus);
   const filtered = portfolio.items.filter((item) =>
     (!selectedClient || item.managedClientName === selectedClient)
     && (!selectedOperator || item.assignedOperatorName === selectedOperator)
     && (!selectedUrgency || item.urgency === selectedUrgency)
     && (!selectedResponsibility || item.responsibility === selectedResponsibility)
     && (!selectedService || item.serviceName === selectedService)
-    && (!selectedStatus || item.queue === selectedStatus));
+    && (!selectedStatus || item.queue === selectedStatus)
+    && !selectedLeadStage && !selectedLeadSource && !selectedFollowUpStatus);
   const filteredRequests = requestItems.filter((item) =>
     (!selectedClient || item.managedClientName === selectedClient)
     && (!selectedUrgency || item.urgency === selectedUrgency)
     && (!selectedResponsibility
       || selectedResponsibility === (item.queue === "waiting_on_client" ? "client" : "provider_operator"))
     && !selectedOperator && !selectedService
-    && (!selectedStatus || item.queue === selectedStatus));
+    && (!selectedStatus || item.queue === selectedStatus)
+    && !selectedLeadStage && !selectedLeadSource && !selectedFollowUpStatus);
+  const filteredLeads = leadPortfolio.items.filter((item) =>
+    (!selectedClient || item.managedClientName === selectedClient)
+    && (!selectedOperator || item.assignedOperatorName === selectedOperator)
+    && (!selectedUrgency || item.urgency === selectedUrgency)
+    && (!selectedResponsibility || item.responsibility === selectedResponsibility)
+    && !selectedService
+    && (!selectedStatus || item.queue === selectedStatus)
+    && (!selectedLeadStage || item.stage === selectedLeadStage)
+    && (!selectedLeadSource || item.sourceLabel === selectedLeadSource)
+    && (!selectedFollowUpStatus || item.attention === selectedFollowUpStatus));
 
   const options = {
     clients: [...new Set([
       ...distinct(portfolio.items, "managedClientName"),
       ...requestItems.map((item) => item.managedClientName),
+      ...leadPortfolio.items.map((item) => item.managedClientName),
     ])].sort((left, right) => left.localeCompare(right)),
-    operators: distinct(portfolio.items, "assignedOperatorName"),
-    urgencies: [...new Set([...distinct(portfolio.items, "urgency"), ...requestItems.map((item) => item.urgency)])],
+    operators: [...new Set([
+      ...distinct(portfolio.items, "assignedOperatorName"),
+      ...leadPortfolio.items.map((item) => item.assignedOperatorName),
+    ])].sort((left, right) => left.localeCompare(right)),
+    urgencies: [...new Set([
+      ...distinct(portfolio.items, "urgency"),
+      ...requestItems.map((item) => item.urgency),
+      ...leadPortfolio.items.map((item) => item.urgency),
+    ])],
     responsibilities: [...new Set([...distinct(portfolio.items, "responsibility"), "client"])],
     services: distinct(portfolio.items, "serviceName"),
-    statuses: [...new Set([...distinct(portfolio.items, "queue"), ...requestItems.map((item) => item.queue)])],
+    statuses: [...new Set([
+      ...distinct(portfolio.items, "queue"),
+      ...requestItems.map((item) => item.queue),
+      ...leadPortfolio.items.map((item) => item.queue),
+    ])],
+    leadStages: [...new Set(leadPortfolio.items.map((item) => item.stage))],
+    leadSources: [...new Set(leadPortfolio.items.map((item) => item.sourceLabel))]
+      .sort((left, right) => left.localeCompare(right)),
+    followUpStatuses: [...new Set(leadPortfolio.items.map((item) => item.attention))],
   };
   const requestMetadata = managedClientRequestPortfolioEvaluation(requestItems);
   const requestResultsComplete = requestMetadata.evaluationComplete
     && !requestMetadata.isTruncated;
-  const resultsComplete = portfolio.resultsComplete && requestResultsComplete;
+  const resultsComplete = portfolio.resultsComplete
+    && requestResultsComplete
+    && leadPortfolio.resultsComplete;
+  const visibleEvidenceCount = portfolio.items.length
+    + requestItems.length
+    + leadPortfolio.items.length;
+  const anyTruncated = portfolio.isTruncated
+    || requestMetadata.isTruncated
+    || leadPortfolio.isTruncated;
 
   return (
     <>
@@ -106,13 +151,14 @@ export default async function ManagedPortfolioPage({
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-200">Provider workspace</p>
           <h2 className="mt-2 max-w-3xl text-3xl font-black tracking-tight">Every assigned Client, one operating view</h2>
           <p className="mt-2 max-w-3xl text-sm text-slate-200">
-            Authoritative Service work and Client Requests across your exact active assignments. External dependencies,
-            financial details, Direct Mail, and raw Tasks remain absent until their own delegated contracts exist.
+            Authoritative Service work, Client Requests, and applicable Managed Lead follow-up across your exact active
+            assignments. External dependencies, financial details, Direct Mail, and raw Tasks remain absent.
           </p>
-          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="Managed relationships evaluated" value={String(portfolio.evaluatedRelationshipCount)} />
             <Metric label="Service queues evaluated" value={String(portfolio.evaluatedServiceQueueCount)} />
-            <Metric label="Visible evidence" value={portfolio.isTruncated || requestMetadata.isTruncated ? `${portfolio.items.length + requestItems.length}+` : String(portfolio.items.length + requestItems.length)} />
+            <Metric label="Sales attention" value={leadPortfolio.isApplicable ? `${leadPortfolio.evaluatedLeadCount} leads` : "Not applicable"} />
+            <Metric label="Visible evidence" value={anyTruncated ? `${visibleEvidenceCount}+` : String(visibleEvidenceCount)} />
           </div>
         </section>
 
@@ -124,10 +170,12 @@ export default async function ManagedPortfolioPage({
               Review individual Client workspaces before relying on an empty section.
             </p>
           </section>
-        ) : portfolio.items.length === 0 && requestItems.length === 0 && portfolio.evaluatedRelationshipCount > 0 ? (
+        ) : visibleEvidenceCount === 0 && (
+          portfolio.evaluatedRelationshipCount > 0 || leadPortfolio.isApplicable
+        ) ? (
           <section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
             <h2 className="text-xl font-black">No assigned managed Clients need attention</h2>
-            <p className="mt-1 text-sm">Every authorized relationship and supported Service and Client Request queue in this complete window was evaluated.</p>
+            <p className="mt-1 text-sm">Every authorized relationship and supported Service, Client Request, and applicable Sales queue in this complete window was evaluated.</p>
           </section>
         ) : null}
 
@@ -138,11 +186,19 @@ export default async function ManagedPortfolioPage({
           responsibility: selectedResponsibility,
           service: selectedService,
           status: selectedStatus,
+          leadStage: selectedLeadStage,
+          leadSource: selectedLeadSource,
+          followUpStatus: selectedFollowUpStatus,
         }} />
 
         <div className="mt-5 grid gap-5">
           <ClientRequestSection title="Waiting on Client" rows={filteredRequests.filter((item) => item.queue === "waiting_on_client")} filtered={filteredRequests.length !== requestItems.length} />
           <ClientRequestSection title="Human Review Required" rows={filteredRequests.filter((item) => item.queue === "human_review_required")} filtered={filteredRequests.length !== requestItems.length} />
+          <ManagedLeadPortfolioSection
+            portfolio={leadPortfolio}
+            items={filteredLeads}
+            filtered={filteredLeads.length !== leadPortfolio.items.length}
+          />
           <UnsupportedQueue title="Waiting on External Party" detail="No authoritative external-dependency evidence is implemented in this portfolio yet." />
           {(["human_action_required", "upcoming", "recently_completed"] as const).map((queue) => (
             <PortfolioSection
@@ -255,6 +311,9 @@ function PortfolioFilters({ options, selected }: {
     ["responsibility", "Responsibility", options.responsibilities],
     ["service", "Service", options.services],
     ["status", "Status", options.statuses],
+    ["leadStage", "Lead stage", options.leadStages],
+    ["leadSource", "Lead source", options.leadSources],
+    ["followUpStatus", "Follow-up status", options.followUpStatuses],
   ] as const;
   return (
     <form method="get" className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
