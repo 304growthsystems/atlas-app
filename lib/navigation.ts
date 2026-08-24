@@ -8,6 +8,7 @@ export interface NavigationItem {
 
 export const navigationItems = [
   { label: "Dashboard", href: "/dashboard" },
+  { label: "Home", href: "/client-home" },
   { label: "Clients", href: "/clients" },
   { label: "Services", href: "/services" },
   { label: "Campaigns", href: "/campaigns" },
@@ -43,6 +44,9 @@ export function navigationItemsForRole(
           && ["administrator", "sales_manager", "salesperson", "designer", "finance"].includes(role);
       }
       return item.href === "/dashboard";
+    }
+    if (item.href === "/client-home") {
+      return role === "owner" || role === "administrator";
     }
     if (DIRECT_MAIL_DESTINATIONS.has(item.href) && !moduleAccess.directMail) {
       return false;

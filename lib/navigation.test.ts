@@ -55,7 +55,7 @@ describe("role-aware workspace navigation", () => {
     }).map((item) => item.href);
 
     expect(visibleHrefs).toEqual([
-      "/dashboard", "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
+      "/dashboard", "/client-home", "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
       "/organizations/settings",
     ]);
   });
@@ -85,6 +85,19 @@ describe("role-aware workspace navigation", () => {
         (item) => item.href === "/organizations/settings",
       )).toBe(false);
     },
+  );
+
+  it.each(["owner", "administrator"])("shows Client Home in direct context for %s", (role) => {
+    expect(navigationItemsForRole(role, enabled)).toContainEqual({
+      label: "Home", href: "/client-home",
+    });
+  });
+
+  it.each(["sales_manager", "salesperson", "finance", "designer", "advertiser"])(
+    "hides Client Home from direct %s",
+    (role) => expect(navigationItemsForRole(role, enabled).some(
+      (item) => item.href === "/client-home",
+    )).toBe(false),
   );
 
   it.each(["owner", "administrator"])(

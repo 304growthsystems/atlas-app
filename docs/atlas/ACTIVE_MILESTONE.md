@@ -1,36 +1,34 @@
-# Active Milestone: Client Service Reporting V1
+# Active Milestone: Simple Client Home V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Give authorized 304 operators a trustworthy Client-local Service report workflow and give Client
-Owners or Administrators finalized, immutable reports without exposing provider-private operations.
+Give Client Organization Owners and Administrators one plain-language home for attention,
+304-managed work, recent completion evidence, and the latest finalized Service report.
 
 ## Decision
 
-Reporting is a PostgreSQL-owned bounded projection and immutable snapshot aggregate. A delegated
-operator needs a current relationship and assignment, Client Operations entitlement, and all of
-`reporting`, `client_core`, `service_delivery`, and `client_requests`. Direct Client actors can read
-finalized snapshots only and cannot preview or finalize.
+Client Home is selected-Organization-wide because one Client Organization may contain several
+Client records. It is direct-context only: any managed-assignment marker and every role other than
+Owner or Administrator is denied. One bounded PostgreSQL projection derives Client attention,
+scoped provider work, recent completions, and the latest immutable finalized report.
 
-The operator selects one Client Service and a Client-local window of at most 366 days, reviews
-derived Service occurrence and standard Playbook-linked Request evidence, and supplies a normalized
-summary and priorities. Restricted Requests are omitted. Finalization re-derives and locks the
-authoritative source, refuses incomplete or truncated evaluation, and stores one immutable snapshot.
-Corrections append a superseding revision. Exact replay, changed-replay conflict, stale revision,
-and concurrent one-winner behavior remain database-owned.
+“304 is working on” requires current relationship and assignment evidence plus the applicable
+managed scope and is deduplicated across operators. Restricted Request content is generic. Provider
+names, individual operators, Tasks, financials, Direct Mail, internal statuses, identifiers, and
+arbitrary operational notes remain absent. Client-local timezone and source completeness are
+explicit; an empty or healthy statement appears only after complete untruncated evaluation.
 
 ## Acceptance
 
-The database contract passed a clean Supabase reset, 46 focused pgTAP assertions, and a dedicated
-concurrency harness covering one winner, stale loser, exact replay, changed replay, loser residue,
-and cleanup. The application adds strict opaque DTO parsing, safe action redaction, pending and
-same-tick locks, provider preview/finalize controls, finalized-only Client presentation, mobile-safe
-cards, and print-safe finalized reports. Focused Vitest, TypeScript, ESLint, and `git diff --check`
-complete the committed checkpoint.
+The milestone passed a full local migration reset, 20 focused pgTAP assertions, 75 focused Vitest
+tests, TypeScript, scoped ESLint, and `git diff --check`. Coverage proves direct role isolation,
+managed-context denial, wrong-Organization denial, relationship/scope gating, assignment
+deduplication, restricted Request redaction, finalized-only report selection, timezone failure,
+truncation, complete zero semantics, strict DTO parsing, safe presentation, and navigation gating.
 
 ## Next
 
-Build Simple Client Home V1 as a direct Owner/Admin-only Organization projection over complete,
-plain-language Request, managed work, recent completion, and latest finalized-report evidence.
+Build Managed Lead Intake and Follow-Up V1 behind the existing managed `sales` scope with explicit
+assignment, durable contact-attempt evidence, bounded attention, replay safety, and no public intake.

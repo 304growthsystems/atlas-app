@@ -91,8 +91,9 @@
 ## Recommended next
 
 Client Service Reporting V1 is complete from authoritative bounded Service, occurrence, Request,
-and Playbook application evidence. Next, build Simple Client Home V1 as a direct Client Owner/Admin
-projection with complete-window semantics and finalized reports only.
+and Playbook application evidence. Simple Client Home V1 is also complete as a direct Client
+Owner/Admin projection with complete-window semantics and finalized reports only. Next, add managed
+lead intake and follow-up behind explicit Sales delegation without creating a public ingestion path.
 
 ## Later, not implied by the active milestone
 

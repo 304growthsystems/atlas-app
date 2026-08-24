@@ -4,6 +4,14 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-23: Client Home is a complete direct-client projection
+
+Client Home is selected-Organization-wide and limited to direct Owners and Administrators. It uses
+one bounded database projection rather than composing provider work in the browser. Claims that 304
+is working on an item require active relationship, assignment, and scope evidence. Empty or healthy
+language requires complete, untruncated Client-local evaluation. The latest report means the latest
+immutable finalized snapshot; drafts and live preview never appear.
+
 ## 2026-08-23: Client Service reports are immutable bounded evidence
 
 Client Service Reporting derives live preview facts in PostgreSQL and persists only finalized

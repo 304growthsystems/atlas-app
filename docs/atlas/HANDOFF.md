@@ -452,3 +452,18 @@ and the dedicated concurrency harness.
 The next starting point is Simple Client Home V1. It must be selected-Organization-wide,
 direct Owner/Admin-only, plain-language, complete before healthy claims, and backed only by
 authoritative Request, managed-work, recent-completion, and finalized-report evidence.
+
+Simple Client Home V1 is complete as one selected-Organization-wide PostgreSQL projection and a
+direct Client Owner/Admin-only browser destination. It presents Client attention, work that 304 is
+authoritatively assigned to perform, recent completion evidence, and the latest immutable finalized
+Service report. Managed contexts and all other roles are denied.
+
+Provider-work language requires current relationship and assignment evidence plus the applicable
+scope and is deduplicated across operators. Restricted Request content is generic. Provider-private
+names, individual operators, Tasks, financials, Direct Mail, internal statuses, raw identifiers,
+and arbitrary operational notes remain absent. Client-local timezone, source count, truncation, and
+completion are explicit, so no healthy statement is inferred from unavailable or partial evidence.
+
+Client Home validation passed a full migration reset, 20 pgTAP assertions, 75 focused Vitest tests,
+TypeScript, scoped ESLint, and `git diff --check`. The next starting point is Managed Lead Intake and
+Follow-Up V1 behind current delegated Sales authority; no unauthenticated public intake is implied.

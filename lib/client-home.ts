@@ -1,0 +1,161 @@
+import "server-only";
+
+import { getCurrentContext } from "@/lib/auth";
+import { ApplicationQueryError, requireQueryArrayData } from "@/lib/query";
+import { hasExactOwnDataKeys } from "@/lib/validation";
+
+const ROW_KEYS = [
+  "section_code", "reason_code", "client_name", "service_name",
+  "headline_text", "detail_text", "relevant_on", "operator_summary_text",
+  "operator_priorities_text", "organization_timezone",
+  "evaluated_source_count", "is_truncated", "evaluation_complete",
+] as const;
+const SECTIONS = [
+  "needs_attention", "provider_work", "recently_completed", "latest_report",
+] as const;
+const REASONS = [
+  "client_request_waiting", "scheduled_service", "response_under_review",
+  "service_completed", "request_completed", "finalized_service_report",
+] as const;
+const UNSAFE_TEXT = /[<>\u0000-\u001f\u007f-\u009f]|\p{Cf}/u;
+const UUID_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
+const INTERNAL_TEXT = /(?:msp1_|org1_|[0-9a-f]{64}|organization_id|membership_id|relationship_id|assignment_id|operation_id|storage\/|direct mail|task)/iu;
+const SECRET_TEXT = /(?:password|passwd|api[ _-]?key|access[ _-]?token|secret|bearer)\s*[:=]/iu;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export type ClientHomeSection = typeof SECTIONS[number];
+export type ClientHomeReason = typeof REASONS[number];
+export type ClientHomeItem = {
+  section: ClientHomeSection;
+  reason: ClientHomeReason;
+  clientName: string;
+  serviceName: string | null;
+  headline: string;
+  detail: string;
+  relevantOn: string | null;
+  operatorSummary: string | null;
+  operatorPriorities: string | null;
+};
+export type ClientHomeEvaluation = {
+  organizationTimezone: string | null;
+  evaluatedSourceCount: number;
+  isTruncated: boolean;
+  evaluationComplete: boolean;
+};
+
+const evaluations = new WeakMap<ClientHomeItem[], ClientHomeEvaluation>();
+
+function fail(): never {
+  throw new ApplicationQueryError("Client Home");
+}
+
+function safeText(value: unknown, maximum: number): value is string {
+  return typeof value === "string"
+    && value === value.normalize("NFKC").trim()
+    && [...value].length >= 1 && [...value].length <= maximum
+    && !UNSAFE_TEXT.test(value) && !UUID_TEXT.test(value)
+    && !INTERNAL_TEXT.test(value) && !SECRET_TEXT.test(value);
+}
+
+function nullableSafeText(value: unknown, maximum: number): value is string | null {
+  return value === null || safeText(value, maximum);
+}
+
+function canonicalDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = DATE.exec(value);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(0, 0, 0, 0);
+  return year >= 1 && date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function validTimezone(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 1 || value.length > 100) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value }).format(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) fail();
+  const context = await getCurrentContext().catch(fail);
+  const rows = requireQueryArrayData(
+    "Client Home",
+    await (context.supabase as unknown as {
+      rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{
+        data: unknown; error: unknown;
+      }>;
+    }).rpc("get_client_home", { p_org_id: context.organizationId, p_limit: limit }),
+    limit,
+  );
+
+  const metadataState: { value: ClientHomeEvaluation | null } = { value: null };
+  const items = rows.flatMap((raw) => {
+    if (!hasExactOwnDataKeys(raw, ROW_KEYS)
+      || !Number.isInteger(raw.evaluated_source_count)
+      || (raw.evaluated_source_count as number) < 0
+      || typeof raw.is_truncated !== "boolean"
+      || raw.is_truncated !== ((raw.evaluated_source_count as number) > limit)
+      || typeof raw.evaluation_complete !== "boolean"
+      || raw.evaluation_complete !== (raw.organization_timezone !== null && !raw.is_truncated)
+      || raw.organization_timezone !== null && !validTimezone(raw.organization_timezone)) fail();
+
+    const rowMetadata = {
+      organizationTimezone: raw.organization_timezone as string | null,
+      evaluatedSourceCount: raw.evaluated_source_count as number,
+      isTruncated: raw.is_truncated,
+      evaluationComplete: raw.evaluation_complete,
+    };
+    if (metadataState.value
+      && JSON.stringify(metadataState.value) !== JSON.stringify(rowMetadata)) fail();
+    metadataState.value = rowMetadata;
+
+    if (raw.section_code === null) {
+      if (rows.length !== 1 || raw.evaluated_source_count !== 0
+        || ROW_KEYS.slice(1, 9).some((key) => raw[key] !== null)) fail();
+      return [];
+    }
+    if (typeof raw.section_code !== "string" || !SECTIONS.includes(raw.section_code as ClientHomeSection)
+      || typeof raw.reason_code !== "string" || !REASONS.includes(raw.reason_code as ClientHomeReason)
+      || !safeText(raw.client_name, 160) || !nullableSafeText(raw.service_name, 160)
+      || !safeText(raw.headline_text, 240) || !safeText(raw.detail_text, 300)
+      || raw.relevant_on !== null && !canonicalDate(raw.relevant_on)
+      || !nullableSafeText(raw.operator_summary_text, 1000)
+      || !nullableSafeText(raw.operator_priorities_text, 1000)) fail();
+    const report = raw.section_code === "latest_report";
+    if (report !== (raw.reason_code === "finalized_service_report")
+      || report !== (raw.operator_summary_text !== null)
+      || report !== (raw.operator_priorities_text !== null)) fail();
+    return [{
+      section: raw.section_code as ClientHomeSection,
+      reason: raw.reason_code as ClientHomeReason,
+      clientName: raw.client_name,
+      serviceName: raw.service_name,
+      headline: raw.headline_text,
+      detail: raw.detail_text,
+      relevantOn: raw.relevant_on,
+      operatorSummary: raw.operator_summary_text,
+      operatorPriorities: raw.operator_priorities_text,
+    }];
+  });
+  const evaluation = metadataState.value;
+  if (!evaluation || evaluation.evaluatedSourceCount < items.length) fail();
+  evaluations.set(items, evaluation);
+  return items;
+}
+
+export function clientHomeEvaluation(items: ClientHomeItem[]): ClientHomeEvaluation {
+  return evaluations.get(items) ?? {
+    organizationTimezone: null,
+    evaluatedSourceCount: items.length,
+    isTruncated: false,
+    evaluationComplete: false,
+  };
+}
