@@ -350,7 +350,8 @@ function setupFixture(): void {
     ) values (
       '${SERVICE_OCCURRENCE_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
       '${SERVICE_OBLIGATION_ID}'::uuid, '${CLIENT_SERVICE_ID}'::uuid,
-      current_date - 1, 'open', 'continuity_review',
+      (statement_timestamp() at time zone 'America/New_York')::date - 1,
+      'open', 'continuity_review',
       'Complete continuity operations review', 'weekly', current_date - 8
     );
     insert into public.organization_direct_mail_entitlements(organization_id, enabled)
@@ -470,7 +471,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
     const continuityWorkItems = operatorPage.getByRole("listitem")
       .filter({ hasText: "Complete continuity operations review" })
       .filter({ hasText: MANAGED_CLIENT.clientName });
-    await expect(continuityWorkItems).toHaveCount(2);
+    await expect(continuityWorkItems).toHaveCount(1);
     const continuityWork = continuityWorkItems.first();
     await expect(continuityWork).toBeVisible();
     await expect(continuityWork.getByText(MANAGED_CLIENT.name, { exact: true })).toBeVisible();

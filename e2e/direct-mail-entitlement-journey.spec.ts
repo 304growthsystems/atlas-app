@@ -106,9 +106,9 @@ test("selected Organization controls private Direct Mail discovery and routes", 
 
   const generalNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   for (const label of ["Campaigns", "Advertisers", "Sales Pipeline", "Artwork", "Payments", "Reports"]) {
-    await expect(generalNavigation.getByRole("link", { name: label })).toHaveCount(0);
+    await expect(generalNavigation.getByRole("link", { name: label, exact: true })).toHaveCount(0);
   }
-  for (const label of ["Clients", "Tasks"]) {
+  for (const label of ["Home", "Service Reports", "Clients", "Tasks"]) {
     await expect(generalNavigation.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(generalNavigation.getByRole("link", { name: "Services" })).toHaveCount(0);

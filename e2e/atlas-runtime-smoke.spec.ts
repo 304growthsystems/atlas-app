@@ -4,6 +4,8 @@ const OWNER_EMAIL = "owner@example.com";
 const OWNER_PASSWORD = "AtlasDev123!";
 const ROUTES = [
   { path: "/dashboard", heading: "Operations Command Center", extraCheck: "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now." },
+  { path: "/client-home", heading: "Welcome to 304 Growth Systems", extraCheck: "A plain-language view of what needs attention, what is moving, and what was completed." },
+  { path: "/client-service-reports", heading: "Client Service Reports" },
   { path: "/clients", heading: "Clients", extraCheck: "Client directory" },
   { path: "/services", heading: "Service Catalog", extraCheck: "What your Organization offers" },
   { path: "/advertisers", heading: "Advertisers" },
@@ -83,13 +85,13 @@ test("authenticated owner can reach the core workspace routes", async ({ page })
 
   const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(primaryNav).toBeVisible();
-  for (const linkName of ["Dashboard", "Clients", "Services", "Advertisers", "Campaigns", "Artwork", "Payments", "Tasks", "Reports"]) {
+  for (const linkName of ["Dashboard", "Home", "Service Reports", "Clients", "Services", "Advertisers", "Campaigns", "Artwork", "Payments", "Tasks", "Reports"]) {
     await expect(primaryNav.getByRole("link", { name: linkName, exact: true })).toBeVisible();
   }
 
   for (const route of ROUTES) {
     await page.goto(route.path);
-    await expect(page.locator("header").getByRole("heading", { name: route.heading })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("heading", { level: 1, name: route.heading }).first()).toBeVisible();
     if ("extraCheck" in route) {
       await expect(page.getByText(route.extraCheck)).toBeVisible();
     }
