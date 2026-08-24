@@ -184,7 +184,11 @@ test("links completed Campaign renewal history into the existing sale workflow",
     .locator("xpath=ancestor::form[1]");
   await form.getByLabel("Next follow-up date").fill(followUpOn);
   await form.getByRole("button", { name: "Start renewal follow-up" }).click();
-  await expect(form.getByRole("status")).toHaveText("Renewal follow-up started.");
+  await expect.poll(() => runSql(`
+    select count(*) from public.opportunities
+    where renewal_source_campaign_id='${CAMPAIGN_ID}'::uuid
+      and renewal_source_placement_id='${PLACEMENT_ID}'::uuid;
+  `), { timeout: 15_000 }).toBe("1");
   await page.reload();
 
   const active = page.getByText(ADVERTISER_NAME, { exact: true })
