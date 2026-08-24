@@ -1,38 +1,42 @@
-# Active Milestone: Managed Lead Detail and Attempt Timeline V1
+# Active Milestone: General Sales Opportunities V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Give authorized 304 operators and direct Client Owners/Administrators one exact lead workspace that
-shows authoritative lead state and immutable contact-attempt history without creating a duplicate
-event log or exposing provider-private evidence.
+Give direct Atlas Sales teams and authorized 304 managed operators one general commercial pipeline
+from New through Qualified, Proposal, Decision, Won, or Lost without requiring or modifying private
+Direct Mail production.
 
 ## Decision
 
-One actor-bound opaque lead key resolves an exact selected-Organization read in PostgreSQL. Managed
-provider readers require the current relationship, individual assignment, Sales scope, eligible
-effective role, and assigned-lead authority. Direct Client Owners and Administrators may read their
-own Organization's safe projection; other Client roles are denied. Portfolio entry atomically
-selects the exact managed Client and preserves the validated key in the detail destination.
+The legacy `public.opportunities` aggregate is structurally Direct Mail-specific: it requires an
+Advertiser, carries Campaign/Placement lifecycle stages, and becomes Won through paid production
+confirmation. General Sales therefore uses one new `general_sales_opportunities` aggregate rather
+than widening accepted Direct Mail history or creating a projection that misstates those semantics.
 
-The timeline is newest-first immutable contact-attempt evidence, bounded to at most 100 rows. Client
-output removes provider context, attempt summaries, and individual operator attribution. Provider
-output retains safe working evidence. Timestamps use the Client Organization timezone; an invalid or
-unconfirmed timezone and truncation both prevent complete-history semantics.
+Every active general Opportunity has one currently eligible Sales owner, a canonical next action,
+and an authoritative due timestamp. Won and Lost are terminal. Optional estimated value is stored
+as bounded integer minor units with the selected Organization currency. Service interests are
+validated same-Organization Active Service context only and create no delivery state.
 
-No source-submission identity exists in the accepted manual lead aggregate. Atlas therefore does not
-deduplicate by name, email, phone, or free text. Existing command operation replay remains exact and
-conflicting payload replay remains rejected; a trusted-source dedup contract is parked with the
-Sites Studio integration boundary.
+Direct authority requires the active selected Organization and an eligible Sales role. Managed
+authority additionally requires the current active provider relationship, individual assignment,
+Sales scope on both, archived execution lineage, and effective Sales role. Browser reads and
+commands use actor-bound opaque keys, immutable events, exact operation replay, stale versions,
+database financial projection, and safe failures.
 
 ## Acceptance
 
-A clean Supabase reset applies the detail migration. Focused coverage passes 26 pgTAP assertions and
-33 application tests across exact route loading, strict DTO parsing, provider and Client projection,
-workspace navigation, stale/error coarsening, and pending/double-submit behavior.
+A clean Supabase reset applies the migration. Focused validation passes 63 pgTAP assertions and 108
+application tests across database authority, Direct Mail-disabled access, owner and Service
+selection, stage and terminal rules, replay/stale behavior, strict DTOs, redaction, navigation,
+and pending/double-submit locks. A dedicated two-session concurrency harness proves terminal race
+serialization, stale-loser cleanup, and exact replay. Chromium proves the full Won/Lost journey in a
+Direct Mail-disabled Organization. TypeScript, scoped ESLint, and `git diff --check` also pass.
 
 ## Next
 
-Do not force conversion into Direct Mail Opportunities. Resolve the general Sales Opportunity and
-lead-to-Service reporting lineage decisions before implementing conversion or report snapshots.
+Implement explicit one-time conversion from a Qualified managed Lead into this aggregate. Conversion
+must be atomic, replay-safe, concurrency-tested, preserve Lead history, transition the Lead to a new
+terminal Converted state, and create no Direct Mail record.

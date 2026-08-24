@@ -16,6 +16,7 @@
     "test:concurrency:service-catalog": "node scripts/service-catalog-concurrency-harness.mjs",
     "test:concurrency:managed-service": "node scripts/managed-service-control-plane-concurrency-harness.mjs",
     "test:concurrency:client-request": "node scripts/client-request-concurrency-harness.mjs",
+    "test:concurrency:general-sales": "node scripts/general-sales-opportunity-concurrency-harness.mjs",
     "test:acceptance": "node --env-file=.env.local scripts/local-browser-acceptance.mjs",
     "test:smoke": "playwright test --project=chromium e2e/atlas-runtime-smoke.spec.ts"
   },

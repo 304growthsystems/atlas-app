@@ -5,6 +5,15 @@ transcript or duplicate changelog.
 
 ## Current state
 
+- Active branch: `feature/sales-core-and-web-intake` in the dedicated
+  `atlas-managed-service-platform` worktree.
+- Sprint baseline: `79a35774402171002a41e072f0eba0c7fabb27fe`.
+- Current milestone: General Sales Opportunities V1, completed by the commit containing this
+  handoff.
+- Next milestone: explicit Qualified managed Lead to general Opportunity conversion with a
+  dedicated concurrency suite.
+- Push status: no push is authorized by this sprint.
+
 - Active branch: `feature/client-collaboration-and-sales` in the dedicated
   `atlas-managed-service-platform` worktree.
 - Sprint baseline: `4133bfb8d7eadc043361c464e7b6629f76697f43`.
@@ -534,3 +543,15 @@ journeys with disposable cleanup. The next starting point is Managed Lead Portfo
 The existing Direct Mail Opportunity aggregate remains structurally incompatible with general
 managed sales; conversion needs a separately decided general Opportunity boundary rather than a
 forced Advertiser or postcard record.
+
+General Sales Opportunities V1 resolves that boundary with a new selected-Organization aggregate,
+leaving legacy Direct Mail Opportunities unchanged. Direct Sales roles and currently authorized
+managed Sales operators receive strict opaque projections, eligible owner/Client/Service choices,
+required next-action evidence, bounded commercial value, exact replay, stale versions, immutable
+events, and terminal Won/Lost history. Service interests create no operational Service state.
+
+Focused validation passed a clean reset, 63 pgTAP assertions, 108 application tests, a dedicated
+two-session terminal concurrency race, a real Chromium Won/Lost lifecycle outside Direct Mail,
+TypeScript, scoped ESLint, and `git diff --check`. The next implementation is one-time atomic
+Qualified Lead conversion. Do not close a Lead as `closed_won` for conversion; add an explicit
+terminal Converted state and preserve all contact-attempt evidence.

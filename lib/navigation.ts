@@ -11,6 +11,7 @@ export const navigationItems = [
   { label: "Home", href: "/client-home" },
   { label: "Service Reports", href: "/client-service-reports" },
   { label: "Managed Leads", href: "/managed-leads" },
+  { label: "Sales Opportunities", href: "/sales-opportunities" },
   { label: "Clients", href: "/clients" },
   { label: "Services", href: "/services" },
   { label: "Campaigns", href: "/campaigns" },
@@ -46,6 +47,10 @@ export function navigationItemsForRole(
         return managedContext.scopes.includes("sales")
           && ["administrator", "sales_manager", "salesperson"].includes(role);
       }
+      if (item.href === "/sales-opportunities") {
+        return managedContext.scopes.includes("sales")
+          && ["administrator", "sales_manager", "salesperson"].includes(role);
+      }
       if (item.href === "/clients") {
         return managedContext.scopes.includes("client_core")
           && ["administrator", "sales_manager", "salesperson", "finance"].includes(role);
@@ -65,6 +70,9 @@ export function navigationItemsForRole(
         && (role === "owner" || role === "administrator");
     }
     if (item.href === "/managed-leads") return false;
+    if (item.href === "/sales-opportunities") {
+      return ["owner", "administrator", "sales_manager", "salesperson"].includes(role);
+    }
     if (DIRECT_MAIL_DESTINATIONS.has(item.href) && !moduleAccess.directMail) {
       return false;
     }

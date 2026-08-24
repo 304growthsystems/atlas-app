@@ -429,3 +429,22 @@ The projection computes 30- or 90-day windows in the confirmed selected Organiza
 returns at most 50 newest events. Truncation is incomplete by definition. Missing timezone
 authority returns an incomplete sentinel rather than an empty-history claim. Only a complete,
 untruncated zero-row evaluation may say no supported activity was recorded.
+
+## 2026-08-24: General Sales is separate from Direct Mail production
+
+The accepted legacy Opportunity aggregate is structurally Direct Mail-specific because Advertiser,
+Campaign, Placement, reservation, production, and payment-confirmation semantics determine its
+lifecycle. General Sales uses one separate `general_sales_opportunities` aggregate with New,
+Qualified, Proposal, Decision, Won, and Lost stages. The legacy table and enum remain unchanged;
+any future compatibility is an explicit link, never implicit stage or financial synchronization.
+
+Every active general Opportunity requires one currently eligible owner, a canonical next action,
+and a due timestamp. Won and Lost are terminal. Service interests are same-Organization Active
+Service context and do not create Client Services or delivery work. Estimated value is optional
+integer minor-unit evidence paired with the selected Organization currency and projected only by
+PostgreSQL to authorized Sales readers.
+
+Direct access follows selected-Organization Sales authority. Delegated access also requires current
+provider Membership, relationship, individual assignment, Sales scope on both, archived execution
+lineage, and effective Sales role. Immutable events and operation evidence preserve exact replay;
+actor-bound opaque references are revalidated on every read and mutation.

@@ -96,6 +96,9 @@
 - Managed Lead Detail and Attempt Timeline V1 with exact actor-bound lookup, immutable bounded
   history, provider and direct Client role projections, Client-local timestamps, provider-note
   redaction, and immediate assignment revocation.
+- General Sales Opportunities V1 with a Direct Mail-independent aggregate, required eligible owner
+  and active next action, terminal Won/Lost lifecycle, optional currency-bound value, same-tenant
+  Service interests, direct and delegated Sales authority, immutable events, and exact replay.
 
 ## Recommended next
 
@@ -123,6 +126,10 @@ authoritatively decided.
 Managed Lead Detail and Attempt Timeline V1 is complete. The next autonomous starting point is the
 general Sales Opportunity decision plus lead-to-Service lineage. Until those are approved, do not
 force managed leads into Direct Mail or repeat Organization-wide lead totals on every Service report.
+
+General Sales Opportunities V1 is complete. Next, convert a Qualified managed Lead exactly once in
+one transaction, preserving Lead evidence while creating one correlated general Opportunity and no
+Direct Mail state. Follow with portfolio integration only after conversion concurrency is proven.
 
 ## Later, not implied by the active milestone
 

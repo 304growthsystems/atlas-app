@@ -5,6 +5,18 @@ import { navigationItemsForRole } from "./navigation";
 describe("role-aware workspace navigation", () => {
   const enabled = { clientOperations: true, directMail: true };
 
+  it("exposes general Sales independently from Direct Mail", () => {
+    const disabled = { clientOperations: true, directMail: false };
+    for (const role of ["owner", "administrator", "sales_manager", "salesperson"]) {
+      expect(navigationItemsForRole(role, disabled)).toContainEqual({
+        label: "Sales Opportunities", href: "/sales-opportunities",
+      });
+    }
+    expect(navigationItemsForRole("finance", disabled).some(
+      (item) => item.href === "/sales-opportunities",
+    )).toBe(false);
+  });
+
   it.each(["owner", "administrator", "sales_manager", "salesperson", "finance"])(
     "includes Clients for %s",
     (role) => {
@@ -55,7 +67,8 @@ describe("role-aware workspace navigation", () => {
     }).map((item) => item.href);
 
     expect(visibleHrefs).toEqual([
-      "/dashboard", "/client-home", "/client-service-reports", "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
+      "/dashboard", "/client-home", "/client-service-reports", "/sales-opportunities",
+      "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
       "/organizations/settings",
     ]);
   });
@@ -148,6 +161,7 @@ describe("role-aware workspace navigation", () => {
     expect(navigationItemsForRole("administrator", enabled, managedContext)).toEqual([
       { label: "Dashboard", href: "/dashboard" },
       { label: "Managed Leads", href: "/managed-leads" },
+      { label: "Sales Opportunities", href: "/sales-opportunities" },
       { label: "Clients", href: "/clients" },
       { label: "Services", href: "/services" },
     ]);

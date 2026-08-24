@@ -9,6 +9,10 @@ const GENERAL_ORGANIZATION_ID = "fcd00000-0000-4000-8000-000000000001";
 const GENERAL_MEMBERSHIP_ID = "fce00000-0000-4000-8000-000000000001";
 const GENERAL_CLIENT_ID = "fcf00000-0000-4000-8000-000000000001";
 const GENERAL_CLIENT_NAME = "Core Only Client";
+const GENERAL_SERVICE_ID = "fcf10000-0000-4000-8000-000000000001";
+const GENERAL_SERVICE_NAME = "Growth Advisory";
+const GENERAL_ADDITIONAL_SERVICE_ID = "fcf10000-0000-4000-8000-000000000002";
+const GENERAL_ADDITIONAL_SERVICE_NAME = "Website Optimization";
 
 function runSql(sql: string): string {
   const result = spawnSync("docker", [
@@ -23,16 +27,34 @@ function runSql(sql: string): string {
 
 const cleanupSql = `
   begin;
+  set local session_replication_role=replica;
   update public.profiles as profile
   set active_organization_id=primary_organization.id
   from public.organizations as primary_organization
   join auth.users as actor on actor.email='${OWNER_EMAIL}'
   where profile.id=actor.id
     and primary_organization.name='${PRIMARY_ORGANIZATION_NAME}';
+  delete from public.general_sales_opportunity_operations
+  where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+  delete from public.general_sales_opportunity_events
+  where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+  delete from public.general_sales_opportunity_service_interests
+  where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+  delete from public.general_sales_opportunities
+  where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+  delete from public.service_definitions
+  where id in (
+    '${GENERAL_SERVICE_ID}'::uuid,
+    '${GENERAL_ADDITIONAL_SERVICE_ID}'::uuid
+  );
   delete from public.clients
   where id='${GENERAL_CLIENT_ID}'::uuid;
   delete from public.organization_memberships
   where id='${GENERAL_MEMBERSHIP_ID}'::uuid;
+  delete from public.organization_direct_mail_entitlements
+  where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+  delete from public.organization_client_operations_entitlements
+  where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
   delete from public.organizations
   where id='${GENERAL_ORGANIZATION_ID}'::uuid;
   commit;
@@ -72,6 +94,19 @@ test.beforeAll(() => {
         '${GENERAL_CLIENT_NAME}', 'core only client', 'active',
         '${GENERAL_MEMBERSHIP_ID}'::uuid
       );
+      insert into public.service_definitions(
+        id, organization_id, code, name, description, status
+      ) values (
+        '${GENERAL_SERVICE_ID}'::uuid,
+        '${GENERAL_ORGANIZATION_ID}'::uuid,
+        'growth_advisory', '${GENERAL_SERVICE_NAME}',
+        'General sales browser acceptance Service.', 'active'
+      ), (
+        '${GENERAL_ADDITIONAL_SERVICE_ID}'::uuid,
+        '${GENERAL_ORGANIZATION_ID}'::uuid,
+        'website_optimization', '${GENERAL_ADDITIONAL_SERVICE_NAME}',
+        'Additional general sales browser acceptance Service.', 'active'
+      );
     end
     $fixture$;
   `);
@@ -108,7 +143,7 @@ test("selected Organization controls private Direct Mail discovery and routes", 
   for (const label of ["Campaigns", "Advertisers", "Sales Pipeline", "Artwork", "Payments", "Reports"]) {
     await expect(generalNavigation.getByRole("link", { name: label, exact: true })).toHaveCount(0);
   }
-  for (const label of ["Home", "Clients", "Tasks"]) {
+  for (const label of ["Home", "Clients", "Sales Opportunities", "Tasks"]) {
     await expect(generalNavigation.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   for (const label of ["Service Reports", "Services"]) {
@@ -127,6 +162,81 @@ test("selected Organization controls private Direct Mail discovery and routes", 
   await expect(page.getByRole("heading", { name: "Locations" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Services" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Guide Service onboarding" })).toHaveCount(0);
+
+  await generalNavigation.getByRole("link", { name: "Sales Opportunities" }).click();
+  await expect(page).toHaveURL(/\/sales-opportunities$/);
+  await expect(page.getByRole("heading", { level: 1, name: /Every open deal/i })).toBeVisible();
+
+  const createForm = page.getByRole("heading", { name: "Create an Opportunity" }).locator("..");
+  await createForm.getByLabel("Opportunity title").fill("Core Client Expansion");
+  await createForm.getByLabel("Existing Client (optional)").selectOption({ label: GENERAL_CLIENT_NAME });
+  await createForm.getByLabel("Sales owner").selectOption({ index: 1 });
+  await createForm.getByLabel("Next action").fill("Run discovery workshop");
+  await createForm.getByLabel("Due date and time (UTC)").fill("2099-08-25T14:00");
+  await createForm.getByLabel("Primary Service interest (optional)").selectOption({ label: GENERAL_SERVICE_NAME });
+  await createForm.getByLabel("Additional Service interests").selectOption({ label: GENERAL_ADDITIONAL_SERVICE_NAME });
+  await createForm.getByLabel("Estimated value (minor units)").fill("250000");
+  await createForm.getByLabel("Currency").fill("USD");
+  await createForm.getByRole("button", { name: "Create Opportunity" }).click();
+  await expect(createForm.getByRole("status")).toHaveText("Opportunity saved.");
+
+  const clientOpportunity = page.getByRole("listitem").filter({ hasText: "Core Client Expansion" });
+  await expect(clientOpportunity).toContainText(GENERAL_CLIENT_NAME);
+  await expect(clientOpportunity).toContainText(GENERAL_SERVICE_NAME);
+  await expect(clientOpportunity).toContainText("USD 250000 minor units");
+
+  for (const [stage, nextAction] of [
+    ["qualified", "Prepare the proposal"],
+    ["proposal", "Present commercial terms"],
+    ["decision", "Confirm the decision"],
+  ] as const) {
+    await clientOpportunity.getByLabel("Stage").selectOption(stage);
+    await clientOpportunity.getByLabel("Owner").selectOption({ index: 1 });
+    await clientOpportunity.getByLabel("Next action").fill(nextAction);
+    await clientOpportunity.getByLabel("Due date and time (UTC)").fill("2099-08-26T15:00");
+    await clientOpportunity.getByRole("button", { name: "Advance Opportunity" }).click();
+    await expect(clientOpportunity.getByRole("status")).toHaveText("Opportunity updated.");
+    await expect(clientOpportunity).toContainText(stage, { ignoreCase: true });
+  }
+  await clientOpportunity.getByLabel("Stage").selectOption("won");
+  await clientOpportunity.getByLabel("Owner").selectOption({ index: 1 });
+  await clientOpportunity.getByRole("button", { name: "Advance Opportunity" }).click();
+  await expect(clientOpportunity).toContainText("Terminal history is read-only");
+  await expect(clientOpportunity).toContainText("won", { ignoreCase: true });
+
+  await createForm.getByLabel("Opportunity title").fill("Fictional Prospect Review");
+  await createForm.getByLabel("Prospect name (required without Client)").fill("Fictional Prospect LLC");
+  await createForm.getByLabel("Sales owner").selectOption({ index: 1 });
+  await createForm.getByLabel("Next action").fill("Qualify the request");
+  await createForm.getByLabel("Due date and time (UTC)").fill("2099-08-27T16:00");
+  await createForm.getByRole("button", { name: "Create Opportunity" }).click();
+  await expect(createForm.getByRole("status")).toHaveText("Opportunity saved.");
+  const prospectOpportunity = page.getByRole("listitem").filter({ hasText: "Fictional Prospect Review" });
+  await prospectOpportunity.getByLabel("Stage").selectOption("lost");
+  await prospectOpportunity.getByLabel("Owner").selectOption({ index: 1 });
+  await prospectOpportunity.getByRole("button", { name: "Advance Opportunity" }).click();
+  await expect(prospectOpportunity).toContainText("Terminal history is read-only");
+  await expect(prospectOpportunity).toContainText("lost", { ignoreCase: true });
+
+  expect(runSql(`
+    select count(*) from public.opportunities
+    where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+  `)).toBe("0");
+  expect(runSql(`
+    select count(*) || ':' || count(*) filter (where stage='won') || ':' ||
+      count(*) filter (where stage='lost')
+    from public.general_sales_opportunities
+    where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
+  `)).toBe("2:1:1");
+  expect(runSql(`
+    select count(*) || ':' || count(*) filter (where interest.is_primary)
+    from public.general_sales_opportunity_service_interests interest
+    join public.general_sales_opportunities opportunity
+      on opportunity.organization_id=interest.organization_id
+      and opportunity.id=interest.opportunity_id
+    where opportunity.organization_id='${GENERAL_ORGANIZATION_ID}'::uuid
+      and opportunity.title='Core Client Expansion';
+  `)).toBe("2:1");
 
   for (const path of [
     "/campaigns", "/artwork", "/payments", "/services",
