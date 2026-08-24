@@ -55,7 +55,7 @@ describe("role-aware workspace navigation", () => {
     }).map((item) => item.href);
 
     expect(visibleHrefs).toEqual([
-      "/dashboard", "/client-home", "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
+      "/dashboard", "/client-home", "/client-service-reports", "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
       "/organizations/settings",
     ]);
   });
@@ -147,9 +147,24 @@ describe("role-aware workspace navigation", () => {
     };
     expect(navigationItemsForRole("administrator", enabled, managedContext)).toEqual([
       { label: "Dashboard", href: "/dashboard" },
+      { label: "Managed Leads", href: "/managed-leads" },
       { label: "Clients", href: "/clients" },
       { label: "Services", href: "/services" },
     ]);
+  });
+
+  it("requires every Reporting source scope before exposing Service Reports", () => {
+    const base = {
+      providerName: "304 Growth Systems", clientName: "Acme Dental",
+      effectiveRole: "administrator" as const,
+    };
+    expect(navigationItemsForRole("administrator", enabled, {
+      ...base,
+      scopes: ["reporting", "client_core", "service_delivery", "client_requests"] as const,
+    })).toContainEqual({ label: "Service Reports", href: "/client-service-reports" });
+    expect(navigationItemsForRole("administrator", enabled, {
+      ...base, scopes: ["reporting", "client_core", "service_delivery"] as const,
+    }).some((item) => item.href === "/client-service-reports")).toBe(false);
   });
 
   it("does not infer managed destinations from roles, unrelated scopes, or provider modules", () => {

@@ -4,6 +4,20 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-23: Managed leads remain distinct from Direct Mail Opportunities
+
+Generic managed-service demand uses a narrow private lead aggregate. Direct Mail Opportunities
+require Advertiser and campaign-oriented commercial semantics and cannot truthfully represent every
+managed-service lead. The new aggregate is available only in current delegated Sales context, has
+an explicit assignee and durable contact attempts, and exposes no public intake endpoint.
+
+## 2026-08-23: Sites and starter packages require authoritative contracts
+
+Atlas Core does not infer Sites Studio status. The Studio currently declares itself independent and
+publishes no stable cross-product identity or event contract, so integration is parked pending an
+approved versioned boundary in both products. No 304 starter Service package is seeded until
+included services, pricing, eligibility, and approval rules are authoritative.
+
 ## 2026-08-23: Client Home is a complete direct-client projection
 
 Client Home is selected-Organization-wide and limited to direct Owners and Administrators. It uses

@@ -95,6 +95,12 @@ and Playbook application evidence. Simple Client Home V1 is also complete as a d
 Owner/Admin projection with complete-window semantics and finalized reports only. Next, add managed
 lead intake and follow-up behind explicit Sales delegation without creating a public ingestion path.
 
+Managed Lead Intake and Follow-Up V1 is complete behind explicit delegated Sales authority. Sites
+Studio integration is parked because the separate product currently forbids Core coupling and has
+no stable cross-product contract. A 304 starter package is parked until authoritative product and
+pricing rules exist. The next approved milestone should define that versioned integration boundary
+or continue Client onboarding and Service activation on Atlas-owned evidence.
+
 ## Later, not implied by the active milestone
 
 - Expand the upcoming window beyond Campaign publication dates only when an authoritative

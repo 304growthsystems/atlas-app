@@ -1,34 +1,38 @@
-# Active Milestone: Simple Client Home V1
+# Active Milestone: Managed Lead Intake and Follow-Up V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Give Client Organization Owners and Administrators one plain-language home for attention,
-304-managed work, recent completion evidence, and the latest finalized Service report.
+Give explicitly delegated 304 Sales operators a private, accountable lead intake and follow-up
+workspace without exposing a public endpoint or forcing generic managed-service leads into the
+Direct Mail Opportunity aggregate.
 
 ## Decision
 
-Client Home is selected-Organization-wide because one Client Organization may contain several
-Client records. It is direct-context only: any managed-assignment marker and every role other than
-Owner or Administrator is denied. One bounded PostgreSQL projection derives Client attention,
-scoped provider work, recent completions, and the latest immutable finalized report.
+V1 is a narrow private managed-lead aggregate because the existing Opportunity model requires an
+Advertiser and carries Direct Mail campaign, placement, value, and stage assumptions that do not
+truthfully represent general managed-service demand. Access requires an active selected managed
+relationship and assignment with `sales`, plus Administrator, Sales Manager, or Salesperson
+effective authority. Every lead has an explicit eligible provider assignee.
 
-“304 is working on” requires current relationship and assignment evidence plus the applicable
-managed scope and is deduplicated across operators. Restricted Request content is generic. Provider
-names, individual operators, Tasks, financials, Direct Mail, internal statuses, identifiers, and
-arbitrary operational notes remain absent. Client-local timezone and source completeness are
-explicit; an empty or healthy statement appears only after complete untruncated evaluation.
+Lead creation records normalized business/contact/source context and a required next follow-up
+date. Contact attempts append immutable channel, outcome, safe summary, resulting stage, and next
+follow-up evidence. Closed states have no future follow-up. The bounded read model derives overdue,
+due-today, upcoming, current, and closed urgency with explicit completeness. Commands use opaque
+keys, exact replay, changed-replay conflict, stale version, same-tick locks, and safe redaction.
+There is no unauthenticated intake route.
 
 ## Acceptance
 
-The milestone passed a full local migration reset, 20 focused pgTAP assertions, 75 focused Vitest
-tests, TypeScript, scoped ESLint, and `git diff --check`. Coverage proves direct role isolation,
-managed-context denial, wrong-Organization denial, relationship/scope gating, assignment
-deduplication, restricted Request redaction, finalized-only report selection, timezone failure,
-truncation, complete zero semantics, strict DTO parsing, safe presentation, and navigation gating.
+The committed schema passed a clean migration reset and 53 focused pgTAP assertions as part of the
+119-assertion Client Experience checkpoint. Focused application coverage contributes to 105 passing
+Vitest tests. The dedicated concurrency harness passed two scenarios covering exact concurrent
+create replay and one-winner contact-attempt/stale-loser behavior with cleanup. TypeScript, scoped
+ESLint, and `git diff --check` pass.
 
 ## Next
 
-Build Managed Lead Intake and Follow-Up V1 behind the existing managed `sales` scope with explicit
-assignment, durable contact-attempt evidence, bounded attention, replay safety, and no public intake.
+Define a deliberately versioned cross-product integration contract before connecting Atlas Core
+to Sites Studio. Do not implement a 304 starter package until authoritative included services,
+pricing, eligibility, and approval rules are supplied.

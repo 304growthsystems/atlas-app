@@ -9,6 +9,8 @@ export interface NavigationItem {
 export const navigationItems = [
   { label: "Dashboard", href: "/dashboard" },
   { label: "Home", href: "/client-home" },
+  { label: "Service Reports", href: "/client-service-reports" },
+  { label: "Managed Leads", href: "/managed-leads" },
   { label: "Clients", href: "/clients" },
   { label: "Services", href: "/services" },
   { label: "Campaigns", href: "/campaigns" },
@@ -34,6 +36,15 @@ export function navigationItemsForRole(
 ): readonly NavigationItem[] {
   return navigationItems.filter((item) => {
     if (managedContext) {
+      if (item.href === "/client-service-reports") {
+        return ["reporting", "client_core", "service_delivery", "client_requests"]
+          .every((scope) => managedContext.scopes.includes(scope as never))
+          && ["administrator", "sales_manager", "salesperson"].includes(role);
+      }
+      if (item.href === "/managed-leads") {
+        return managedContext.scopes.includes("sales")
+          && ["administrator", "sales_manager", "salesperson"].includes(role);
+      }
       if (item.href === "/clients") {
         return managedContext.scopes.includes("client_core")
           && ["administrator", "sales_manager", "salesperson", "finance"].includes(role);
@@ -48,6 +59,10 @@ export function navigationItemsForRole(
     if (item.href === "/client-home") {
       return role === "owner" || role === "administrator";
     }
+    if (item.href === "/client-service-reports") {
+      return role === "owner" || role === "administrator";
+    }
+    if (item.href === "/managed-leads") return false;
     if (DIRECT_MAIL_DESTINATIONS.has(item.href) && !moduleAccess.directMail) {
       return false;
     }

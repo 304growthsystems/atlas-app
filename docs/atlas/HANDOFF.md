@@ -467,3 +467,22 @@ completion are explicit, so no healthy statement is inferred from unavailable or
 Client Home validation passed a full migration reset, 20 pgTAP assertions, 75 focused Vitest tests,
 TypeScript, scoped ESLint, and `git diff --check`. The next starting point is Managed Lead Intake and
 Follow-Up V1 behind current delegated Sales authority; no unauthenticated public intake is implied.
+
+Managed Lead Intake and Follow-Up V1 is complete as a private managed-service Sales aggregate. It
+does not reuse Direct Mail Opportunities because those require Advertiser and campaign-oriented
+commercial semantics that do not truthfully describe generic managed-service demand. Current
+relationship, assignment, `sales` scope, and eligible effective role are revalidated for every read
+and command. Every lead has an explicit provider assignee, required first follow-up date, immutable
+contact-attempt evidence, bounded urgency, exact replay, changed replay, stale-version denial, and
+safe browser projection. No unauthenticated intake route exists.
+
+Managed Lead validation passed the clean expansion reset, 53 pgTAP assertions within the combined
+119-assertion checkpoint, focused application tests within the 105-test Client Home/Lead run, and a
+two-scenario dedicated concurrency harness.
+
+Sites Studio was inspected at commit `50078a4`. Its README and roadmap explicitly require it to
+remain independent from Atlas Core, and it exposes no stable cross-product identity, project,
+status, or event contract. Atlas therefore records no fake Sites status. A future integration needs
+an approved versioned contract and coordinated change in both products. The 304 starter-package
+audit likewise found no authoritative included-services, pricing, eligibility, or approval rules;
+no speculative package was created.
