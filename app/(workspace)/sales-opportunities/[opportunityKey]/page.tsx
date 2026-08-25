@@ -5,8 +5,10 @@ import { PageContainer } from "@/components/application-shell/page-container";
 import { GeneralSalesOpportunityDetailWorkspace } from "@/components/pipeline/general-sales-opportunity-detail";
 import {
   loadGeneralSalesOpportunityDetail,
+  loadGeneralSalesOpportunityClients,
   loadGeneralSalesOpportunityOwners,
   loadGeneralSalesOpportunityServices,
+  loadGeneralSalesWonClientReview,
 } from "@/lib/general-sales-opportunities";
 import { isManagedSalesOpportunityPortfolioItemKey } from "@/lib/managed-sales-opportunity-portfolio";
 
@@ -21,12 +23,14 @@ export default async function GeneralSalesOpportunityDetailPage({
   try {
     result = await Promise.all([
       loadGeneralSalesOpportunityDetail(opportunityKey),
+      loadGeneralSalesOpportunityClients(),
       loadGeneralSalesOpportunityOwners(),
       loadGeneralSalesOpportunityServices(),
+      loadGeneralSalesWonClientReview(opportunityKey),
     ]);
   } catch {
     notFound();
   }
-  const [detail, owners, services] = result;
-  return <><ApplicationHeader eyebrow="Sales operations" title="Focused Opportunity" /><PageContainer><GeneralSalesOpportunityDetailWorkspace detail={detail} owners={owners} services={services} /></PageContainer></>;
+  const [detail, clients, owners, services, wonClientReview] = result;
+  return <><ApplicationHeader eyebrow="Sales operations" title="Focused Opportunity" /><PageContainer><GeneralSalesOpportunityDetailWorkspace detail={detail} clients={clients} owners={owners} services={services} wonClientReview={wonClientReview} /></PageContainer></>;
 }

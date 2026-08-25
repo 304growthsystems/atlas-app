@@ -33,6 +33,20 @@ export type GeneralSalesOpportunityClientOption = {
   clientName: string;
 };
 
+export type GeneralSalesWonClientCandidate = GeneralSalesOpportunityClientOption & {
+  isExactNameMatch: boolean;
+};
+
+export type GeneralSalesWonClientReview = {
+  linkedClientKey: string | null;
+  linkedClientName: string | null;
+  candidates: GeneralSalesWonClientCandidate[];
+  candidateCount: number;
+  exactMatchCount: number;
+  isTruncated: boolean;
+  evaluationComplete: boolean;
+};
+
 export type GeneralSalesOpportunityServiceOption = {
   serviceKey: string;
   serviceName: string;
@@ -100,8 +114,18 @@ export type UpdateGeneralSalesOpportunityDetailCommand = {
   currency: string | null;
 };
 
+export type WinGeneralSalesOpportunityCommand = {
+  opportunityKey: string;
+  operationId: string;
+  expectedVersion: number;
+  resolution: "existing_client" | "new_client";
+  clientKey: string | null;
+  newClientName: string | null;
+  createSeparateConfirmed: boolean;
+};
+
 export type GeneralSalesOpportunityHistoryItem = {
-  eventType: "created" | "updated";
+  eventType: "created" | "updated" | "won_client_linked";
   stage: GeneralSalesOpportunityStage;
   ownerName: string;
   nextAction: string | null;
@@ -235,11 +259,16 @@ const CLIENT_OPPORTUNITY_KEYS = [
   "opportunity_version", "evaluated_opportunity_count", "is_truncated",
   "evaluation_complete",
 ] as const;
+const WON_CLIENT_REVIEW_KEYS = [
+  "client_key", "client_name", "is_exact_name_match", "linked_client_key",
+  "linked_client_name", "candidate_count", "exact_match_count", "is_truncated",
+  "evaluation_complete",
+] as const;
 const BLOCKERS = new Set([
   "terminal", "client_required_for_won", "owner_unavailable",
   "service_unavailable", "timezone_unavailable",
 ]);
-const EVENT_TYPES = new Set(["created", "updated"]);
+const EVENT_TYPES = new Set(["created", "updated", "won_client_linked"]);
 
 export class GeneralSalesOpportunityQueryError extends ApplicationQueryError {
   constructor() {
@@ -598,6 +627,66 @@ export async function loadGeneralSalesOpportunityDetail(
   return { ...detail, history };
 }
 
+export async function loadGeneralSalesWonClientReview(
+  opportunityKey: string,
+): Promise<GeneralSalesWonClientReview> {
+  if (!OPAQUE_KEY.test(opportunityKey)) fail();
+  const { organizationId, supabase } = await getCurrentContext();
+  const result = await (supabase as unknown as RpcClient).rpc(
+    "get_general_sales_won_client_review",
+    { p_org_id: organizationId, p_opportunity_key: opportunityKey, p_limit: 200 },
+  );
+  if (result.error || !Array.isArray(result.data)
+    || result.data.length < 1 || result.data.length > 200) fail();
+
+  let summary: Omit<GeneralSalesWonClientReview, "candidates"> | null = null;
+  const candidates: GeneralSalesWonClientCandidate[] = [];
+  const seen = new Set<string>();
+  for (const value of result.data) {
+    if (!exact(value, WON_CLIENT_REVIEW_KEYS)
+      || !(value.client_key === null
+        || typeof value.client_key === "string" && OPAQUE_KEY.test(value.client_key))
+      || !(value.client_name === null || safeText(value.client_name, 160))
+      || !(value.is_exact_name_match === null
+        || typeof value.is_exact_name_match === "boolean")
+      || !(value.linked_client_key === null
+        || typeof value.linked_client_key === "string"
+          && OPAQUE_KEY.test(value.linked_client_key))
+      || !(value.linked_client_name === null || safeText(value.linked_client_name, 160))
+      || !nonNegativeInteger(value.candidate_count)
+      || !nonNegativeInteger(value.exact_match_count)
+      || typeof value.is_truncated !== "boolean"
+      || typeof value.evaluation_complete !== "boolean"
+      || (value.client_key === null) !== (value.client_name === null)
+      || (value.client_key === null) !== (value.is_exact_name_match === null)
+      || (value.linked_client_key === null) !== (value.linked_client_name === null)) fail();
+    const current = {
+      linkedClientKey: value.linked_client_key as string | null,
+      linkedClientName: value.linked_client_name as string | null,
+      candidateCount: value.candidate_count,
+      exactMatchCount: value.exact_match_count,
+      isTruncated: value.is_truncated,
+      evaluationComplete: value.evaluation_complete,
+    };
+    if (summary && JSON.stringify(summary) !== JSON.stringify(current)) fail();
+    summary = current;
+    if (value.client_key !== null) {
+      if (seen.has(value.client_key as string)) fail();
+      seen.add(value.client_key as string);
+      candidates.push({
+        clientKey: value.client_key as string,
+        clientName: value.client_name as string,
+        isExactNameMatch: value.is_exact_name_match as boolean,
+      });
+    }
+  }
+  if (!summary || summary.candidateCount < candidates.length
+    || summary.exactMatchCount !== candidates.filter((item) => item.isExactNameMatch).length
+    || summary.isTruncated !== (summary.candidateCount > candidates.length)
+    || summary.evaluationComplete !== !summary.isTruncated) fail();
+  return { ...summary, candidates };
+}
+
 export async function loadGeneralSalesClientOpportunities(
   clientId: string,
   limit = 100,
@@ -750,6 +839,20 @@ export async function executeUpdateGeneralSalesOpportunityDetail(
   }, detail.stage, input.expectedVersion + 1);
 }
 
+export async function executeWinGeneralSalesOpportunity(
+  input: WinGeneralSalesOpportunityCommand,
+): Promise<GeneralSalesOpportunityCommandResult> {
+  return executeCommand("win_general_sales_opportunity", {
+    p_opportunity_key: input.opportunityKey,
+    p_operation_id: input.operationId,
+    p_expected_version: input.expectedVersion,
+    p_resolution: input.resolution,
+    p_client_key: input.clientKey,
+    p_new_client_name: input.newClientName,
+    p_create_separate_confirmed: input.createSeparateConfirmed,
+  }, "won", input.expectedVersion + 1);
+}
+
 export function generalSalesOpportunityCommandFailure(
   error: unknown,
 ): GeneralSalesOpportunityCommandFailure {
@@ -764,6 +867,10 @@ export function generalSalesOpportunityCommandFailure(
     ["GENERAL_SALES_STALE_VERSION", "GENERAL_SALES_OPPORTUNITY_STALE_VERSION"],
     ["GENERAL_SALES_OPPORTUNITY_INVALID_TRANSITION", "GENERAL_SALES_OPPORTUNITY_INVALID_TRANSITION"],
     ["GENERAL_SALES_INVALID_TRANSITION", "GENERAL_SALES_OPPORTUNITY_INVALID_TRANSITION"],
+    ["GENERAL_SALES_WON_LINKAGE_INVALID_INPUT", "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT"],
+    ["GENERAL_SALES_WON_LINKAGE_OPERATION_CONFLICT", "GENERAL_SALES_OPPORTUNITY_OPERATION_CONFLICT"],
+    ["GENERAL_SALES_WON_LINKAGE_STALE_VERSION", "GENERAL_SALES_OPPORTUNITY_STALE_VERSION"],
+    ["GENERAL_SALES_WON_LINKAGE_INVALID_TRANSITION", "GENERAL_SALES_OPPORTUNITY_INVALID_TRANSITION"],
     ["NOT_AUTHORIZED", "NOT_AUTHORIZED"],
   ] as const;
   for (const [privateToken, publicToken] of mappings) {

@@ -8,6 +8,7 @@ import {
   GeneralSalesOpportunityQueryError,
   loadGeneralSalesClientOpportunities,
   loadGeneralSalesOpportunityDetail,
+  loadGeneralSalesWonClientReview,
 } from "./general-sales-opportunities";
 import { ApplicationQueryError } from "./query";
 
@@ -15,6 +16,7 @@ const opportunityKey = `msp1_${"a".repeat(64)}`;
 const ownerKey = `msp1_${"b".repeat(64)}`;
 const serviceKey = `msp1_${"c".repeat(64)}`;
 const leadKey = `msp1_${"d".repeat(64)}`;
+const clientKey = `msp1_${"e".repeat(64)}`;
 const detailRow = {
   opportunity_key: opportunityKey,
   title: "Website growth proposal",
@@ -87,6 +89,15 @@ describe("General Sales focused projections", () => {
     });
   });
 
+  it("preserves the immutable Won Client linkage event after completion", async () => {
+    arrange([{ ...detailRow, event_type: "won_client_linked", event_stage: "won" }]);
+    await expect(loadGeneralSalesOpportunityDetail(opportunityKey)).resolves.toEqual(
+      expect.objectContaining({
+        history: [expect.objectContaining({ eventType: "won_client_linked", stage: "won" })],
+      }),
+    );
+  });
+
   it.each([
     { ...detailRow, organization_id: "private" },
     { ...detailRow, source_lead_key: "msp1_forged" },
@@ -129,6 +140,36 @@ describe("General Sales focused projections", () => {
       evaluatedOpportunityCount: 1,
       isTruncated: false,
       evaluationComplete: true,
+    });
+  });
+
+  it("parses bounded deterministic Won Client review evidence", async () => {
+    const rpc = arrange([{
+      client_key: clientKey,
+      client_name: "Atlas Dental",
+      is_exact_name_match: true,
+      linked_client_key: null,
+      linked_client_name: null,
+      candidate_count: 1,
+      exact_match_count: 1,
+      is_truncated: false,
+      evaluation_complete: true,
+    }]);
+    await expect(loadGeneralSalesWonClientReview(opportunityKey)).resolves.toEqual({
+      linkedClientKey: null,
+      linkedClientName: null,
+      candidates: [{
+        clientKey, clientName: "Atlas Dental", isExactNameMatch: true,
+      }],
+      candidateCount: 1,
+      exactMatchCount: 1,
+      isTruncated: false,
+      evaluationComplete: true,
+    });
+    expect(rpc).toHaveBeenCalledWith("get_general_sales_won_client_review", {
+      p_org_id: "10000000-0000-4000-8000-000000000001",
+      p_opportunity_key: opportunityKey,
+      p_limit: 200,
     });
   });
 });

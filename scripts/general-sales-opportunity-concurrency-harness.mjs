@@ -13,6 +13,9 @@ const fixture = {
   detailRaceOperationIds: [randomUUID(), randomUUID()],
   advanceOperationIds: [randomUUID(), randomUUID(), randomUUID()],
   terminalOperationIds: [randomUUID(), randomUUID()],
+  newClientCreateOperationId: randomUUID(),
+  newClientAdvanceOperationIds: [randomUUID(), randomUUID(), randomUUID()],
+  newClientWinOperationId: randomUUID(),
 };
 
 function psql(sql) {
@@ -82,6 +85,18 @@ function detailCall(opportunityKey, operationId, ownerKey) {
   `;
 }
 
+function winCall(opportunityKey, operationId, expectedVersion, clientKey) {
+  return `
+    select pg_catalog.concat_ws('|', opportunity_stage::text,
+      opportunity_version::text, replayed::text)
+    from public.win_general_sales_opportunity(
+      ${quote(fixture.organizationId)}::uuid, ${quote(opportunityKey)},
+      ${quote(operationId)}::uuid, ${expectedVersion},
+      ${clientKey === null ? "'new_client', null, 'Concurrent Created Client', false" : `'existing_client', ${quote(clientKey)}, null, false`}
+    );
+  `;
+}
+
 const setupSql = `
   begin;
   insert into auth.users(
@@ -116,6 +131,8 @@ const setupSql = `
 const cleanupSql = `
   begin;
   set local session_replication_role=replica;
+  delete from public.general_sales_won_client_linkages
+  where organization_id=${quote(fixture.organizationId)}::uuid;
   delete from public.general_sales_opportunity_operations
   where organization_id=${quote(fixture.organizationId)}::uuid;
   delete from public.general_sales_opportunity_events
@@ -123,6 +140,16 @@ const cleanupSql = `
   delete from public.general_sales_opportunity_service_interests
   where organization_id=${quote(fixture.organizationId)}::uuid;
   delete from public.general_sales_opportunities
+  where organization_id=${quote(fixture.organizationId)}::uuid;
+  delete from public.client_contact_operations
+  where organization_id=${quote(fixture.organizationId)}::uuid;
+  delete from public.client_contact_events
+  where organization_id=${quote(fixture.organizationId)}::uuid;
+  delete from public.advertiser_contacts
+  where organization_id=${quote(fixture.organizationId)}::uuid;
+  delete from public.client_operations
+  where organization_id=${quote(fixture.organizationId)}::uuid;
+  delete from public.client_events
   where organization_id=${quote(fixture.organizationId)}::uuid;
   delete from public.clients where organization_id=${quote(fixture.organizationId)}::uuid;
   delete from public.organization_memberships
@@ -240,15 +267,19 @@ try {
   }
 
   const raceStages = ["won", "lost"];
-  const raceResults = await Promise.all(raceStages.map((targetStage, index) => psql(
-    authenticated(updateCall(
-      opportunityKey, fixture.terminalOperationIds[index], 4, targetStage, ownerKey,
-    ), true),
-  )));
+  const raceResults = await Promise.all([
+    psql(authenticated(winCall(
+      opportunityKey, fixture.terminalOperationIds[0], 4, clientKey,
+    ), true)),
+    psql(authenticated(updateCall(
+      opportunityKey, fixture.terminalOperationIds[1], 4, "lost", ownerKey,
+    ), true)),
+  ]);
   const winnerIndex = raceResults.findIndex((result) => result.ok);
   const failures = raceResults.filter((result) => !result.ok);
   if (winnerIndex < 0 || raceResults.filter((result) => result.ok).length !== 1
-    || failures.length !== 1 || !failures[0].stderr.includes("GENERAL_SALES_STALE_VERSION")) {
+    || failures.length !== 1
+    || !/GENERAL_SALES_(?:WON_LINKAGE_)?STALE_VERSION/u.test(failures[0].stderr)) {
     throw new Error(`terminal race did not serialize to one winner: ${JSON.stringify(raceResults)}`);
   }
   if (raceResults.some((result) => /deadlock detected|lock timeout/i.test(result.stderr))) {
@@ -257,9 +288,11 @@ try {
 
   const winningStage = raceStages[winnerIndex];
   const winningOperationId = fixture.terminalOperationIds[winnerIndex];
-  const replayOutput = await must("terminal exact replay", authenticated(updateCall(
-    opportunityKey, winningOperationId, 4, winningStage, ownerKey,
-  )));
+  const replayOutput = await must("terminal exact replay", authenticated(
+    winningStage === "won"
+      ? winCall(opportunityKey, winningOperationId, 4, clientKey)
+      : updateCall(opportunityKey, winningOperationId, 4, winningStage, ownerKey),
+  ));
   if (replayOutput !== `${winningStage}|5|true`) {
     throw new Error(`terminal exact replay returned an unexpected result: ${replayOutput}`);
   }
@@ -287,6 +320,59 @@ try {
   if (losingResidue !== "0") throw new Error("terminal race loser left operation residue");
   console.log(`PASS: ${winningStage} won the terminal race; stale loser left no evidence residue`);
   console.log("PASS: exact terminal replay preserved one aggregate and immutable evidence chain");
+
+  const newClientCreateOutput = await must("new Client race Opportunity creation", authenticated(`
+    select opportunity_key || '|' || opportunity_stage::text
+    from public.create_general_sales_opportunity(
+      ${quote(fixture.organizationId)}::uuid,
+      ${quote(fixture.newClientCreateOperationId)}::uuid,
+      'Concurrent new Client decision','manual',null,'Concurrent Prospect',
+      ${quote(ownerKey)},'Qualify the Opportunity','2099-08-31 14:00:00+00',
+      null,null,null,array[]::text[]
+    );
+  `));
+  const [newClientOpportunityKey] = newClientCreateOutput.split("|");
+  for (const [index, targetStage] of ["qualified", "proposal", "decision"].entries()) {
+    await must(`new Client ${targetStage} transition`, authenticated(updateCall(
+      newClientOpportunityKey, fixture.newClientAdvanceOperationIds[index],
+      index + 1, targetStage, ownerKey,
+    )));
+  }
+  const duplicateWinResults = await Promise.all([
+    psql(authenticated(winCall(
+      newClientOpportunityKey, fixture.newClientWinOperationId, 4, null,
+    ), true)),
+    psql(authenticated(winCall(
+      newClientOpportunityKey, fixture.newClientWinOperationId, 4, null,
+    ), true)),
+  ]);
+  if (duplicateWinResults.some((result) => !result.ok)
+    || !duplicateWinResults.some((result) => result.stdout === "won|5|false")
+    || !duplicateWinResults.some((result) => result.stdout === "won|5|true")) {
+    throw new Error(`duplicate new-Client Won race was not replay-safe: ${JSON.stringify(duplicateWinResults)}`);
+  }
+  const newClientEvidence = await must("new Client race evidence", `
+    select (select count(*) from public.clients
+      where organization_id=${quote(fixture.organizationId)}::uuid
+        and name='Concurrent Created Client') || '|' ||
+      (select count(*) from public.general_sales_won_client_linkages linkage
+       where linkage.organization_id=${quote(fixture.organizationId)}::uuid
+         and linkage.opportunity_id=opportunity.id) || '|' ||
+      (select count(*) from public.general_sales_opportunity_operations operation
+       where operation.organization_id=${quote(fixture.organizationId)}::uuid
+         and operation.opportunity_id=opportunity.id
+         and operation.operation_type='win_client_linkage')
+    from public.general_sales_opportunities opportunity
+    where opportunity.organization_id=${quote(fixture.organizationId)}::uuid
+      and public.general_sales_opportunity_key(
+        ${quote(fixture.userId)}::uuid, opportunity.id,
+        ${quote(fixture.organizationId)}::uuid
+      )=${quote(newClientOpportunityKey)};
+  `);
+  if (newClientEvidence !== "1|1|1") {
+    throw new Error(`duplicate new-Client Won race left invalid evidence: ${newClientEvidence}`);
+  }
+  console.log("PASS: concurrent exact new-Client Won requests created one Client and one linkage");
 } finally {
   if (setupComplete) {
     await must("General Sales concurrency cleanup", cleanupSql);

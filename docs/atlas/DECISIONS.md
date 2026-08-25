@@ -501,3 +501,24 @@ complete immutable result snapshot. Exact replay returns the established result,
 conflicts, and stage/detail races produce one winner. Client 360 reads only exact Client-linked
 Opportunities; no fuzzy name association is accepted. Estimated value is labeled as non-realized
 commercial evidence and remains role-projected.
+
+## 2026-08-25: Won requires an explicit atomic Client decision
+
+A Decision-stage General Sales Opportunity reaches Won only through the dedicated Client-linkage
+command. The operator explicitly confirms the already-linked Client, selects another authorized
+active Client for a prospect, or creates a separate Client. Atlas never auto-selects, auto-creates,
+fuzzy-ranks, or merges Client identities. The generic stage command is blocked at the database
+mutation guard even if called outside the application.
+
+Duplicate advice uses only deterministic normalized name and exact supported email/phone evidence
+that the current actor may inspect. It is bounded, never declares a correct match, and is rechecked
+under the Won transaction. A separate Client after a warning requires explicit immutable decision
+evidence. Exact normalized-name collisions remain prohibited by the canonical Client uniqueness
+contract.
+
+The Won command locks and revalidates the Opportunity revision, Decision stage, owner, Service
+interests, selected Organization, direct or delegated Sales authority, and selected Client. Managed
+new-Client creation also requires delegated Client Core authority because it composes the canonical
+Client and Contact commands. Client creation, safe converted-Lead contact carry-forward, exact
+Lead/Opportunity/Client linkage, terminal Opportunity event, and operation evidence commit or roll
+back together. No Service Delivery, billing, Direct Mail, Artwork, or production state is implied.

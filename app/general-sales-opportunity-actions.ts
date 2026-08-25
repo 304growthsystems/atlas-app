@@ -9,6 +9,7 @@ import {
   executeCreateGeneralSalesOpportunity,
   executeUpdateGeneralSalesOpportunity,
   executeUpdateGeneralSalesOpportunityDetail,
+  executeWinGeneralSalesOpportunity,
   generalSalesOpportunityCommandFailure,
   type GeneralSalesOpportunityCommandFailure,
   type GeneralSalesOpportunityCommandResult,
@@ -81,7 +82,20 @@ const updateInput = z.object({
   return terminal
     ? value.nextAction === null && value.nextActionDueAt === null
     : value.nextAction !== null && value.nextActionDueAt !== null;
-});
+}).refine((value) => value.targetStage !== "won");
+
+const winInput = z.object({
+  opportunityKey: opaqueKey,
+  operationId: z.string().refine(isCanonicalUuid),
+  expectedVersion: z.number().int().safe().min(1),
+  resolution: z.enum(["existing_client", "new_client"]),
+  clientKey: nullableOpaqueKey,
+  newClientName: canonicalText(160).nullable(),
+  createSeparateConfirmed: z.boolean(),
+}).strict().refine((value) => value.resolution === "existing_client"
+  ? value.clientKey !== null && value.newClientName === null
+    && !value.createSeparateConfirmed
+  : value.clientKey === null && value.newClientName !== null);
 
 const CREATE_KEYS = [
   "operationId", "title", "sourceType", "clientKey", "prospectName", "ownerKey",
@@ -96,6 +110,10 @@ const DETAIL_UPDATE_KEYS = [
   "opportunityKey", "operationId", "expectedVersion", "ownerKey", "nextAction",
   "nextActionDueAt", "primaryServiceKey", "additionalServiceKeys",
   "estimatedValueCents", "currency",
+] as const;
+const WIN_KEYS = [
+  "opportunityKey", "operationId", "expectedVersion", "resolution",
+  "clientKey", "newClientName", "createSeparateConfirmed",
 ] as const;
 
 const detailUpdateInput = z.object({
@@ -186,4 +204,12 @@ export async function updateGeneralSalesOpportunityDetailAction(
   );
   if (!parsed) return { ok: false, code: "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT" };
   return run(() => executeUpdateGeneralSalesOpportunityDetail(parsed));
+}
+
+export async function winGeneralSalesOpportunityAction(
+  input: unknown,
+): Promise<GeneralSalesOpportunityActionResult> {
+  const parsed = safeInput(winInput, input, WIN_KEYS);
+  if (!parsed) return { ok: false, code: "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT" };
+  return run(() => executeWinGeneralSalesOpportunity(parsed));
 }

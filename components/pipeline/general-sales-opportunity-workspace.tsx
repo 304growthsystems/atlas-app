@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { type FormEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import {
@@ -129,7 +130,7 @@ function OpportunityCard({ opportunity, owners }: { opportunity: GeneralSalesOpp
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const terminal = opportunity.stage === "won" || opportunity.stage === "lost";
-  const nextStages: Record<string, string[]> = { new: ["qualified", "lost"], qualified: ["proposal", "lost"], proposal: ["decision", "lost"], decision: ["won", "lost"] };
+  const nextStages: Record<string, string[]> = { new: ["qualified", "lost"], qualified: ["proposal", "lost"], proposal: ["decision", "lost"], decision: ["lost"] };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -154,7 +155,7 @@ function OpportunityCard({ opportunity, owners }: { opportunity: GeneralSalesOpp
 
   return <li className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex flex-wrap items-center gap-2"><span className={opportunity.urgency === "overdue" ? "rounded-full bg-rose-100 px-2.5 py-1 text-xs font-black uppercase text-rose-800" : "rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-black uppercase text-emerald-900"}>{stageLabel(opportunity.urgency)}</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-black uppercase text-slate-700">{stageLabel(opportunity.stage)}</span></div>
-    <h3 className="mt-3 text-xl font-black text-slate-950">{opportunity.title}</h3><p className="mt-1 text-sm font-bold text-slate-600">{opportunity.partyName}</p>
+    <h3 className="mt-3 text-xl font-black text-slate-950">{opportunity.title}</h3><p className="mt-1 text-sm font-bold text-slate-600">{opportunity.partyName}</p><Link className="mt-3 inline-flex text-sm font-black text-emerald-800 underline" href={`/sales-opportunities/${opportunity.opportunityKey}`}>{opportunity.stage === "decision" ? "Review customer and complete sale" : "Open Opportunity details"}</Link>
     <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2"><div><dt className="font-bold text-slate-500">Owner</dt><dd>{opportunity.ownerName}</dd></div><div><dt className="font-bold text-slate-500">Due</dt><dd>{terminal ? "Closed" : formatDue(opportunity.nextActionDueAt)}</dd></div><div className="sm:col-span-2"><dt className="font-bold text-slate-500">Next action</dt><dd>{opportunity.nextAction ?? "No active action"}</dd></div><div><dt className="font-bold text-slate-500">Primary Service</dt><dd>{opportunity.primaryServiceName ?? "Not selected"}</dd></div>{opportunity.canViewValue && opportunity.estimatedValueCents ? <div><dt className="font-bold text-slate-500">Estimated value</dt><dd>{opportunity.currency} {opportunity.estimatedValueCents} minor units</dd></div> : null}</dl>
     {!terminal ? <form className="mt-5 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2" onSubmit={submit}><label className="grid gap-1 text-sm font-bold">Stage<select className={FIELD} name="targetStage" disabled={!hydrated || pending}>{nextStages[opportunity.stage]?.map((stage) => <option key={stage} value={stage}>{stageLabel(stage)}</option>)}</select></label><label className="grid gap-1 text-sm font-bold">Owner<select className={FIELD} name="ownerKey" required disabled={!hydrated || pending}><option value="" disabled>Select an owner</option>{owners.map((owner) => <option key={owner.ownerKey} value={owner.ownerKey}>{owner.ownerName}</option>)}</select></label><label className="grid gap-1 text-sm font-bold">Next action<input className={FIELD} name="nextAction" maxLength={500} disabled={!hydrated || pending} /></label><label className="grid gap-1 text-sm font-bold">Due date and time (UTC)<input className={FIELD} name="nextActionDueAt" type="datetime-local" disabled={!hydrated || pending} /></label><div className="flex items-center gap-3 sm:col-span-2"><button className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white disabled:bg-slate-300" disabled={!hydrated || pending}>{pending ? "Updating..." : "Advance Opportunity"}</button>{message ? <p role="status" className="text-sm font-bold text-slate-700">{message}</p> : null}</div></form> : <p className="mt-4 rounded-xl bg-slate-100 p-3 text-sm font-semibold text-slate-700">Terminal history is read-only. A later sales effort starts a new Opportunity.</p>}
   </li>;

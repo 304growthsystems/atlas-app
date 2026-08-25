@@ -1,38 +1,38 @@
-# Active Milestone: Managed Opportunity Operations V1
+# Active Milestone: Won Opportunity Client Linkage V1
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Project authoritative General Sales Opportunity work into the provider Portfolio, selected Client
-Dashboard, Client 360, and one exact focused workspace without duplicating converted Lead attention
-or weakening selected-Organization and delegated Sales authority.
+Require one explicit, authoritative Client relationship before a General Sales Opportunity can
+become Won, without automatic Client creation, fuzzy matching, silent merging, or Service state.
 
 ## Decision
 
-PostgreSQL owns the bounded provider projection, Client-local urgency, applicability, completeness,
-exact converted-Lead correlation, commercial projection, Client linkage, and context-changing entry.
-Every provider read requires current provider identity, relationship, individual assignment, dual
-Sales scopes, effective role, execution lineage, and underlying Opportunity ownership authority.
-Actor-bound opaque keys are revalidated and locked before managed context changes.
+PostgreSQL owns one atomic existing-Client or new-Client resolution and the terminal Won transition.
+The command revalidates selected Organization, actor-bound Opportunity and Client references,
+revision, Decision stage, current owner, active Service interests, managed Sales authority, and
+Client Core authority for delegated Client creation. It appends immutable Client, Opportunity,
+operation, and exact Lead-to-Opportunity-to-Client linkage evidence in the same transaction.
 
-New, Qualified, Proposal, and Decision Opportunities project active next actions; Won and Lost remain
-terminal history and never become active attention. Cross-client cards intentionally omit value.
-Focused reads project value only for Owner, Administrator, and Sales Manager authority. Detail edits
-and stage transitions share one Opportunity version, immutable event chain, exact replay contract,
-and stale loser behavior. Client 360 uses exact `client_id` lineage rather than names.
+Possible duplicates are bounded deterministic normalized-name or exact supported contact matches.
+They are warnings only. Creating a separate Client after a warning requires an explicit checkbox;
+the warning set is re-evaluated at mutation time. The generic stage command cannot bypass this
+decision. Exact replay returns the established Won result, changed replay conflicts, and concurrent
+Won/Lost or duplicate new-Client requests leave one result with zero loser residue.
 
 ## Acceptance
 
-A clean reset applies the forward migration. Focused pgTAP proves 76 authority, completeness,
-correlation, projection, replay, stale, terminal, revocation, and mutation-guard assertions. Focused
-application coverage exercises strict parsers, safe actions, Portfolio, Dashboard, Client 360, and
-focused UI. The General Sales concurrency gate proves detail/stage and Won/Lost races serialize to
-one result with zero loser residue. Chromium covers converted Lead correlation, provider Portfolio
-entry, focused detail update, stage advancement, Dashboard projection, redaction, and cleanup.
+A clean reset applies the forward migration. Focused pgTAP passes 41 tenant, role, scope, duplicate,
+lineage, replay, stale, terminal, mutation-guard, and zero-residue assertions; the full database
+suite passes 74 files and 6,457 assertions. Focused application coverage passes 40 parser, action,
+page, history, and explicit-choice UI tests; the full suite passes 159 files and 3,660 tests. The
+core and all eight dedicated concurrency gates pass, including Won/Lost serialization and one
+Client/linkage for concurrent exact new-Client requests. All 19 secure Chromium journeys,
+TypeScript, full ESLint, production build, npm audit with zero findings, and diff checks pass.
 
 ## Next
 
-Build explicit Won Opportunity Client linkage and the Guided Client Service Onboarding handoff.
-Prospect Opportunities must require a deliberate existing-or-new Client choice before Won, with
-duplicate warnings only and no automatic merge or Service activation.
+Build Guided Won-Sale Service Onboarding Handoff V1. Sold Services must be confirmed explicitly;
+Service interests remain suggestions, and no Client Service, Playbook, obligation, Request, Task,
+billing, or Direct Mail state may be created without the existing guided activation confirmation.

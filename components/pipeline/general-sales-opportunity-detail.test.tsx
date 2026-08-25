@@ -7,6 +7,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/general-sales-opportunity-actions", () => ({
   updateGeneralSalesOpportunityAction: vi.fn(),
   updateGeneralSalesOpportunityDetailAction: vi.fn(),
+  winGeneralSalesOpportunityAction: vi.fn(),
 }));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -57,6 +58,15 @@ const detail = {
   historyTruncated: false,
   evaluationComplete: true,
 };
+const wonClientReview = {
+  linkedClientKey: null,
+  linkedClientName: null,
+  candidates: [],
+  candidateCount: 0,
+  exactMatchCount: 0,
+  isTruncated: false,
+  evaluationComplete: true,
+};
 
 afterEach(cleanup);
 
@@ -64,8 +74,10 @@ describe("Focused General Opportunity workspace", () => {
   it("renders safe lineage, projected value, history, and valid actions", () => {
     const { container } = render(<GeneralSalesOpportunityDetailWorkspace
       detail={{ ...detail, validTransitions: [...detail.validTransitions] }}
+      clients={[]}
       owners={[{ ownerKey: key("b"), ownerName: "Sam Sales", effectiveRole: "sales_manager", isCurrentActor: true }]}
       services={[{ serviceKey: key("c"), serviceName: "Website Care" }]}
+      wonClientReview={wonClientReview}
     />);
     for (const value of [
       "Website growth proposal", "Atlas Dental", "Review proposal",
@@ -81,9 +93,40 @@ describe("Focused General Opportunity workspace", () => {
       ...detail, stage: "won", urgency: "terminal", nextAction: null,
       nextActionDueAt: null, localDueOn: null, validTransitions: [],
       blockers: ["terminal"],
-    }} owners={[]} services={[]} />);
+    }} clients={[]} owners={[]} services={[]} wonClientReview={wonClientReview} />);
     expect(screen.getAllByText("Terminal", { exact: false }).length).toBeGreaterThan(0);
     expect(screen.queryByText("Save Opportunity details")).toBeNull();
     expect(screen.queryByText("Mark Lost")).toBeNull();
+  });
+
+  it("requires an explicit existing, new, or investigate decision before Won", () => {
+    const { container } = render(<GeneralSalesOpportunityDetailWorkspace detail={{
+      ...detail,
+      partyKind: "prospect",
+      partyName: "Atlas Dental Prospect",
+      stage: "decision",
+      validTransitions: ["won", "lost"],
+      blockers: ["client_required_for_won"],
+    }} clients={[{ clientKey: key("e"), clientName: "Atlas Dental" }]} owners={[{
+      ownerKey: key("b"), ownerName: "Sam Sales",
+      effectiveRole: "sales_manager", isCurrentActor: true,
+    }]} services={[]} wonClientReview={{
+      ...wonClientReview,
+      candidates: [{
+        clientKey: key("e"), clientName: "Atlas Dental",
+        isExactNameMatch: true,
+      }],
+      candidateCount: 1,
+      exactMatchCount: 1,
+    }} />);
+    for (const value of [
+      "Choose the customer this sale belongs to.",
+      "A similar customer may already exist.",
+      "Use this customer and mark Won",
+      "Create a separate customer",
+      "Cancel and investigate",
+    ]) expect(screen.getAllByText(value, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Advance to Won")).toBeNull();
+    expect(container.textContent).not.toMatch(/organization_id|operation_id|msp1_/i);
   });
 });

@@ -198,11 +198,14 @@ test("selected Organization controls private Direct Mail discovery and routes", 
     await expect(clientOpportunity.getByRole("status")).toHaveText("Opportunity updated.");
     await expect(clientOpportunity).toContainText(stage, { ignoreCase: true });
   }
-  await clientOpportunity.getByLabel("Stage").selectOption("won");
-  await clientOpportunity.getByLabel("Owner").selectOption({ index: 1 });
-  await clientOpportunity.getByRole("button", { name: "Advance Opportunity" }).click();
-  await expect(clientOpportunity).toContainText("Terminal history is read-only");
-  await expect(clientOpportunity).toContainText("won", { ignoreCase: true });
+  await clientOpportunity.getByRole("link", {
+    name: "Review customer and complete sale",
+  }).click();
+  await page.getByRole("button", { name: "Confirm customer and mark Won" }).click();
+  await page.goto("/sales-opportunities");
+  const wonOpportunity = page.getByRole("listitem").filter({ hasText: "Core Client Expansion" });
+  await expect(wonOpportunity).toContainText("Terminal history is read-only");
+  await expect(wonOpportunity).toContainText("won", { ignoreCase: true });
 
   await createForm.getByLabel("Opportunity title").fill("Fictional Prospect Review");
   await createForm.getByLabel("Prospect name (required without Client)").fill("Fictional Prospect LLC");

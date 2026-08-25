@@ -254,10 +254,11 @@ select is((select opportunity_stage::text from public.update_general_sales_oppor
  'a1800000-0000-4000-8000-000000000008',4,'decision','Confirm decision',
  '2026-08-27 10:00:00+00',current_setting('atlas.other_owner_key'))),'decision',
  'proposal advances to decision');
-select is((select opportunity_stage::text from public.update_general_sales_opportunity(
+select is((select opportunity_stage::text from public.win_general_sales_opportunity(
  'a1200000-0000-4000-8000-000000000001',current_setting('atlas.opportunity_key'),
- 'a1800000-0000-4000-8000-000000000009',5,'won',null,null,
- current_setting('atlas.other_owner_key'))),'won','Client-linked decision may close Won');
+ 'a1800000-0000-4000-8000-000000000009',5,'existing_client',
+ current_setting('atlas.client_key'),null,false)),'won',
+ 'Client-linked decision closes Won through the explicit linkage command');
 select is((select urgency_code from public.get_general_sales_opportunities(
  'a1200000-0000-4000-8000-000000000001',100)),'terminal',
  'terminal list urgency matches the application contract');

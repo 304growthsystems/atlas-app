@@ -107,6 +107,9 @@
 - Managed Opportunity Operations V1 with dual-scope provider attention, Client-local urgency,
   exact converted-Lead correlation, complete-window Portfolio semantics, selected-Client Dashboard
   and Client 360 evidence, opaque focus, immutable detail history, and version-shared mutations.
+- Won Opportunity Client Linkage V1 with explicit existing/new Client resolution, bounded
+  deterministic duplicate warnings, exact Lead-to-Opportunity-to-Client lineage, atomic terminal
+  Won evidence, generic-bypass prevention, and replay/concurrency safety.
 
 ## Recommended next
 
@@ -146,6 +149,10 @@ an exact focused Opportunity destination without duplicating converted Lead atte
 Managed Opportunity Operations V1 is complete. Next, require an explicit existing-or-new Client
 choice before Won and provide a lineage-preserving Guided Service onboarding handoff without
 automatic Client merge, Service activation, Playbook application, Tasks, Requests, or billing.
+
+Won Opportunity Client Linkage V1 is complete. Next, add the immutable sold-Service or no-
+onboarding decision and guided Service onboarding completion, deriving the exact Client from the
+Won linkage and preserving the existing explicit Playbook activation safeguards.
 
 ## Later, not implied by the active milestone
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  create: vi.fn(), update: vi.fn(), updateDetail: vi.fn(), revalidate: vi.fn(),
+  create: vi.fn(), update: vi.fn(), updateDetail: vi.fn(), win: vi.fn(), revalidate: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
@@ -10,12 +10,14 @@ vi.mock("@/lib/general-sales-opportunities", async (importOriginal) => ({
   executeCreateGeneralSalesOpportunity: mocks.create,
   executeUpdateGeneralSalesOpportunity: mocks.update,
   executeUpdateGeneralSalesOpportunityDetail: mocks.updateDetail,
+  executeWinGeneralSalesOpportunity: mocks.win,
 }));
 
 import {
   createGeneralSalesOpportunityAction,
   updateGeneralSalesOpportunityAction,
   updateGeneralSalesOpportunityDetailAction,
+  winGeneralSalesOpportunityAction,
 } from "./general-sales-opportunity-actions";
 
 const operationId = "20000000-0000-4000-8000-000000000001";
@@ -58,6 +60,9 @@ beforeEach(() => {
   });
   mocks.updateDetail.mockResolvedValue({
     opportunityKey, stage: "qualified", version: 2, replayed: false,
+  });
+  mocks.win.mockResolvedValue({
+    opportunityKey, stage: "won", version: 2, replayed: false,
   });
 });
 
@@ -156,14 +161,43 @@ describe("General Sales opportunity actions", () => {
     });
     expect(mocks.update).toHaveBeenCalledWith(updateInput);
 
-    mocks.update.mockResolvedValueOnce({
-      opportunityKey, stage: "won", version: 2, replayed: true,
-    });
     await expect(updateGeneralSalesOpportunityAction({
       ...updateInput, targetStage: "won", nextAction: null, nextActionDueAt: null,
     })).resolves.toEqual({
+      ok: false, code: "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT",
+    });
+  });
+
+  it("validates the explicit Won Client decision and preserves replay input", async () => {
+    const existing = {
+      opportunityKey, operationId, expectedVersion: 1,
+      resolution: "existing_client", clientKey, newClientName: null,
+      createSeparateConfirmed: false,
+    };
+    await expect(winGeneralSalesOpportunityAction(existing)).resolves.toEqual({
       ok: true,
-      opportunity: { opportunityKey, stage: "won", version: 2, replayed: true },
+      opportunity: { opportunityKey, stage: "won", version: 2, replayed: false },
+    });
+    expect(mocks.win).toHaveBeenCalledWith(existing);
+
+    const created = {
+      ...existing, resolution: "new_client", clientKey: null,
+      newClientName: "  Atlas \u212B Customer  ", createSeparateConfirmed: true,
+    };
+    await winGeneralSalesOpportunityAction(created);
+    expect(mocks.win).toHaveBeenLastCalledWith({
+      ...created, newClientName: "Atlas \u00c5 Customer",
+    });
+
+    for (const invalid of [
+      { ...existing, resolution: "new_client" },
+      { ...existing, newClientName: "Injected" },
+      { ...existing, createSeparateConfirmed: true },
+      { ...created, clientKey },
+      { ...created, newClientName: operationId },
+      { ...existing, actorRole: "owner" },
+    ]) await expect(winGeneralSalesOpportunityAction(invalid)).resolves.toEqual({
+      ok: false, code: "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT",
     });
   });
 
