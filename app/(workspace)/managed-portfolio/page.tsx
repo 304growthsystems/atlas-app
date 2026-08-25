@@ -6,6 +6,7 @@ import { ApplicationHeader } from "@/components/application-shell/application-he
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ActionForm } from "@/components/forms/action-form";
 import { ManagedLeadPortfolioSection } from "@/components/pipeline/managed-lead-portfolio-section";
+import { ManagedSalesOpportunityPortfolioSection } from "@/components/pipeline/managed-sales-opportunity-portfolio-section";
 import { getCurrentContext } from "@/lib/auth";
 import {
   loadManagedClientRequestPortfolio,
@@ -20,6 +21,7 @@ import {
 import {
   loadManagedLeadPortfolio,
 } from "@/lib/managed-lead-portfolio";
+import { loadManagedSalesOpportunityPortfolio } from "@/lib/managed-sales-opportunity-portfolio";
 import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
 
 type SearchValue = string | string[] | undefined;
@@ -56,11 +58,13 @@ export default async function ManagedPortfolioPage({
   let portfolio: Awaited<ReturnType<typeof loadManagedClientPortfolio>>;
   let requestItems: ManagedClientRequestPortfolioItem[];
   let leadPortfolio: Awaited<ReturnType<typeof loadManagedLeadPortfolio>>;
+  let opportunityPortfolio: Awaited<ReturnType<typeof loadManagedSalesOpportunityPortfolio>>;
   try {
-    [portfolio, requestItems, leadPortfolio] = await Promise.all([
+    [portfolio, requestItems, leadPortfolio, opportunityPortfolio] = await Promise.all([
       loadManagedClientPortfolio(supabase),
       loadManagedClientRequestPortfolio(),
       loadManagedLeadPortfolio(supabase),
+      loadManagedSalesOpportunityPortfolio(supabase),
     ]);
   } catch {
     return <PortfolioUnavailable />;
@@ -76,6 +80,10 @@ export default async function ManagedPortfolioPage({
   const selectedLeadStage = one(params.leadStage);
   const selectedLeadSource = one(params.leadSource);
   const selectedFollowUpStatus = one(params.followUpStatus);
+  const selectedOpportunityOwner = one(params.opportunityOwner);
+  const selectedOpportunityStage = one(params.opportunityStage);
+  const selectedOpportunityService = one(params.opportunityService);
+  const selectedOpportunityStatus = one(params.opportunityStatus);
   const filtered = portfolio.items.filter((item) =>
     (!selectedClient || item.managedClientName === selectedClient)
     && (!selectedOperator || item.assignedOperatorName === selectedOperator)
@@ -102,12 +110,22 @@ export default async function ManagedPortfolioPage({
     && (!selectedLeadStage || item.stage === selectedLeadStage)
     && (!selectedLeadSource || item.sourceLabel === selectedLeadSource)
     && (!selectedFollowUpStatus || item.attention === selectedFollowUpStatus));
+  const filteredOpportunities = opportunityPortfolio.items.filter((item) =>
+    (!selectedClient || item.managedClientName === selectedClient)
+    && (!selectedUrgency || item.urgency === selectedUrgency)
+    && (!selectedOpportunityOwner || item.ownerName === selectedOpportunityOwner)
+    && (!selectedOpportunityStage || item.stage === selectedOpportunityStage)
+    && (!selectedOpportunityService || item.primaryServiceName === selectedOpportunityService)
+    && (!selectedOpportunityStatus || selectedOpportunityStatus === "active")
+    && !selectedOperator && !selectedResponsibility && !selectedService
+    && !selectedLeadStage && !selectedLeadSource && !selectedFollowUpStatus);
 
   const options = {
     clients: [...new Set([
       ...distinct(portfolio.items, "managedClientName"),
       ...requestItems.map((item) => item.managedClientName),
       ...leadPortfolio.items.map((item) => item.managedClientName),
+      ...opportunityPortfolio.items.map((item) => item.managedClientName),
     ])].sort((left, right) => left.localeCompare(right)),
     operators: [...new Set([
       ...distinct(portfolio.items, "assignedOperatorName"),
@@ -117,6 +135,7 @@ export default async function ManagedPortfolioPage({
       ...distinct(portfolio.items, "urgency"),
       ...requestItems.map((item) => item.urgency),
       ...leadPortfolio.items.map((item) => item.urgency),
+      ...opportunityPortfolio.items.map((item) => item.urgency),
     ])],
     responsibilities: [...new Set([...distinct(portfolio.items, "responsibility"), "client"])],
     services: distinct(portfolio.items, "serviceName"),
@@ -129,19 +148,29 @@ export default async function ManagedPortfolioPage({
     leadSources: [...new Set(leadPortfolio.items.map((item) => item.sourceLabel))]
       .sort((left, right) => left.localeCompare(right)),
     followUpStatuses: [...new Set(leadPortfolio.items.map((item) => item.attention))],
+    opportunityOwners: [...new Set(opportunityPortfolio.items.map((item) => item.ownerName))]
+      .sort((left, right) => left.localeCompare(right)),
+    opportunityStages: [...new Set(opportunityPortfolio.items.map((item) => item.stage))],
+    opportunityServices: [...new Set(opportunityPortfolio.items
+      .flatMap((item) => item.primaryServiceName ? [item.primaryServiceName] : []))]
+      .sort((left, right) => left.localeCompare(right)),
+    opportunityStatuses: ["active"],
   };
   const requestMetadata = managedClientRequestPortfolioEvaluation(requestItems);
   const requestResultsComplete = requestMetadata.evaluationComplete
     && !requestMetadata.isTruncated;
   const resultsComplete = portfolio.resultsComplete
     && requestResultsComplete
-    && leadPortfolio.resultsComplete;
+    && leadPortfolio.resultsComplete
+    && opportunityPortfolio.resultsComplete;
   const visibleEvidenceCount = portfolio.items.length
     + requestItems.length
-    + leadPortfolio.items.length;
+    + leadPortfolio.items.length
+    + opportunityPortfolio.items.length;
   const anyTruncated = portfolio.isTruncated
     || requestMetadata.isTruncated
-    || leadPortfolio.isTruncated;
+    || leadPortfolio.isTruncated
+    || opportunityPortfolio.isTruncated;
 
   return (
     <>
@@ -151,13 +180,14 @@ export default async function ManagedPortfolioPage({
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-200">Provider workspace</p>
           <h2 className="mt-2 max-w-3xl text-3xl font-black tracking-tight">Every assigned Client, one operating view</h2>
           <p className="mt-2 max-w-3xl text-sm text-slate-200">
-            Authoritative Service work, Client Requests, and applicable Managed Lead follow-up across your exact active
+            Authoritative Service work, Client Requests, Managed Lead follow-up, and General Opportunity next actions across your exact active
             assignments. External dependencies, financial details, Direct Mail, and raw Tasks remain absent.
           </p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="Managed relationships evaluated" value={String(portfolio.evaluatedRelationshipCount)} />
             <Metric label="Service queues evaluated" value={String(portfolio.evaluatedServiceQueueCount)} />
-            <Metric label="Sales attention" value={leadPortfolio.isApplicable ? `${leadPortfolio.evaluatedLeadCount} leads` : "Not applicable"} />
+            <Metric label="Lead attention" value={leadPortfolio.isApplicable ? `${leadPortfolio.evaluatedLeadCount} leads` : "Not applicable"} />
+            <Metric label="Opportunity attention" value={opportunityPortfolio.isApplicable ? `${opportunityPortfolio.evaluatedOpportunityCount} opportunities` : "Not applicable"} />
             <Metric label="Visible evidence" value={anyTruncated ? `${visibleEvidenceCount}+` : String(visibleEvidenceCount)} />
           </div>
         </section>
@@ -175,7 +205,7 @@ export default async function ManagedPortfolioPage({
         ) ? (
           <section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
             <h2 className="text-xl font-black">No assigned managed Clients need attention</h2>
-            <p className="mt-1 text-sm">Every authorized relationship and supported Service, Client Request, and applicable Sales queue in this complete window was evaluated.</p>
+            <p className="mt-1 text-sm">Every authorized relationship and supported Service, Client Request, Managed Lead, and applicable Opportunity queue in this complete window was evaluated.</p>
           </section>
         ) : null}
 
@@ -189,6 +219,10 @@ export default async function ManagedPortfolioPage({
           leadStage: selectedLeadStage,
           leadSource: selectedLeadSource,
           followUpStatus: selectedFollowUpStatus,
+          opportunityOwner: selectedOpportunityOwner,
+          opportunityStage: selectedOpportunityStage,
+          opportunityService: selectedOpportunityService,
+          opportunityStatus: selectedOpportunityStatus,
         }} />
 
         <div className="mt-5 grid gap-5">
@@ -198,6 +232,11 @@ export default async function ManagedPortfolioPage({
             portfolio={leadPortfolio}
             items={filteredLeads}
             filtered={filteredLeads.length !== leadPortfolio.items.length}
+          />
+          <ManagedSalesOpportunityPortfolioSection
+            portfolio={opportunityPortfolio}
+            items={filteredOpportunities}
+            filtered={filteredOpportunities.length !== opportunityPortfolio.items.length}
           />
           <UnsupportedQueue title="Waiting on External Party" detail="No authoritative external-dependency evidence is implemented in this portfolio yet." />
           {(["human_action_required", "upcoming", "recently_completed"] as const).map((queue) => (
@@ -314,6 +353,10 @@ function PortfolioFilters({ options, selected }: {
     ["leadStage", "Lead stage", options.leadStages],
     ["leadSource", "Lead source", options.leadSources],
     ["followUpStatus", "Follow-up status", options.followUpStatuses],
+    ["opportunityOwner", "Opportunity owner", options.opportunityOwners],
+    ["opportunityStage", "Opportunity stage", options.opportunityStages],
+    ["opportunityService", "Opportunity Service", options.opportunityServices],
+    ["opportunityStatus", "Opportunity status", options.opportunityStatuses],
   ] as const;
   return (
     <form method="get" className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

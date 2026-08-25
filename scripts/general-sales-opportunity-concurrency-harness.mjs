@@ -9,6 +9,8 @@ const fixture = {
   membershipId: randomUUID(),
   clientId: randomUUID(),
   createOperationId: randomUUID(),
+  detailCreateOperationId: randomUUID(),
+  detailRaceOperationIds: [randomUUID(), randomUUID()],
   advanceOperationIds: [randomUUID(), randomUUID(), randomUUID()],
   terminalOperationIds: [randomUUID(), randomUUID()],
 };
@@ -63,6 +65,19 @@ function updateCall(opportunityKey, operationId, expectedVersion, stage, ownerKe
       ${quote(operationId)}::uuid, ${expectedVersion}, ${quote(stage)},
       ${terminal ? "null, null" : `${quote(`Next action for ${stage}`)}, '2099-09-01 14:00:00+00'`},
       ${quote(ownerKey)}
+    );
+  `;
+}
+
+function detailCall(opportunityKey, operationId, ownerKey) {
+  return `
+    select pg_catalog.concat_ws('|', opportunity_stage::text,
+      opportunity_version::text, replayed::text)
+    from public.update_general_sales_opportunity_detail(
+      ${quote(fixture.organizationId)}::uuid, ${quote(opportunityKey)},
+      ${quote(operationId)}::uuid, 1, ${quote(ownerKey)},
+      'Detail race action', '2099-09-02 14:00:00+00',
+      null, array[]::text[], '75000', 'USD'
     );
   `;
 }
@@ -157,6 +172,64 @@ try {
     throw new Error(`Opportunity creation returned an unexpected result: ${createOutput}`);
   }
 
+  const detailCreateOutput = await must("detail race Opportunity creation", authenticated(`
+    select opportunity_key || '|' || opportunity_stage::text || '|' ||
+      opportunity_version::text || '|' || replayed::text
+    from public.create_general_sales_opportunity(
+      ${quote(fixture.organizationId)}::uuid,
+      ${quote(fixture.detailCreateOperationId)}::uuid,
+      'Concurrent detail decision','manual',${quote(clientKey)},null,
+      ${quote(ownerKey)},'Initial detail action','2099-08-31 14:00:00+00',
+      '50000','USD',null,array[]::text[]
+    );
+  `));
+  const [detailOpportunityKey, detailStage, detailVersion, detailReplayed]
+    = detailCreateOutput.split("|");
+  if (!/^msp1_[0-9a-f]{64}$/.test(detailOpportunityKey)
+    || detailStage !== "new" || detailVersion !== "1" || detailReplayed !== "false") {
+    throw new Error(`detail race creation returned an unexpected result: ${detailCreateOutput}`);
+  }
+  const detailRaceResults = await Promise.all([
+    psql(authenticated(detailCall(
+      detailOpportunityKey, fixture.detailRaceOperationIds[0], ownerKey,
+    ), true)),
+    psql(authenticated(updateCall(
+      detailOpportunityKey, fixture.detailRaceOperationIds[1], 1, "qualified", ownerKey,
+    ), true)),
+  ]);
+  const detailWinners = detailRaceResults.filter((result) => result.ok);
+  const detailFailures = detailRaceResults.filter((result) => !result.ok);
+  if (detailWinners.length !== 1 || detailFailures.length !== 1
+    || !detailFailures[0].stderr.includes("GENERAL_SALES_STALE_VERSION")
+    || detailRaceResults.some((result) => /deadlock detected|lock timeout/i.test(result.stderr))) {
+    throw new Error(`detail/stage race did not serialize: ${JSON.stringify(detailRaceResults)}`);
+  }
+  const detailRaceEvidence = await must("detail race evidence", `
+    select opportunity.version::text || '|' ||
+      (select count(*) from public.general_sales_opportunity_events event
+       where event.opportunity_id=opportunity.id) || '|' ||
+      (select count(*) from public.general_sales_opportunity_operations operation
+       where operation.opportunity_id=opportunity.id)
+    from public.general_sales_opportunities opportunity
+    where opportunity.organization_id=${quote(fixture.organizationId)}::uuid
+      and public.general_sales_opportunity_key(
+        ${quote(fixture.userId)}::uuid, opportunity.id,
+        ${quote(fixture.organizationId)}::uuid
+      )=${quote(detailOpportunityKey)};
+  `);
+  if (detailRaceEvidence !== "2|2|2") {
+    throw new Error(`detail/stage race left invalid evidence: ${detailRaceEvidence}`);
+  }
+  const detailLosingOperation = fixture.detailRaceOperationIds[
+    detailRaceResults[0].ok ? 1 : 0
+  ];
+  const detailLoserResidue = await must("detail race loser residue", `
+    select count(*) from public.general_sales_opportunity_operations
+    where operation_id=${quote(detailLosingOperation)}::uuid;
+  `);
+  if (detailLoserResidue !== "0") throw new Error("detail race loser left operation residue");
+  console.log("PASS: detail update and stage transition serialized with zero loser residue");
+
   for (const [index, targetStage] of ["qualified", "proposal", "decision"].entries()) {
     const output = await must(`${targetStage} transition`, authenticated(updateCall(
       opportunityKey, fixture.advanceOperationIds[index], index + 1, targetStage, ownerKey,
@@ -198,7 +271,11 @@ try {
       (select count(*) from public.general_sales_opportunity_operations operation
        where operation.opportunity_id=opportunity.id)
     from public.general_sales_opportunities opportunity
-    where opportunity.organization_id=${quote(fixture.organizationId)}::uuid;
+    where opportunity.organization_id=${quote(fixture.organizationId)}::uuid
+      and public.general_sales_opportunity_key(
+        ${quote(fixture.userId)}::uuid, opportunity.id,
+        ${quote(fixture.organizationId)}::uuid
+      )=${quote(opportunityKey)};
   `);
   if (evidence !== `${winningStage}|5|5|5`) {
     throw new Error(`terminal race left invalid evidence cardinality: ${evidence}`);

@@ -104,6 +104,9 @@
   no Direct Mail or operational Service side effects.
 - Complete Chromium Acceptance with deterministic launcher-owned Auth-only onboarding fixtures,
   secret-isolated browser execution, targeted cleanup, and no conditional journey skips.
+- Managed Opportunity Operations V1 with dual-scope provider attention, Client-local urgency,
+  exact converted-Lead correlation, complete-window Portfolio semantics, selected-Client Dashboard
+  and Client 360 evidence, opaque focus, immutable detail history, and version-shared mutations.
 
 ## Recommended next
 
@@ -139,6 +142,10 @@ Direct Mail state. Follow with portfolio integration only after conversion concu
 Managed Lead Conversion V1 is complete with dedicated concurrency proof. Next, integrate one
 authoritative Opportunity attention queue into Managed Portfolio, Client Dashboard, Client 360, and
 an exact focused Opportunity destination without duplicating converted Lead attention.
+
+Managed Opportunity Operations V1 is complete. Next, require an explicit existing-or-new Client
+choice before Won and provide a lineage-preserving Guided Service onboarding handoff without
+automatic Client merge, Service activation, Playbook application, Tasks, Requests, or billing.
 
 ## Later, not implied by the active milestone
 

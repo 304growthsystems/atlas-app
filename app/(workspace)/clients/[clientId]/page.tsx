@@ -14,6 +14,7 @@ import {
 } from "@/components/clients/administration-controls";
 import { Client360SummaryPanel } from "@/components/clients/client-360-summary";
 import { ClientActivityTimeline } from "@/components/clients/client-activity-timeline";
+import { ClientSalesOpportunities } from "@/components/clients/client-sales-opportunities";
 import { CreateClientRequestForm } from "@/components/clients/create-client-request-form";
 import {
   Breadcrumbs,
@@ -35,6 +36,7 @@ import {
   type ClientActivityWindow,
 } from "@/lib/client-activity";
 import { loadClientRequests360 } from "@/lib/client-requests";
+import { loadGeneralSalesClientOpportunities } from "@/lib/general-sales-opportunities";
 import {
   loadClientServices,
   type ClientServiceScope,
@@ -114,6 +116,12 @@ export default async function ClientDetailPage({ params, searchParams }: {
   const clientActivityEnabled = managedContext
     ? managedContext.scopes.includes("client_core")
     : membership.role === "owner" || membership.role === "administrator";
+  const salesEvidenceEnabled = managedContext
+    ? managedContext.scopes.includes("sales")
+      && ["administrator", "sales_manager", "salesperson"].includes(
+        managedContext.effectiveRole,
+      )
+    : membership.role === "owner" || membership.role === "administrator";
   const reportingEnabled = serviceDeliveryEnabled && (managedContext
     ? ["reporting", "client_core", "service_delivery", "client_requests"]
       .every((scope) => managedContext.scopes.includes(scope as never))
@@ -139,6 +147,9 @@ export default async function ClientDetailPage({ params, searchParams }: {
       clientActivityEnabled
         ? loadClientActivityTimeline(clientId, activityWindow, 50)
         : Promise.resolve([]),
+      salesEvidenceEnabled
+        ? loadGeneralSalesClientOpportunities(clientId)
+        : Promise.resolve(null),
     ]);
   } catch (error) {
     if (error instanceof ApplicationQueryError) notFound();
@@ -154,6 +165,7 @@ export default async function ClientDetailPage({ params, searchParams }: {
     ownerOptions,
     serviceDefinitions,
     clientActivity,
+    salesOpportunities,
   ] = result;
   if (!client || !client360
     || client360.serviceDeliveryEnabled !== serviceDeliveryEnabled) notFound();
@@ -187,6 +199,8 @@ export default async function ClientDetailPage({ params, searchParams }: {
         ]} />
 
         <Client360SummaryPanel summary={client360} />
+
+        {salesOpportunities ? <ClientSalesOpportunities snapshot={salesOpportunities} /> : null}
 
         {clientActivityEnabled ? (
           <ClientActivityTimeline

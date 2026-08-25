@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   loadClientServices: vi.fn(),
   loadServiceCatalog: vi.fn(),
   loadWorkspaceModuleAccess: vi.fn(),
+  loadGeneralSalesClientOpportunities: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
@@ -38,6 +39,9 @@ vi.mock("@/lib/client-requests", async (importOriginal) => ({
 }));
 vi.mock("@/lib/managed-service", () => ({
   loadCurrentManagedServiceContext: mocks.loadCurrentManagedServiceContext,
+}));
+vi.mock("@/lib/general-sales-opportunities", () => ({
+  loadGeneralSalesClientOpportunities: mocks.loadGeneralSalesClientOpportunities,
 }));
 vi.mock("@/lib/client-resources", () => ({
   clientContactPurposes: ["primary", "billing", "service", "advertising"],
@@ -187,6 +191,26 @@ beforeEach(() => {
   mocks.loadClientServices.mockResolvedValue([service]);
   mocks.loadClientAccountOwnerOptions.mockResolvedValue([]);
   mocks.loadServiceCatalog.mockResolvedValue([]);
+  mocks.loadGeneralSalesClientOpportunities.mockResolvedValue({
+    opportunities: [{
+      opportunityKey: `msp1_${"f".repeat(64)}`,
+      title: "Website growth proposal",
+      stage: "proposal",
+      ownerName: "Sam Sales",
+      nextAction: "Review the proposal",
+      nextActionDueAt: "2028-01-03T15:00:00.000Z",
+      localDueOn: "2028-01-03",
+      urgency: "upcoming",
+      primaryServiceName: "Website Care",
+      estimatedValueCents: "250000",
+      currency: "USD",
+      canViewValue: true,
+      version: 2,
+    }],
+    evaluatedOpportunityCount: 1,
+    isTruncated: false,
+    evaluationComplete: true,
+  });
 });
 
 describe("Client detail workspace", () => {
@@ -199,6 +223,7 @@ describe("Client detail workspace", () => {
       mocks.loadClientLocations,
       mocks.loadClientServices,
       mocks.loadClientActivityTimeline,
+      mocks.loadGeneralSalesClientOpportunities,
     ]) expect(loader).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientAccountOwnerOptions).toHaveBeenCalledOnce();
     expect(mocks.loadServiceCatalog).toHaveBeenCalledWith("active");
@@ -212,6 +237,7 @@ describe("Client detail workspace", () => {
       "Client 360", "Primary contact and location recorded", "Tracked open Occurrences",
       "Guide Service onboarding", "Service Reports", "Recent Client Activity",
       "Client contact added.",
+      "Sales Opportunities", "Website growth proposal", "Estimated value",
     ]) expect(html).toContain(value);
     expect(html).toContain(`href="/clients/${clientId}/services/${serviceId}"`);
   });
@@ -275,6 +301,7 @@ describe("Client detail workspace", () => {
     expect(html.replace(/<[^>]+>/g, "")).not.toContain("hidden");
     expect(mocks.loadClientServices).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientActivityTimeline).not.toHaveBeenCalled();
+    expect(mocks.loadGeneralSalesClientOpportunities).not.toHaveBeenCalled();
     expect(html).not.toContain("Recent Client Activity");
     expect(html).not.toContain("Client administration");
     expect(html).not.toContain("Add Contact");
@@ -294,6 +321,7 @@ describe("Client detail workspace", () => {
     expect(html).toContain("Smith Plumbing");
     expect(mocks.loadClient).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientActivityTimeline).not.toHaveBeenCalled();
+    expect(mocks.loadGeneralSalesClientOpportunities).not.toHaveBeenCalled();
     expect(html).not.toContain("Recent Client Activity");
   });
 
@@ -341,6 +369,20 @@ describe("Client detail workspace", () => {
     expect(mocks.loadClientRequests360).not.toHaveBeenCalled();
     expect(mocks.loadClientActivityTimeline).toHaveBeenCalledWith(clientId, 30, 50);
     expect(html).toContain("Recent Client Activity");
+    expect(mocks.loadGeneralSalesClientOpportunities).not.toHaveBeenCalled();
+  });
+
+  it("shows exact Client-linked Sales evidence only with delegated Sales scope", async () => {
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "Northstar Managed Services",
+      clientName: "Smith Plumbing",
+      effectiveRole: "administrator",
+      scopes: ["client_core", "sales"],
+    });
+    const html = await renderPage();
+    expect(mocks.loadGeneralSalesClientOpportunities).toHaveBeenCalledWith(clientId);
+    expect(html).toContain("Sales Opportunities");
+    expect(html).toContain("Website growth proposal");
   });
 
   it("shows Service Reports only for a fully scoped managed operator", async () => {

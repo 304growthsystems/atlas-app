@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadPortfolio: vi.fn(),
   loadRequestPortfolio: vi.fn(),
   loadLeadPortfolio: vi.fn(),
+  loadOpportunityPortfolio: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
   useActionState: vi.fn(),
 }));
@@ -39,6 +40,10 @@ vi.mock("@/lib/managed-lead-portfolio", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/managed-lead-portfolio")>(),
   loadManagedLeadPortfolio: mocks.loadLeadPortfolio,
 }));
+vi.mock("@/lib/managed-sales-opportunity-portfolio", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/managed-sales-opportunity-portfolio")>(),
+  loadManagedSalesOpportunityPortfolio: mocks.loadOpportunityPortfolio,
+}));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
 import ManagedPortfolioPage from "./page";
@@ -70,6 +75,21 @@ const leadItem = {
   stage: "follow_up" as const,
   nextFollowUpOn: "2026-08-20",
 };
+const opportunityItem = {
+  itemKey: `msp1_${"d".repeat(64)}`,
+  queue: "sales_action_required" as const,
+  urgency: "overdue" as const,
+  responsibility: "provider_operator" as const,
+  managedClientName: "Fictional Dental Group",
+  partyName: "Atlas Dental",
+  title: "Website growth proposal",
+  stage: "proposal" as const,
+  ownerName: "Managed sales owner",
+  nextAction: "Review the proposal",
+  nextActionDueAt: "2026-08-24T15:00:00.000Z",
+  primaryServiceName: "Website Care",
+  correlation: "converted_lead" as const,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -81,6 +101,15 @@ beforeEach(() => {
     items: [leadItem],
     evaluatedRelationshipCount: 1,
     evaluatedLeadCount: 1,
+    isApplicable: true,
+    isTruncated: false,
+    evaluationComplete: true,
+    resultsComplete: true,
+  });
+  mocks.loadOpportunityPortfolio.mockResolvedValue({
+    items: [opportunityItem],
+    evaluatedRelationshipCount: 1,
+    evaluatedOpportunityCount: 1,
     isApplicable: true,
     isTruncated: false,
     evaluationComplete: true,
@@ -112,6 +141,8 @@ describe("Managed Client Portfolio page", () => {
       "Upcoming", "Recently Completed", "Fictional Dental Group", "Fictional Auto Group",
       "Pat Operator", "304 responsible", "Open exact work", "Filter authorized results",
       "Managed Lead Attention", "Atlas Dental", "Open managed lead", "1 leads",
+      "Managed Opportunity Attention", "Website growth proposal", "Open Opportunity",
+      "1 opportunities", "Opportunity owner", "Opportunity stage",
     ]) expect(html).toContain(label);
     expect(html).not.toContain("No assigned managed Clients need attention");
     expect(html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
@@ -137,9 +168,14 @@ describe("Managed Client Portfolio page", () => {
       isApplicable: true, isTruncated: false,
       evaluationComplete: true, resultsComplete: true,
     });
+    mocks.loadOpportunityPortfolio.mockResolvedValueOnce({
+      items: [], evaluatedRelationshipCount: 1, evaluatedOpportunityCount: 0,
+      isApplicable: true, isTruncated: false,
+      evaluationComplete: true, resultsComplete: true,
+    });
     const html = renderToStaticMarkup(await ManagedPortfolioPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("No assigned managed Clients need attention");
-    expect(html).toContain("supported Service, Client Request, and applicable Sales queue");
+    expect(html).toContain("supported Service, Client Request, Managed Lead, and applicable Opportunity queue");
   });
 
   it("never claims health for incomplete, truncated, failed, or zero-assignment evaluation", async () => {
@@ -163,6 +199,11 @@ describe("Managed Client Portfolio page", () => {
       isApplicable: false, isTruncated: false,
       evaluationComplete: true, resultsComplete: true,
     });
+    mocks.loadOpportunityPortfolio.mockResolvedValueOnce({
+      items: [], evaluatedRelationshipCount: 0, evaluatedOpportunityCount: 0,
+      isApplicable: false, isTruncated: false,
+      evaluationComplete: true, resultsComplete: true,
+    });
     const html = renderToStaticMarkup(await ManagedPortfolioPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Not applicable without a current delegated Sales assignment");
     expect(html).toContain("Service queues evaluated");
@@ -179,5 +220,6 @@ describe("Managed Client Portfolio page", () => {
       .rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.loadPortfolio).not.toHaveBeenCalled();
     expect(mocks.loadLeadPortfolio).not.toHaveBeenCalled();
+    expect(mocks.loadOpportunityPortfolio).not.toHaveBeenCalled();
   });
 });

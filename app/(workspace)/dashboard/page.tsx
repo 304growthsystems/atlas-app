@@ -3,6 +3,7 @@ import Link from "next/link";
 import { FirstUseReadinessPanel } from "@/components/dashboard/first-use-readiness";
 import { ClientRequestAttentionSection } from "@/components/dashboard/client-request-attention-section";
 import { ServiceOperationalAttentionSection } from "@/components/dashboard/service-operational-attention-section";
+import { SalesOpportunityAttentionSection } from "@/components/dashboard/sales-opportunity-attention-section";
 import { TaskFollowUpSection } from "@/components/dashboard/task-follow-up-section";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
@@ -14,6 +15,7 @@ import {
 	loadClientRequestAttention,
 } from "@/lib/client-requests";
 import { loadFirstUseReadiness } from "@/lib/first-use-readiness";
+import { loadGeneralSalesOpportunities } from "@/lib/general-sales-opportunities";
 import { loadWorkspaceModuleAccess } from "@/lib/module-entitlements";
 import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
 import {
@@ -200,6 +202,20 @@ export default async function Dashboard() {
 			.then((rows) => ({ rows, available: true }))
 			.catch(() => ({ rows: [], available: false }))
 		: Promise.resolve({ rows: [], available: true });
+	const salesVisible = managedContext
+		? managedContext.scopes.includes("sales")
+		: ["owner", "administrator", "sales_manager", "salesperson"].includes(membership.role);
+	const salesOpportunityPromise = salesVisible
+		? loadGeneralSalesOpportunities()
+			.then((snapshot) => ({ snapshot, available: true }))
+			.catch(() => ({
+				snapshot: { opportunities: [], evaluatedOpportunityCount: 0, isTruncated: false, evaluationComplete: false },
+				available: false,
+			}))
+		: Promise.resolve({
+			snapshot: { opportunities: [], evaluatedOpportunityCount: 0, isTruncated: false, evaluationComplete: true },
+			available: true,
+		});
 
 	const [
 		attention,
@@ -210,6 +226,7 @@ export default async function Dashboard() {
 		assignableMembers,
 		evaluation,
 		firstUseReadiness,
+		salesOpportunityResult,
 	] = await Promise.all([
 		moduleAccess.directMail
 			? loadOperationalAttention(ATTENTION_LIMIT)
@@ -234,6 +251,7 @@ export default async function Dashboard() {
 		moduleAccess.clientOperations && !managedContext
 			? loadFirstUseReadiness()
 			: Promise.resolve(null),
+		salesOpportunityPromise,
 	]);
 	const clientRequestAttention = clientRequestAttentionResult.rows;
 
@@ -278,20 +296,29 @@ export default async function Dashboard() {
 	const correlationKeys = new Set([
 		...domainCorrelationKeys,
 		...taskFollowUp.map((row) => row.correlationKey),
+		...salesOpportunityResult.snapshot.opportunities.map((row) => row.opportunityKey),
 	]);
 	const totalAttention = correlationKeys.size;
+	const salesOpportunityCount = salesOpportunityResult.snapshot.opportunities.length;
+	const immediateSalesOpportunityCount = salesOpportunityResult.snapshot.opportunities.filter(
+		(row) => row.urgency === "overdue" || row.urgency === "due_today",
+	).length;
 	const hasTruncatedQueue = isTruncated || isServiceAttentionTruncated || isTaskFollowUpTruncated
-		|| isClientRequestTruncated;
+		|| isClientRequestTruncated || salesOpportunityResult.snapshot.isTruncated;
 	const totalAttentionLabel = hasTruncatedQueue
 		? `${totalAttention}+`
 		: String(totalAttention);
 	const immediateAttentionCount = attention.filter((row) => row.urgencyWindow === "immediate").length
 		+ serviceAttention.length
 		+ clientRequestAttention.length
-		+ independentTaskFollowUp.length;
+		+ independentTaskFollowUp.length
+		+ immediateSalesOpportunityCount;
 	const noVisibleAttention = totalAttention === 0 && !hasTruncatedQueue
 		&& evaluation.complete && evaluation.noVisibleAttention
-		&& isClientRequestEvaluationComplete;
+		&& isClientRequestEvaluationComplete
+		&& (!salesVisible || (salesOpportunityResult.available
+			&& salesOpportunityResult.snapshot.evaluationComplete
+			&& salesOpportunityCount === 0));
 	const queueColumnClass = managedContext
 		? "sm:grid-cols-1"
 		: moduleAccess.directMail && moduleAccess.clientOperations
@@ -430,6 +457,11 @@ export default async function Dashboard() {
 						available={clientRequestAttentionResult.available}
 					/>
 					: null}
+
+				{salesVisible ? <SalesOpportunityAttentionSection
+					snapshot={salesOpportunityResult.snapshot}
+					available={salesOpportunityResult.available}
+				/> : null}
 
 				{managedContext ? null : (
 					<TaskFollowUpSection

@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), revalidate: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(), update: vi.fn(), updateDetail: vi.fn(), revalidate: vi.fn(),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/lib/general-sales-opportunities", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/general-sales-opportunities")>(),
   executeCreateGeneralSalesOpportunity: mocks.create,
   executeUpdateGeneralSalesOpportunity: mocks.update,
+  executeUpdateGeneralSalesOpportunityDetail: mocks.updateDetail,
 }));
 
 import {
   createGeneralSalesOpportunityAction,
   updateGeneralSalesOpportunityAction,
+  updateGeneralSalesOpportunityDetailAction,
 } from "./general-sales-opportunity-actions";
 
 const operationId = "20000000-0000-4000-8000-000000000001";
@@ -52,6 +56,9 @@ beforeEach(() => {
   mocks.update.mockResolvedValue({
     opportunityKey, stage: "qualified", version: 2, replayed: false,
   });
+  mocks.updateDetail.mockResolvedValue({
+    opportunityKey, stage: "qualified", version: 2, replayed: false,
+  });
 });
 
 describe("General Sales opportunity actions", () => {
@@ -70,7 +77,8 @@ describe("General Sales opportunity actions", () => {
       nextAction: "Schedule discovery",
     });
     expect(mocks.revalidate.mock.calls).toEqual([
-      ["/sales-opportunities"], ["/pipeline"],
+      ["/sales-opportunities"], [`/sales-opportunities/${opportunityKey}`],
+      ["/dashboard"], ["/managed-portfolio"], ["/pipeline"],
     ]);
   });
 
@@ -172,6 +180,30 @@ describe("General Sales opportunity actions", () => {
       });
     }
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("validates exact detail updates and preserves replay-safe input", async () => {
+    const input = {
+      opportunityKey, operationId, expectedVersion: 1, ownerKey,
+      nextAction: "Review proposal", nextActionDueAt: "2026-08-27T14:30:00Z",
+      primaryServiceKey: serviceKey,
+      additionalServiceKeys: [additionalServiceKey],
+      estimatedValueCents: "250000", currency: "USD",
+    };
+    await expect(updateGeneralSalesOpportunityDetailAction(input)).resolves.toMatchObject({
+      ok: true, opportunity: { version: 2 },
+    });
+    expect(mocks.updateDetail).toHaveBeenCalledWith(input);
+
+    for (const invalid of [
+      { ...input, additionalServiceKeys: [serviceKey] },
+      { ...input, currency: null },
+      { ...input, ownerKey: operationId },
+      { ...input, nextAction: "password=private" },
+      { ...input, actorRole: "owner" },
+    ]) await expect(updateGeneralSalesOpportunityDetailAction(invalid)).resolves.toEqual({
+      ok: false, code: "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT",
+    });
   });
 
   it("rejects accessor-bearing and non-enumerable input", async () => {

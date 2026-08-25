@@ -474,3 +474,30 @@ service-role key.
 Missing launcher input is therefore a failed acceptance contract, not a reason to skip the journey.
 The real login, invalid-timezone rejection, atomic Organization creation, healthy-dashboard
 semantics, settings discovery, and confirmed-timezone assertions remain authoritative and unmocked.
+
+## 2026-08-24: Opportunity attention is authoritative, exact, and version-shared
+
+Managed Opportunity attention is a PostgreSQL projection over current active General Opportunities,
+not a browser join or a copy of Lead follow-up. New Opportunities are Human Action Required;
+Qualified, Proposal, and Decision Opportunities are Sales Action Required. Client-local due status
+comes only from the authoritative next-action timestamp and confirmed Client timezone. Won and Lost
+are terminal history and do not generate active attention.
+
+Provider visibility requires current provider Organization and Membership, active relationship and
+individual assignment, Sales on both scope sets, permitted effective role, archived execution
+lineage, and underlying owner visibility. Salespeople see only their own assigned work. Missing Sales
+scope is explicitly non-applicable. Invalid timezone, stranded owner, truncation, or queue failure
+prevents a complete or healthy claim. Cross-client cards omit estimated value regardless of role.
+
+The same actor-bound Opportunity key is used for Portfolio entry and focused reads. Entry locks and
+revalidates authority and current action before selecting the managed Client; forged, stale,
+cross-actor, terminal, and revoked references leave provider context unchanged. Converted Lead
+correlation relies only on exact source lineage. The converted Lead leaves active Lead attention and
+the exact Opportunity remains; unrelated work is unaffected.
+
+Focused detail, stage transitions, and owner/action/due/Service/value edits share one aggregate
+version. Detail edits replace Service interests only inside the guarded transaction and append a
+complete immutable result snapshot. Exact replay returns the established result, changed replay
+conflicts, and stage/detail races produce one winner. Client 360 reads only exact Client-linked
+Opportunities; no fuzzy name association is accepted. Estimated value is labeled as non-realized
+commercial evidence and remains role-projected.

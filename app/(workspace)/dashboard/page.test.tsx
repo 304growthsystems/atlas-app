@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   loadFirstUseReadiness: vi.fn(),
   loadCurrentManagedServiceContext: vi.fn(),
   loadWorkspaceModuleAccess: vi.fn(),
+  loadGeneralSalesOpportunities: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -59,6 +60,9 @@ vi.mock("@/lib/client-requests", () => ({
 }));
 vi.mock("@/lib/managed-service", () => ({
   loadCurrentManagedServiceContext: mocks.loadCurrentManagedServiceContext,
+}));
+vi.mock("@/lib/general-sales-opportunities", () => ({
+  loadGeneralSalesOpportunities: mocks.loadGeneralSalesOpportunities,
 }));
 vi.mock("@/components/tasks/create-task-from-attention", () => ({
   CreateTaskFromAttention: () => <span>Create Task</span>,
@@ -313,6 +317,12 @@ beforeEach(() => {
   });
   mocks.loadCurrentManagedServiceContext.mockResolvedValue(null);
   mocks.loadWorkspaceModuleAccess.mockResolvedValue({ clientOperations: true, directMail: true });
+  mocks.loadGeneralSalesOpportunities.mockResolvedValue({
+    opportunities: [],
+    evaluatedOpportunityCount: 0,
+    isTruncated: false,
+    evaluationComplete: true,
+  });
 });
 
 describe("dashboard command center page", () => {
@@ -329,6 +339,73 @@ describe("dashboard command center page", () => {
     expect(mocks.loadTaskAssignableMembersForCreation).toHaveBeenCalledTimes(1);
     expect(mocks.loadFirstUseReadiness).toHaveBeenCalledTimes(1);
     expect(mocks.loadWorkspaceModuleAccess).toHaveBeenCalledTimes(1);
+    expect(mocks.loadGeneralSalesOpportunities).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders current Sales next actions and blocks health on an incomplete queue", async () => {
+    mocks.loadGeneralSalesOpportunities.mockResolvedValueOnce({
+      opportunities: [{
+        opportunityKey: `msp1_${"e".repeat(64)}`,
+        title: "Fictional growth proposal",
+        partyName: "Atlas Dental",
+        stage: "proposal",
+        ownerName: "Sam Sales",
+        nextAction: "Review the proposal",
+        nextActionDueAt: "2026-08-24T15:00:00.000Z",
+        urgency: "overdue",
+        primaryServiceName: "Website Care",
+        additionalServiceCount: 0,
+        estimatedValueCents: null,
+        currency: null,
+        canViewValue: true,
+        version: 2,
+      }],
+      evaluatedOpportunityCount: 1,
+      isTruncated: false,
+      evaluationComplete: true,
+    });
+    let html = await renderPage();
+    expect(html).toContain("Sales Opportunity Attention");
+    expect(html).toContain("Fictional growth proposal");
+    expect(html).toContain("Open Opportunity");
+
+    mocks.loadGeneralSalesOpportunities.mockResolvedValueOnce({
+      opportunities: [{
+        opportunityKey: `msp1_${"f".repeat(64)}`,
+        title: "Upcoming renewal proposal",
+        partyName: "Atlas Dental",
+        stage: "proposal",
+        ownerName: "Sam Sales",
+        nextAction: "Prepare the renewal proposal",
+        nextActionDueAt: "2026-09-24T15:00:00.000Z",
+        urgency: "upcoming",
+        primaryServiceName: "Website Care",
+        additionalServiceCount: 0,
+        estimatedValueCents: null,
+        currency: null,
+        canViewValue: true,
+        version: 1,
+      }],
+      evaluatedOpportunityCount: 1,
+      isTruncated: false,
+      evaluationComplete: true,
+    });
+    html = await renderPage();
+    expect(html).toContain("Attention signals</p><p class=\"mt-1 text-3xl font-black tracking-tight\">4</p>");
+    expect(html).toContain("Immediate</p><p class=\"mt-1 text-3xl font-black tracking-tight\">5</p>");
+
+    mocks.loadGeneralSalesOpportunities.mockRejectedValueOnce(new Error("private SQL"));
+    mocks.loadOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadServiceOperationalAttention.mockResolvedValueOnce([]);
+    mocks.loadTaskOperationalFollowUp.mockResolvedValueOnce([]);
+    mocks.loadCommandCenterEvaluation.mockResolvedValueOnce({
+      evaluatedAt: "2026-08-19T12:00:00.000Z", workflowCount: 0,
+      serviceCount: 0, taskCount: 0, complete: true, noVisibleAttention: true,
+    });
+    html = await renderPage();
+    expect(html).toContain("Opportunity attention is incomplete");
+    expect(html).not.toContain("No current attention required");
+    expect(html).not.toContain("private SQL");
   });
 
   it("omits disabled Client Operations surfaces without claiming a healthy queue", async () => {

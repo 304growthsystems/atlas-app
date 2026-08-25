@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getCurrentContext } from "@/lib/auth";
+import { ApplicationQueryError } from "@/lib/query";
 import {
   hasExactOwnDataKeys,
   isCanonicalCurrencyCode,
@@ -86,6 +87,86 @@ export type UpdateGeneralSalesOpportunityCommand = {
   nextActionDueAt: string | null;
 };
 
+export type UpdateGeneralSalesOpportunityDetailCommand = {
+  opportunityKey: string;
+  operationId: string;
+  expectedVersion: number;
+  ownerKey: string;
+  nextAction: string;
+  nextActionDueAt: string;
+  primaryServiceKey: string | null;
+  additionalServiceKeys: string[];
+  estimatedValueCents: string | null;
+  currency: string | null;
+};
+
+export type GeneralSalesOpportunityHistoryItem = {
+  eventType: "created" | "updated";
+  stage: GeneralSalesOpportunityStage;
+  ownerName: string;
+  nextAction: string | null;
+  nextActionDueAt: string | null;
+  serviceNames: string[];
+  estimatedValueCents: string | null;
+  currency: string | null;
+  version: number;
+  occurredAt: string;
+};
+
+export type GeneralSalesOpportunityDetail = {
+  opportunityKey: string;
+  title: string;
+  partyKind: "client" | "prospect";
+  partyName: string;
+  stage: GeneralSalesOpportunityStage;
+  ownerKey: string | null;
+  ownerName: string;
+  nextAction: string | null;
+  nextActionDueAt: string | null;
+  localDueOn: string | null;
+  urgency: "overdue" | "due_today" | "upcoming" | "terminal";
+  primaryServiceKey: string | null;
+  primaryServiceName: string | null;
+  additionalServiceKeys: string[];
+  serviceNames: string[];
+  estimatedValueCents: string | null;
+  currency: string | null;
+  canViewValue: boolean;
+  version: number;
+  sourceType: GeneralSalesOpportunitySource;
+  sourceLeadKey: string | null;
+  sourceLeadLabel: string | null;
+  validTransitions: GeneralSalesOpportunityStage[];
+  blockers: Array<"terminal" | "client_required_for_won" | "owner_unavailable" | "service_unavailable" | "timezone_unavailable">;
+  history: GeneralSalesOpportunityHistoryItem[];
+  historyCount: number;
+  historyTruncated: boolean;
+  evaluationComplete: boolean;
+};
+
+export type ClientSalesOpportunity = {
+  opportunityKey: string;
+  title: string;
+  stage: GeneralSalesOpportunityStage;
+  ownerName: string;
+  nextAction: string | null;
+  nextActionDueAt: string | null;
+  localDueOn: string | null;
+  urgency: "overdue" | "due_today" | "upcoming" | "terminal";
+  primaryServiceName: string | null;
+  estimatedValueCents: string | null;
+  currency: string | null;
+  canViewValue: boolean;
+  version: number;
+};
+
+export type ClientSalesOpportunitySnapshot = {
+  opportunities: ClientSalesOpportunity[];
+  evaluatedOpportunityCount: number;
+  isTruncated: boolean;
+  evaluationComplete: boolean;
+};
+
 export type GeneralSalesOpportunityCreateCommand = CreateGeneralSalesOpportunityCommand;
 export type GeneralSalesOpportunityUpdateCommand = UpdateGeneralSalesOpportunityCommand;
 
@@ -133,10 +214,37 @@ const OPPORTUNITY_ITEM_KEYS = OPPORTUNITY_KEYS.slice(0, 14);
 const COMMAND_KEYS = [
   "opportunity_key", "opportunity_stage", "opportunity_version", "replayed",
 ] as const;
+const DETAIL_KEYS = [
+  "opportunity_key", "title", "party_kind", "party_name", "stage",
+  "owner_key", "owner_name", "next_action", "next_action_due_at",
+  "local_due_on", "urgency_code", "primary_service_key",
+  "primary_service_name", "additional_service_keys", "service_names",
+  "estimated_value_cents", "currency", "can_view_value", "version",
+  "source_type", "source_lead_key", "source_lead_label", "valid_transitions",
+  "blockers", "event_type", "event_stage", "event_owner_key",
+  "event_owner_name", "event_next_action", "event_next_action_due_at",
+  "event_primary_service_key", "event_service_keys", "event_service_names",
+  "event_estimated_value_cents", "event_currency", "event_version",
+  "event_occurred_at", "history_count", "history_truncated",
+  "evaluation_complete",
+] as const;
+const CLIENT_OPPORTUNITY_KEYS = [
+  "opportunity_key", "title", "opportunity_stage", "owner_name",
+  "next_action", "next_action_due_at", "local_due_on", "urgency_code",
+  "primary_service_name", "estimated_value_cents", "currency", "can_view_value",
+  "opportunity_version", "evaluated_opportunity_count", "is_truncated",
+  "evaluation_complete",
+] as const;
+const BLOCKERS = new Set([
+  "terminal", "client_required_for_won", "owner_unavailable",
+  "service_unavailable", "timezone_unavailable",
+]);
+const EVENT_TYPES = new Set(["created", "updated"]);
 
-export class GeneralSalesOpportunityQueryError extends Error {
+export class GeneralSalesOpportunityQueryError extends ApplicationQueryError {
   constructor() {
-    super("General Sales opportunities could not be loaded.");
+    super("General Sales opportunities");
+    this.message = "General Sales opportunities could not be loaded.";
     this.name = "GeneralSalesOpportunityQueryError";
   }
 }
@@ -334,6 +442,229 @@ export async function loadGeneralSalesOpportunities(
   return { opportunities, ...metadata };
 }
 
+function canonicalDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
+
+function safeStringArray(
+  value: unknown,
+  maximumItems: number,
+  item: (candidate: unknown) => boolean,
+): value is string[] {
+  return Array.isArray(value) && value.length <= maximumItems
+    && value.every(item) && new Set(value).size === value.length;
+}
+
+function nullableText(value: unknown, maximum: number): value is string | null {
+  return value === null || safeText(value, maximum);
+}
+
+export async function loadGeneralSalesOpportunityDetail(
+  opportunityKey: string,
+): Promise<GeneralSalesOpportunityDetail> {
+  if (!OPAQUE_KEY.test(opportunityKey)) fail();
+  const { organizationId, supabase } = await getCurrentContext();
+  const result = await (supabase as unknown as RpcClient).rpc(
+    "get_general_sales_opportunity_detail",
+    { p_org_id: organizationId, p_opportunity_key: opportunityKey },
+  );
+  if (result.error || !Array.isArray(result.data)
+    || result.data.length < 1 || result.data.length > 100) fail();
+
+  let detail: Omit<GeneralSalesOpportunityDetail, "history"> | null = null;
+  const history: GeneralSalesOpportunityHistoryItem[] = [];
+  for (const value of result.data) {
+    if (!exact(value, DETAIL_KEYS)
+      || value.opportunity_key !== opportunityKey
+      || !safeText(value.title, 160)
+      || !["client", "prospect"].includes(String(value.party_kind))
+      || !safeText(value.party_name, 160)
+      || typeof value.stage !== "string" || !STAGES.has(value.stage)
+      || !(value.owner_key === null
+        || typeof value.owner_key === "string" && OPAQUE_KEY.test(value.owner_key))
+      || !safeText(value.owner_name, 160)
+      || !nullableText(value.next_action, 500)
+      || !(value.next_action_due_at === null || isCanonicalIsoTimestamp(value.next_action_due_at))
+      || !(value.local_due_on === null || canonicalDate(value.local_due_on))
+      || typeof value.urgency_code !== "string" || !URGENCIES.has(value.urgency_code)
+      || !(value.primary_service_key === null
+        || typeof value.primary_service_key === "string" && OPAQUE_KEY.test(value.primary_service_key))
+      || !nullableText(value.primary_service_name, 160)
+      || !safeStringArray(value.additional_service_keys ?? [], 20,
+        (candidate) => typeof candidate === "string" && OPAQUE_KEY.test(candidate))
+      || !safeStringArray(value.service_names ?? [], 21,
+        (candidate) => safeText(candidate, 160))
+      || !(value.estimated_value_cents === null
+        || isCanonicalNonNegativeBigintString(value.estimated_value_cents))
+      || !(value.currency === null || isCanonicalCurrencyCode(value.currency))
+      || typeof value.can_view_value !== "boolean"
+      || !positiveInteger(value.version)
+      || typeof value.source_type !== "string"
+      || !GENERAL_SALES_OPPORTUNITY_SOURCES.includes(value.source_type as GeneralSalesOpportunitySource)
+      || !(value.source_lead_key === null
+        || typeof value.source_lead_key === "string" && OPAQUE_KEY.test(value.source_lead_key))
+      || !nullableText(value.source_lead_label, 160)
+      || !safeStringArray(value.valid_transitions, 2,
+        (candidate) => typeof candidate === "string" && STAGES.has(candidate))
+      || !safeStringArray(value.blockers, 5,
+        (candidate) => typeof candidate === "string" && BLOCKERS.has(candidate))
+      || !nonNegativeInteger(value.history_count)
+      || typeof value.history_truncated !== "boolean"
+      || typeof value.evaluation_complete !== "boolean") fail();
+
+    const terminal = value.stage === "won" || value.stage === "lost";
+    if (terminal !== (value.urgency_code === "terminal")
+      || terminal !== (value.next_action === null && value.next_action_due_at === null)
+      || (value.primary_service_key === null) !== (value.primary_service_name === null)
+      || (value.estimated_value_cents === null) !== (value.currency === null)
+      || !value.can_view_value && (value.estimated_value_cents !== null || value.currency !== null)
+      || (value.source_lead_key === null) !== (value.source_lead_label === null)
+      || value.history_truncated !== (value.history_count > 100)
+      || value.history_count < result.data.length) fail();
+
+    const current = {
+      opportunityKey,
+      title: value.title as string,
+      partyKind: value.party_kind as GeneralSalesOpportunityDetail["partyKind"],
+      partyName: value.party_name as string,
+      stage: value.stage as GeneralSalesOpportunityStage,
+      ownerKey: value.owner_key as string | null,
+      ownerName: value.owner_name as string,
+      nextAction: value.next_action as string | null,
+      nextActionDueAt: value.next_action_due_at as string | null,
+      localDueOn: value.local_due_on as string | null,
+      urgency: value.urgency_code as GeneralSalesOpportunityDetail["urgency"],
+      primaryServiceKey: value.primary_service_key as string | null,
+      primaryServiceName: value.primary_service_name as string | null,
+      additionalServiceKeys: (value.additional_service_keys ?? []) as string[],
+      serviceNames: (value.service_names ?? []) as string[],
+      estimatedValueCents: value.estimated_value_cents as string | null,
+      currency: value.currency as string | null,
+      canViewValue: value.can_view_value,
+      version: value.version,
+      sourceType: value.source_type as GeneralSalesOpportunitySource,
+      sourceLeadKey: value.source_lead_key as string | null,
+      sourceLeadLabel: value.source_lead_label as string | null,
+      validTransitions: value.valid_transitions as GeneralSalesOpportunityStage[],
+      blockers: value.blockers as GeneralSalesOpportunityDetail["blockers"],
+      historyCount: value.history_count,
+      historyTruncated: value.history_truncated,
+      evaluationComplete: value.evaluation_complete,
+    };
+    if (detail && JSON.stringify(detail) !== JSON.stringify(current)) fail();
+    detail = current;
+
+    if (value.event_type === null) continue;
+    if (typeof value.event_type !== "string" || !EVENT_TYPES.has(value.event_type)
+      || typeof value.event_stage !== "string" || !STAGES.has(value.event_stage)
+      || !(value.event_owner_key === null
+        || typeof value.event_owner_key === "string" && OPAQUE_KEY.test(value.event_owner_key))
+      || !safeText(value.event_owner_name, 160)
+      || !nullableText(value.event_next_action, 500)
+      || !(value.event_next_action_due_at === null
+        || isCanonicalIsoTimestamp(value.event_next_action_due_at))
+      || !(value.event_primary_service_key === null
+        || typeof value.event_primary_service_key === "string"
+          && OPAQUE_KEY.test(value.event_primary_service_key))
+      || !safeStringArray(value.event_service_keys ?? [], 21,
+        (candidate) => typeof candidate === "string" && OPAQUE_KEY.test(candidate))
+      || !safeStringArray(value.event_service_names ?? [], 21,
+        (candidate) => safeText(candidate, 160))
+      || !(value.event_estimated_value_cents === null
+        || isCanonicalNonNegativeBigintString(value.event_estimated_value_cents))
+      || !(value.event_currency === null || isCanonicalCurrencyCode(value.event_currency))
+      || (value.event_estimated_value_cents === null) !== (value.event_currency === null)
+      || !positiveInteger(value.event_version)
+      || !isCanonicalIsoTimestamp(value.event_occurred_at)
+      || !value.can_view_value && (value.event_estimated_value_cents !== null
+        || value.event_currency !== null)) fail();
+    history.push({
+      eventType: value.event_type as GeneralSalesOpportunityHistoryItem["eventType"],
+      stage: value.event_stage as GeneralSalesOpportunityStage,
+      ownerName: value.event_owner_name as string,
+      nextAction: value.event_next_action as string | null,
+      nextActionDueAt: value.event_next_action_due_at as string | null,
+      serviceNames: (value.event_service_names ?? []) as string[],
+      estimatedValueCents: value.event_estimated_value_cents as string | null,
+      currency: value.event_currency as string | null,
+      version: value.event_version,
+      occurredAt: value.event_occurred_at as string,
+    });
+  }
+  if (!detail || history.length !== Math.min(detail.historyCount, 100)
+    || new Set(history.map((item) => item.version)).size !== history.length) fail();
+  return { ...detail, history };
+}
+
+export async function loadGeneralSalesClientOpportunities(
+  clientId: string,
+  limit = 100,
+): Promise<ClientSalesOpportunitySnapshot> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) fail();
+  const { organizationId, supabase } = await getCurrentContext();
+  const result = await (supabase as unknown as RpcClient).rpc(
+    "get_general_sales_client_opportunities",
+    { p_org_id: organizationId, p_client_id: clientId, p_limit: limit },
+  );
+  if (result.error || !Array.isArray(result.data)
+    || result.data.length < 1 || result.data.length > limit) fail();
+  let metadata: Omit<ClientSalesOpportunitySnapshot, "opportunities"> | null = null;
+  const opportunities: ClientSalesOpportunity[] = [];
+  for (const value of result.data) {
+    if (!exact(value, CLIENT_OPPORTUNITY_KEYS)
+      || !nonNegativeInteger(value.evaluated_opportunity_count)
+      || typeof value.is_truncated !== "boolean"
+      || typeof value.evaluation_complete !== "boolean"
+      || typeof value.can_view_value !== "boolean") fail();
+    const current = {
+      evaluatedOpportunityCount: value.evaluated_opportunity_count,
+      isTruncated: value.is_truncated,
+      evaluationComplete: value.evaluation_complete,
+    };
+    if (current.isTruncated && current.evaluationComplete
+      || metadata && JSON.stringify(metadata) !== JSON.stringify(current)) fail();
+    metadata = current;
+    if (value.opportunity_key === null) {
+      if (result.data.length !== 1 || value.evaluated_opportunity_count !== 0) fail();
+      continue;
+    }
+    if (typeof value.opportunity_key !== "string" || !OPAQUE_KEY.test(value.opportunity_key)
+      || !safeText(value.title, 160)
+      || typeof value.opportunity_stage !== "string" || !STAGES.has(value.opportunity_stage)
+      || !safeText(value.owner_name, 160)
+      || !nullableText(value.next_action, 500)
+      || !(value.next_action_due_at === null || isCanonicalIsoTimestamp(value.next_action_due_at))
+      || !(value.local_due_on === null || canonicalDate(value.local_due_on))
+      || typeof value.urgency_code !== "string" || !URGENCIES.has(value.urgency_code)
+      || !nullableText(value.primary_service_name, 160)
+      || !(value.estimated_value_cents === null
+        || isCanonicalNonNegativeBigintString(value.estimated_value_cents))
+      || !(value.currency === null || isCanonicalCurrencyCode(value.currency))
+      || !positiveInteger(value.opportunity_version)
+      || !value.can_view_value && (value.estimated_value_cents !== null || value.currency !== null)) fail();
+    opportunities.push({
+      opportunityKey: value.opportunity_key,
+      title: value.title,
+      stage: value.opportunity_stage as GeneralSalesOpportunityStage,
+      ownerName: value.owner_name,
+      nextAction: value.next_action,
+      nextActionDueAt: value.next_action_due_at,
+      localDueOn: value.local_due_on,
+      urgency: value.urgency_code as ClientSalesOpportunity["urgency"],
+      primaryServiceName: value.primary_service_name,
+      estimatedValueCents: value.estimated_value_cents,
+      currency: value.currency,
+      canViewValue: value.can_view_value,
+      version: value.opportunity_version,
+    });
+  }
+  if (!metadata || metadata.evaluatedOpportunityCount < opportunities.length
+    || metadata.isTruncated !== (metadata.evaluatedOpportunityCount > limit)) fail();
+  return { opportunities, ...metadata };
+}
+
 function parseCommandResult(
   value: unknown,
   expectedStage: GeneralSalesOpportunityStage,
@@ -399,6 +730,24 @@ export async function executeUpdateGeneralSalesOpportunity(
     p_next_action: input.nextAction,
     p_next_action_due_at: input.nextActionDueAt,
   }, input.targetStage, input.expectedVersion + 1);
+}
+
+export async function executeUpdateGeneralSalesOpportunityDetail(
+  input: UpdateGeneralSalesOpportunityDetailCommand,
+): Promise<GeneralSalesOpportunityCommandResult> {
+  const detail = await loadGeneralSalesOpportunityDetail(input.opportunityKey);
+  return executeCommand("update_general_sales_opportunity_detail", {
+    p_opportunity_key: input.opportunityKey,
+    p_operation_id: input.operationId,
+    p_expected_version: input.expectedVersion,
+    p_owner_key: input.ownerKey,
+    p_next_action: input.nextAction,
+    p_next_action_due_at: input.nextActionDueAt,
+    p_primary_service_key: input.primaryServiceKey,
+    p_additional_service_keys: input.additionalServiceKeys,
+    p_estimated_value_cents: input.estimatedValueCents,
+    p_currency: input.currency,
+  }, detail.stage, input.expectedVersion + 1);
 }
 
 export function generalSalesOpportunityCommandFailure(

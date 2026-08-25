@@ -763,8 +763,47 @@ test("provisions, delegates, operates, and revokes one managed client without au
       where lead.organization_id='${MANAGED_CLIENT.id}'::uuid
         and lead.business_name='${LEAD_BUSINESS_NAME}';
     `)).toBe("converted|1|1|1|0");
+
+    await operatorPage.getByRole("region", { name: "Selected organization" })
+      .getByRole("button", { name: "Return to provider workspace" }).click();
+    await expect(operatorPage).toHaveURL(/\/managed-clients$/);
     await operatorPage.goto("/managed-portfolio");
-    await expect(operatorPage.getByText(LEAD_BUSINESS_NAME)).toHaveCount(0);
+    const managedLeadAttention = operatorPage.locator("section").filter({
+      has: operatorPage.getByRole("heading", { name: "Managed Lead Attention" }),
+    });
+    await expect(managedLeadAttention.getByText(LEAD_BUSINESS_NAME)).toHaveCount(0);
+    const managedOpportunityAttention = operatorPage.locator("section").filter({
+      has: operatorPage.getByRole("heading", { name: "Managed Opportunity Attention" }),
+    });
+    const managedOpportunity = managedOpportunityAttention.getByRole("listitem")
+      .filter({ hasText: LEAD_BUSINESS_NAME });
+    await expect(managedOpportunity).toHaveCount(1);
+    await expect(managedOpportunity).toContainText("Prepare a continuity proposal");
+    await expect(managedOpportunity).toContainText(SERVICE_NAME);
+    await expect(managedOpportunity).not.toContainText("175000");
+    expect(await managedOpportunity.textContent()).not.toMatch(INTERNAL_IDENTIFIER);
+    await managedOpportunity.getByRole("button", { name: "Open Opportunity" }).click();
+    await expect(operatorPage).toHaveURL(/\/sales-opportunities\/msp1_[0-9a-f]{64}$/u);
+    await expect(operatorPage.getByRole("heading", { level: 1, name: "Focused Opportunity" }))
+      .toBeVisible();
+    await expect(operatorPage.getByText("Exact converted Lead lineage")).toBeVisible();
+    await expect(operatorPage.getByText("USD 175000 minor units")).toBeVisible();
+    expect(operatorPage.url()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu);
+    await operatorPage.getByLabel("Next action", { exact: true })
+      .fill("Confirm continuity scope");
+    await operatorPage.getByLabel("Due date and time (UTC)")
+      .fill("2099-09-02T14:00");
+    await operatorPage.getByRole("button", { name: "Save Opportunity details" }).click();
+    await expect(operatorPage.locator("article").getByText("Confirm continuity scope", { exact: true }))
+      .toBeVisible();
+    await operatorPage.getByRole("button", { name: "Advance to Qualified" }).click();
+    await expect(operatorPage.getByText("Qualified", { exact: true }).first()).toBeVisible();
+    await operatorPage.goto("/dashboard");
+    const salesAttention = operatorPage.locator("section").filter({
+      has: operatorPage.getByRole("heading", { name: "Sales Opportunity Attention" }),
+    });
+    await expect(salesAttention).toContainText("Confirm continuity scope");
+    await expect(salesAttention.getByRole("link", { name: "Open Opportunity" })).toBeVisible();
 
     await operatorPage.goto("/clients");
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();

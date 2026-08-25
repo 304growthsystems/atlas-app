@@ -8,11 +8,10 @@ transcript or duplicate changelog.
 - Active branch: `feature/sales-core-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
 - Sprint baseline: `df2b39e5f95a05789768eb3981c9975b3e4c6b29`.
-- Current milestone: Complete Chromium Acceptance, completed by the commit containing this
-  handoff. The Auth-only first-Organization journey is Category C and now executes through the
-  deterministic launcher contract without a conditional skip.
-- Next milestone: Opportunity attention integration across Managed Portfolio, Client Dashboard,
-  Client 360, and an exact focused workspace.
+- Acceptance repair: `de6c9fd fix: restore complete Chromium acceptance`.
+- Current milestone: Managed Opportunity Operations V1, completed by the commit containing this
+  handoff.
+- Next milestone: explicit Won Opportunity Client linkage and Guided Service onboarding handoff.
 - Push status: no push is authorized by this sprint.
 
 - Active branch: `feature/client-collaboration-and-sales` in the dedicated

@@ -8,6 +8,7 @@ import {
   GENERAL_SALES_OPPORTUNITY_STAGES,
   executeCreateGeneralSalesOpportunity,
   executeUpdateGeneralSalesOpportunity,
+  executeUpdateGeneralSalesOpportunityDetail,
   generalSalesOpportunityCommandFailure,
   type GeneralSalesOpportunityCommandFailure,
   type GeneralSalesOpportunityCommandResult,
@@ -91,6 +92,29 @@ const UPDATE_KEYS = [
   "opportunityKey", "operationId", "expectedVersion", "targetStage", "ownerKey",
   "nextAction", "nextActionDueAt",
 ] as const;
+const DETAIL_UPDATE_KEYS = [
+  "opportunityKey", "operationId", "expectedVersion", "ownerKey", "nextAction",
+  "nextActionDueAt", "primaryServiceKey", "additionalServiceKeys",
+  "estimatedValueCents", "currency",
+] as const;
+
+const detailUpdateInput = z.object({
+  opportunityKey: opaqueKey,
+  operationId: z.string().refine(isCanonicalUuid),
+  expectedVersion: z.number().int().safe().min(1),
+  ownerKey: opaqueKey,
+  nextAction: canonicalText(500),
+  nextActionDueAt: timestamp,
+  primaryServiceKey: nullableOpaqueKey,
+  additionalServiceKeys: z.array(opaqueKey).max(20),
+  estimatedValueCents: valueCents,
+  currency,
+}).strict()
+  .refine((value) => (value.estimatedValueCents === null) === (value.currency === null))
+  .refine((value) => new Set(value.additionalServiceKeys).size
+    === value.additionalServiceKeys.length)
+  .refine((value) => value.primaryServiceKey === null
+    || !value.additionalServiceKeys.includes(value.primaryServiceKey));
 
 function exactDataArray(value: unknown): value is unknown[] {
   if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype
@@ -125,6 +149,9 @@ async function run(
   try {
     const opportunity = await command();
     revalidatePath("/sales-opportunities");
+    revalidatePath(`/sales-opportunities/${opportunity.opportunityKey}`);
+    revalidatePath("/dashboard");
+    revalidatePath("/managed-portfolio");
     revalidatePath("/pipeline");
     return { ok: true, opportunity };
   } catch (error) {
@@ -146,4 +173,17 @@ export async function updateGeneralSalesOpportunityAction(
   const parsed = safeInput(updateInput, input, UPDATE_KEYS);
   if (!parsed) return { ok: false, code: "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT" };
   return run(() => executeUpdateGeneralSalesOpportunity(parsed));
+}
+
+export async function updateGeneralSalesOpportunityDetailAction(
+  input: unknown,
+): Promise<GeneralSalesOpportunityActionResult> {
+  const parsed = safeInput(
+    detailUpdateInput,
+    input,
+    DETAIL_UPDATE_KEYS,
+    "additionalServiceKeys",
+  );
+  if (!parsed) return { ok: false, code: "GENERAL_SALES_OPPORTUNITY_INVALID_INPUT" };
+  return run(() => executeUpdateGeneralSalesOpportunityDetail(parsed));
 }
