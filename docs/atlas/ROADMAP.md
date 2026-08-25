@@ -102,6 +102,8 @@
 - Managed Lead Conversion V1 with explicit Qualified-only conversion, terminal Converted history,
   one correlated New General Opportunity, immutable source lineage, atomic replay/concurrency, and
   no Direct Mail or operational Service side effects.
+- Complete Chromium Acceptance with deterministic launcher-owned Auth-only onboarding fixtures,
+  secret-isolated browser execution, targeted cleanup, and no conditional journey skips.
 
 ## Recommended next
 

@@ -7,9 +7,10 @@ transcript or duplicate changelog.
 
 - Active branch: `feature/sales-core-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
-- Sprint baseline: `79a35774402171002a41e072f0eba0c7fabb27fe`.
-- Current milestone: Managed Lead Conversion V1, completed by the commit containing this
-  handoff.
+- Sprint baseline: `df2b39e5f95a05789768eb3981c9975b3e4c6b29`.
+- Current milestone: Complete Chromium Acceptance, completed by the commit containing this
+  handoff. The Auth-only first-Organization journey is Category C and now executes through the
+  deterministic launcher contract without a conditional skip.
 - Next milestone: Opportunity attention integration across Managed Portfolio, Client Dashboard,
   Client 360, and an exact focused workspace.
 - Push status: no push is authorized by this sprint.

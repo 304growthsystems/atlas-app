@@ -462,3 +462,15 @@ Current managed Sales authority and current Lead ownership are checked before ex
 replay is returned before stale evaluation; changed replay conflicts; distinct concurrent attempts
 serialize on the Lead and the loser leaves no Opportunity or evidence residue. Owner and Service
 eligibility are revalidated under the same transaction.
+
+## 2026-08-24: Supported acceptance journeys cannot disappear on missing fixture input
+
+The first-Organization onboarding journey remains supported behavior and is not obsolete after the
+General Sales milestones. Its fresh Auth-only identity is launcher-owned local test infrastructure:
+the secure acceptance launcher provisions it before Chromium starts and performs targeted cleanup
+before and after the matrix. The browser process receives only the disposable identity and never the
+service-role key.
+
+Missing launcher input is therefore a failed acceptance contract, not a reason to skip the journey.
+The real login, invalid-timezone rejection, atomic Organization creation, healthy-dashboard
+semantics, settings discovery, and confirmed-timezone assertions remain authoritative and unmocked.
