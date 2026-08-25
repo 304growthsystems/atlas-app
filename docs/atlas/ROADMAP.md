@@ -154,6 +154,10 @@ Won Opportunity Client Linkage V1 is complete. Next, add the immutable sold-Serv
 onboarding decision and guided Service onboarding completion, deriving the exact Client from the
 Won linkage and preserving the existing explicit Playbook activation safeguards.
 
+Complete Won Opportunity Client Linkage Acceptance is also complete. One real Chromium journey now
+proves the full Managed Lead-to-Won chain plus both explicit Client choices, authoritative lineage,
+absence of unintended operational state, safe browser projection, and verified fixture cleanup.
+
 ## Later, not implied by the active milestone
 
 - Expand the upcoming window beyond Campaign publication dates only when an authoritative

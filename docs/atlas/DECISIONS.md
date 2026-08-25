@@ -522,3 +522,11 @@ new-Client creation also requires delegated Client Core authority because it com
 Client and Contact commands. Client creation, safe converted-Lead contact carry-forward, exact
 Lead/Opportunity/Client linkage, terminal Opportunity event, and operation evidence commit or roll
 back together. No Service Delivery, billing, Direct Mail, Artwork, or production state is implied.
+
+## 2026-08-25: Won Client linkage acceptance follows authoritative postconditions
+
+The managed-service Chromium journey uses the real application actions and verifies durable
+PostgreSQL stage, version, linkage, and side-effect postconditions before reacquiring refreshed UI
+locators. This avoids treating transient client-local Server Action messages as authority while
+still exercising the actual browser forms. Fixture cleanup is restricted to fixed fictional IDs,
+names, and exact lineage and verifies zero residue after both failed and successful runs.

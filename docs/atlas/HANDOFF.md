@@ -9,10 +9,18 @@ transcript or duplicate changelog.
   `atlas-managed-service-platform` worktree.
 - Sprint baseline: `212bce7c4453cfc0865800b33ed4b60cb25d64aa`.
 - Acceptance repair: `de6c9fd fix: restore complete Chromium acceptance`.
-- Current milestone: Won Opportunity Client Linkage V1, completed by the commit containing this
-  handoff.
+- Won Opportunity Client Linkage V1: `8cbe86b feat: link won opportunities to clients`.
+- Current milestone: complete Won Opportunity Client linkage browser acceptance, completed by the
+  commit containing this handoff.
 - Next milestone: Guided Won-Sale Service Onboarding Handoff V1.
 - Push status: no push is authorized by this sprint.
+
+The complete managed-service Chromium journey now proves Managed Lead assignment, distinct first
+contact and follow-up evidence, qualification, explicit conversion, Proposal and Decision stages,
+deterministic duplicate warning, explicit separate-Client creation, explicit existing-Client
+selection, terminal Won history, exact Lead-to-Opportunity-to-Client lineage, safe markup, unchanged
+operational Service evidence, no Direct Mail/Artwork/production/billing state, and zero fixture
+residue. The focused journey passes in 1.6 minutes with TypeScript and focused ESLint clean.
 
 - Active branch: `feature/client-collaboration-and-sales` in the dedicated
   `atlas-managed-service-platform` worktree.

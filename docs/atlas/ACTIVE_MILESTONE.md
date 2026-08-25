@@ -1,35 +1,28 @@
-# Active Milestone: Won Opportunity Client Linkage V1
+# Active Milestone: Complete Won Opportunity Client Linkage Acceptance
 
 Status: completed by the product commit containing this document.
 
 ## Objective
 
-Require one explicit, authoritative Client relationship before a General Sales Opportunity can
-become Won, without automatic Client creation, fuzzy matching, silent merging, or Service state.
+Prove one complete real-browser Managed Lead to Won chain, including both explicit Client-linkage
+choices and authoritative zero-side-effect evidence, before building Sales-to-Service handoff.
 
 ## Decision
 
-PostgreSQL owns one atomic existing-Client or new-Client resolution and the terminal Won transition.
-The command revalidates selected Organization, actor-bound Opportunity and Client references,
-revision, Decision stage, current owner, active Service interests, managed Sales authority, and
-Client Core authority for delegated Client creation. It appends immutable Client, Opportunity,
-operation, and exact Lead-to-Opportunity-to-Client linkage evidence in the same transaction.
-
-Possible duplicates are bounded deterministic normalized-name or exact supported contact matches.
-They are warnings only. Creating a separate Client after a warning requires an explicit checkbox;
-the warning set is re-evaluated at mutation time. The generic stage command cannot bypass this
-decision. Exact replay returns the established Won result, changed replay conflicts, and concurrent
-Won/Lost or duplicate new-Client requests leave one result with zero loser residue.
+The established managed-service Chromium journey now records first contact and follow-up separately,
+qualifies and converts the Lead, advances the exact General Opportunity through Proposal and
+Decision, reviews a deterministic contact match, explicitly creates a separate Client, and verifies
+the resulting immutable lineage in PostgreSQL. The same journey also creates a prospect Opportunity
+and explicitly links the accessible existing Client without creating another Client.
 
 ## Acceptance
 
-A clean reset applies the forward migration. Focused pgTAP passes 41 tenant, role, scope, duplicate,
-lineage, replay, stale, terminal, mutation-guard, and zero-residue assertions; the full database
-suite passes 74 files and 6,457 assertions. Focused application coverage passes 40 parser, action,
-page, history, and explicit-choice UI tests; the full suite passes 159 files and 3,660 tests. The
-core and all eight dedicated concurrency gates pass, including Won/Lost serialization and one
-Client/linkage for concurrent exact new-Client requests. All 19 secure Chromium journeys,
-TypeScript, full ESLint, production build, npm audit with zero findings, and diff checks pass.
+The focused real Chromium journey passes in 1.6 minutes. It proves two immutable contact attempts,
+one conversion, one new-Client linkage with duplicate evidence and explicit separate confirmation,
+one existing-Client linkage, exactly two Won linkages, safe markup, unchanged Client Service,
+Obligation, and Occurrence counts, and zero legacy Opportunity, Campaign, Artwork, payment, or
+production-package rows. Interrupted and successful runs both verified zero namespaced Auth,
+Organization, Contact, and operation residue. Focused ESLint, TypeScript, and diff checks pass.
 
 ## Next
 

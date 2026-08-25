@@ -54,6 +54,9 @@ const FORGED_CLIENT_ID = "fd400000-0000-4000-8000-000000000099";
 const REPORT_SUMMARY = "304 reviewed the scheduled continuity work and confirmed the current follow-up.";
 const REPORT_PRIORITIES = "Complete the open continuity review and confirm the next service date.";
 const LEAD_BUSINESS_NAME = "Juniper Neighborhood Referral";
+const LEAD_MATCH_CONTACT_ID = "fd410000-0000-4000-8000-000000000001";
+const NEW_CLIENT_NAME = "Juniper Neighborhood Customer";
+const EXISTING_CLIENT_OPPORTUNITY = "Juniper Existing Customer Expansion";
 
 const FIXTURE_USER_IDS = [
   PROVIDER_OWNER.id,
@@ -146,6 +149,13 @@ function cleanupFixture(): void {
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.general_sales_opportunity_operations
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.general_sales_won_client_linkages as linkage
+    where linkage.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and linkage.opportunity_id in (
+        select opportunity.id from public.general_sales_opportunities as opportunity
+        where opportunity.organization_id='${MANAGED_CLIENT.id}'::uuid
+          and opportunity.title in ('${LEAD_BUSINESS_NAME}', '${EXISTING_CLIENT_OPPORTUNITY}')
+      );
     delete from public.general_sales_opportunity_events
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.general_sales_opportunity_service_interests
@@ -204,9 +214,44 @@ function cleanupFixture(): void {
     delete from public.service_definitions
     where id='${SERVICE_DEFINITION_ID}'::uuid
       and organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_contact_purposes as purpose
+    where purpose.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and purpose.contact_id in (
+        select contact.id from public.advertiser_contacts as contact
+        where contact.organization_id='${MANAGED_CLIENT.id}'::uuid
+          and (contact.id='${LEAD_MATCH_CONTACT_ID}'::uuid
+            or contact.client_id in (
+              select client.id from public.clients as client
+              where client.organization_id='${MANAGED_CLIENT.id}'::uuid
+                and client.name='${NEW_CLIENT_NAME}'
+            ))
+      );
+    delete from public.advertiser_contacts as contact
+    where contact.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and (contact.id='${LEAD_MATCH_CONTACT_ID}'::uuid
+        or contact.client_id in (
+          select client.id from public.clients as client
+          where client.organization_id='${MANAGED_CLIENT.id}'::uuid
+            and client.name='${NEW_CLIENT_NAME}'
+        ));
+    delete from public.client_operations as operation
+    where operation.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and operation.client_id in (
+        select client.id from public.clients as client
+        where client.organization_id='${MANAGED_CLIENT.id}'::uuid
+          and client.name='${NEW_CLIENT_NAME}'
+      );
+    delete from public.client_events as event
+    where event.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and event.client_id in (
+        select client.id from public.clients as client
+        where client.organization_id='${MANAGED_CLIENT.id}'::uuid
+          and client.name='${NEW_CLIENT_NAME}'
+      );
     delete from public.clients
-    where id in ('${MANAGED_CLIENT.clientId}'::uuid, '${UNRELATED_CLIENT.clientId}'::uuid)
-      and organization_id in ('${MANAGED_CLIENT.id}'::uuid, '${UNRELATED_CLIENT.id}'::uuid);
+    where (id in ('${MANAGED_CLIENT.clientId}'::uuid, '${UNRELATED_CLIENT.clientId}'::uuid)
+      and organization_id in ('${MANAGED_CLIENT.id}'::uuid, '${UNRELATED_CLIENT.id}'::uuid))
+      or (organization_id='${MANAGED_CLIENT.id}'::uuid and name='${NEW_CLIENT_NAME}');
     delete from public.organization_direct_mail_entitlements
     where organization_id in (${sqlList(FIXTURE_ORGANIZATION_IDS)});
     delete from public.organization_client_operations_entitlements
@@ -289,6 +334,9 @@ function cleanupFixture(): void {
         select 1 from public.general_sales_opportunity_operations
         where organization_id='${MANAGED_CLIENT.id}'::uuid
       ) or exists (
+        select 1 from public.general_sales_won_client_linkages
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
         select 1 from public.managed_leads
         where organization_id='${MANAGED_CLIENT.id}'::uuid
       ) or exists (
@@ -297,6 +345,15 @@ function cleanupFixture(): void {
       ) or exists (
         select 1 from public.managed_lead_operations
         where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.advertiser_contacts
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+          and (id='${LEAD_MATCH_CONTACT_ID}'::uuid
+            or client_id in (
+              select id from public.clients
+              where organization_id='${MANAGED_CLIENT.id}'::uuid
+                and name='${NEW_CLIENT_NAME}'
+            ))
       ) or exists (
         select 1 from public.managed_service_relationships
         where provider_organization_id='${PROVIDER.id}'::uuid
@@ -406,6 +463,14 @@ function setupFixture(): void {
       ('${UNRELATED_CLIENT.clientId}'::uuid, '${UNRELATED_CLIENT.id}'::uuid,
        '${UNRELATED_CLIENT.clientName}', pg_catalog.lower('${UNRELATED_CLIENT.clientName}'),
        'active', '${UNRELATED_CLIENT.membershipId}'::uuid);
+    insert into public.advertiser_contacts(
+      id, organization_id, advertiser_id, client_id, name, email,
+      is_primary, status
+    ) values (
+      '${LEAD_MATCH_CONTACT_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid, null,
+      '${MANAGED_CLIENT.clientId}'::uuid, 'Prior Referral Contact',
+      'jordan.referral@example.test', true, 'active'
+    );
     insert into public.service_definitions(
       id, organization_id, code, name, description, status
     ) values (
@@ -518,7 +583,7 @@ test.afterAll(() => {
 });
 
 test("provisions, delegates, operates, and revokes one managed client without authority bleed", async ({ browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(420_000);
   let providerContext: BrowserContext | undefined;
   let unauthorizedContext: BrowserContext | undefined;
   let operatorContext: BrowserContext | undefined;
@@ -714,17 +779,41 @@ test("provisions, delegates, operates, and revokes one managed client without au
       .fill("Requested a continuity consultation through the managed website form.");
     await operatorPage.getByRole("button", { name: "Add lead" }).click();
     await expect(operatorPage.getByRole("status")).toContainText("Lead added.");
-    const leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
+    let leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
     await expect(leadCard).toBeVisible();
     await expect(leadCard).toContainText("due today");
+    await leadCard.getByLabel("Channel").selectOption("email");
+    await leadCard.getByLabel("Outcome").selectOption("email_sent");
+    await leadCard.getByLabel("Resulting stage").selectOption("follow_up");
+    await leadCard.getByLabel("Next follow-up date").fill(clientLocalDate(1));
+    await leadCard.getByLabel("Attempt summary")
+      .fill("Sent the first-contact introduction and scheduled follow-up.");
+    await leadCard.getByRole("button", { name: "Record contact attempt" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select stage::text || '|' || version::text from public.managed_leads
+      where organization_id='${MANAGED_CLIENT.id}'::uuid
+        and business_name='${LEAD_BUSINESS_NAME}';
+    `)).toBe("follow_up|2");
+    await operatorPage.reload();
+    leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
+    await expect(leadCard).toContainText("follow up", { ignoreCase: true });
+
     await leadCard.getByLabel("Channel").selectOption("phone");
     await leadCard.getByLabel("Outcome").selectOption("connected");
     await leadCard.getByLabel("Resulting stage").selectOption("qualified");
     await leadCard.getByLabel("Next follow-up date").fill(qualifiedFollowUpOn);
     await leadCard.getByLabel("Attempt summary")
       .fill("Connected with Jordan and confirmed a qualified continuity consultation.");
-    await leadCard.getByRole("button", { name: "Record contact attempt" }).click();
-    await expect(leadCard.getByRole("status")).toContainText("Contact attempt recorded.");
+    await leadCard.getByRole("button", { name: "Record contact attempt" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select stage::text || '|' || version::text from public.managed_leads
+      where organization_id='${MANAGED_CLIENT.id}'::uuid
+        and business_name='${LEAD_BUSINESS_NAME}';
+    `)).toBe("qualified|3");
+    await operatorPage.reload();
+    leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
     await expect(leadCard).toContainText("qualified");
 
     await expect(leadCard.getByRole("heading", { name: "Convert qualified Lead" })).toBeVisible();
@@ -762,7 +851,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
       from public.managed_leads lead
       where lead.organization_id='${MANAGED_CLIENT.id}'::uuid
         and lead.business_name='${LEAD_BUSINESS_NAME}';
-    `)).toBe("converted|1|1|1|0");
+    `)).toBe("converted|2|1|1|0");
 
     await operatorPage.getByRole("region", { name: "Selected organization" })
       .getByRole("button", { name: "Return to provider workspace" }).click();
@@ -804,6 +893,164 @@ test("provisions, delegates, operates, and revokes one managed client without au
     });
     await expect(salesAttention).toContainText("Confirm continuity scope");
     await expect(salesAttention.getByRole("link", { name: "Open Opportunity" })).toBeVisible();
+
+    await salesAttention.getByRole("link", { name: "Open Opportunity" }).click();
+    await expect(operatorPage).toHaveURL(/\/sales-opportunities\/msp1_[0-9a-f]{64}$/u);
+    await operatorPage.getByRole("button", { name: "Advance to Proposal" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select stage::text from public.general_sales_opportunities
+      where organization_id='${MANAGED_CLIENT.id}'::uuid
+        and title='${LEAD_BUSINESS_NAME}';
+    `)).toBe("proposal");
+    await operatorPage.reload();
+    await expect(operatorPage.getByText("Proposal", { exact: true }).first()).toBeVisible();
+    await operatorPage.getByRole("button", { name: "Advance to Decision" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select stage::text from public.general_sales_opportunities
+      where organization_id='${MANAGED_CLIENT.id}'::uuid
+        and title='${LEAD_BUSINESS_NAME}';
+    `)).toBe("decision");
+    await operatorPage.reload();
+    await expect(operatorPage.getByText("Decision", { exact: true }).first()).toBeVisible();
+    await expect(operatorPage.getByText("A similar customer may already exist.", { exact: false }))
+      .toBeVisible();
+    const separateClientForm = operatorPage
+      .getByRole("heading", { name: "Create a separate customer" }).locator("..");
+    await separateClientForm.getByLabel("Customer name").fill(NEW_CLIENT_NAME);
+    await separateClientForm.getByLabel(
+      "I reviewed the possible match and intend to create a separate customer.",
+    ).check();
+    await separateClientForm.getByRole("button", { name: "Create customer and mark Won" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select stage::text from public.general_sales_opportunities
+      where organization_id='${MANAGED_CLIENT.id}'::uuid
+        and title='${LEAD_BUSINESS_NAME}';
+    `)).toBe("won");
+    await operatorPage.reload();
+    await expect(operatorPage.getByText("Won", { exact: true }).first()).toBeVisible();
+    await expect(operatorPage.getByText("Won Client Linked", { exact: true })).toBeVisible();
+    expect(await operatorPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
+
+    expect(runSql(`
+      select lead.stage::text || '|' ||
+        (select count(*) from public.managed_lead_contact_attempts attempt
+         where attempt.managed_lead_id=lead.id) || '|' ||
+        opportunity.stage::text || '|' || linkage.resolution || '|' ||
+        linkage.client_created::text || '|' ||
+        linkage.create_separate_confirmed::text || '|' ||
+        linkage.duplicate_candidate_count::text || '|' || client.name
+      from public.managed_leads lead
+      join public.general_sales_opportunities opportunity
+        on opportunity.source_managed_lead_id=lead.id
+      join public.general_sales_won_client_linkages linkage
+        on linkage.organization_id=opportunity.organization_id
+        and linkage.opportunity_id=opportunity.id
+      join public.clients client
+        on client.organization_id=linkage.organization_id and client.id=linkage.client_id
+      where lead.organization_id='${MANAGED_CLIENT.id}'::uuid
+        and lead.business_name='${LEAD_BUSINESS_NAME}';
+    `)).toBe(`converted|2|won|new_client|true|true|1|${NEW_CLIENT_NAME}`);
+
+    await operatorPage.goto("/sales-opportunities");
+    const createOpportunityForm = operatorPage
+      .getByRole("heading", { name: "Create an Opportunity" }).locator("..");
+    await createOpportunityForm.getByLabel("Opportunity title")
+      .fill(EXISTING_CLIENT_OPPORTUNITY);
+    await createOpportunityForm.getByLabel("Prospect name (required without Client)")
+      .fill("Juniper Existing Prospect");
+    await createOpportunityForm.getByLabel("Sales owner").selectOption({ index: 1 });
+    await createOpportunityForm.getByLabel("Next action")
+      .fill("Qualify the existing customer relationship");
+    await createOpportunityForm.getByLabel("Due date and time (UTC)")
+      .fill("2099-09-03T14:00");
+    await createOpportunityForm.getByRole("button", { name: "Create Opportunity" }).click();
+    await expect(createOpportunityForm.getByRole("status")).toHaveText("Opportunity saved.");
+    let existingClientOpportunity = operatorPage.getByRole("listitem")
+      .filter({ hasText: EXISTING_CLIENT_OPPORTUNITY });
+    for (const [stage, nextAction] of [
+      ["qualified", "Confirm existing customer scope"],
+      ["proposal", "Present existing customer proposal"],
+      ["decision", "Confirm existing customer decision"],
+    ] as const) {
+      await existingClientOpportunity.getByLabel("Stage").selectOption(stage);
+      await existingClientOpportunity.getByLabel("Owner").selectOption({ index: 1 });
+      await existingClientOpportunity.getByLabel("Next action").fill(nextAction);
+      await existingClientOpportunity.getByLabel("Due date and time (UTC)")
+        .fill("2099-09-04T14:00");
+      await existingClientOpportunity.getByRole("button", { name: "Advance Opportunity" })
+        .evaluate((button: HTMLButtonElement) => button.click());
+      await expect.poll(() => runSql(`
+        select stage::text from public.general_sales_opportunities
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+          and title='${EXISTING_CLIENT_OPPORTUNITY}';
+      `)).toBe(stage);
+      await operatorPage.reload();
+      existingClientOpportunity = operatorPage.getByRole("listitem")
+        .filter({ hasText: EXISTING_CLIENT_OPPORTUNITY });
+    }
+    await existingClientOpportunity
+      .getByRole("link", { name: "Review customer and complete sale" }).click();
+    const existingClientForm = operatorPage
+      .getByRole("heading", { name: "Use an existing customer" }).locator("..");
+    await existingClientForm.getByLabel("Customer")
+      .selectOption({ label: MANAGED_CLIENT.clientName });
+    await existingClientForm.getByRole("button", { name: "Use this customer and mark Won" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select stage::text from public.general_sales_opportunities
+      where organization_id='${MANAGED_CLIENT.id}'::uuid
+        and title='${EXISTING_CLIENT_OPPORTUNITY}';
+    `)).toBe("won");
+    await operatorPage.reload();
+    await expect(operatorPage.getByText("Won", { exact: true }).first()).toBeVisible();
+    expect(await operatorPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
+
+    expect(runSql(`
+      select opportunity.stage::text || '|' || linkage.resolution || '|' ||
+        linkage.client_created::text || '|' || client.name || '|' ||
+        (opportunity.source_managed_lead_id is null)::text
+      from public.general_sales_opportunities opportunity
+      join public.general_sales_won_client_linkages linkage
+        on linkage.organization_id=opportunity.organization_id
+        and linkage.opportunity_id=opportunity.id
+      join public.clients client
+        on client.organization_id=linkage.organization_id and client.id=linkage.client_id
+      where opportunity.organization_id='${MANAGED_CLIENT.id}'::uuid
+        and opportunity.title='${EXISTING_CLIENT_OPPORTUNITY}';
+    `)).toBe(`won|existing_client|false|${MANAGED_CLIENT.clientName}|true`);
+    expect(runSql(`
+      select count(*) || '|' ||
+        count(*) filter (where resolution='new_client') || '|' ||
+        count(*) filter (where resolution='existing_client')
+      from public.general_sales_won_client_linkages
+      where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    `)).toBe("2|1|1");
+    expect(runSql(`
+      select
+        (select count(*) from public.client_services
+         where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
+        (select count(*) from public.service_obligations
+         where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
+        (select count(*) from public.service_obligation_occurrences
+         where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
+        (select count(*) from public.opportunities
+         where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
+        (select count(*) from public.campaigns
+         where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
+        (select count(*) from public.artwork_assets
+         where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
+        (select count(*) from public.payment_receipts
+         where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
+        (select count(*) from public.campaign_production_packages
+         where organization_id='${MANAGED_CLIENT.id}'::uuid);
+    `)).toBe("1|1|1|0|0|0|0|0");
+    expect(runSql(`
+      select enabled::text from public.organization_direct_mail_entitlements
+      where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    `)).toBe("false");
 
     await operatorPage.goto("/clients");
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();
