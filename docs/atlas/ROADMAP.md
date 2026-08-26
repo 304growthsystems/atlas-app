@@ -128,13 +128,16 @@
 - Trusted Website Lead Intake V1 with source-derived tenant and Sales routing authority, exact-byte
   Ed25519 authentication, strict normalized payloads, immutable lineage, exact replay and concurrency,
   safe error redaction, no downstream side effects, and zero-residue browser acceptance.
+- Sites Studio Sending and Outbox Contract V1 with exact sender framing, public-only verification
+  vectors, at-least-once delivery states, bounded retry/backoff, privacy-safe operations, and explicit
+  terminal-failure visibility without claiming cross-product implementation.
 
 ## Recommended next
 
-Trusted Website Lead Intake V1 is complete. Next, define Sites Studio Sending and Outbox Contract V1
-as a precise versioned contract plus machine-verifiable signing and response vectors. Specify durable
-outbox ownership, retry/backoff, exact replay, conflict handling, privacy-safe diagnostics, and
-operator-visible terminal failure. Do not modify Sites Studio or provision production credentials.
+Sites Studio Sending and Outbox Contract V1 is complete. Next, add Managed Sales First-Use V1 from
+authoritative configuration and workflow evidence. Guide authorized operators through Sales scope,
+eligible routing, intake readiness, first Lead, first contact, qualification, conversion, Client
+linkage, onboarding decision, and Service handoff without creating speculative business state.
 
 Managed Lead Intake and Follow-Up V1 is complete behind explicit delegated Sales authority. Sites
 Studio integration is parked because the separate product currently forbids Core coupling and has

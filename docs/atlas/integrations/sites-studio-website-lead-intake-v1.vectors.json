@@ -1,0 +1,96 @@
+{
+  "format_version": "atlas.trusted-website-lead-intake.test-vectors.v1",
+  "contract_version": "atlas.website-lead.v1",
+  "endpoint_path": "/api/trusted-intake/website-leads",
+  "method": "POST",
+  "content_type": "application/json",
+  "fixture_notice": "Fictional public-key-only verification material. No private key is included.",
+  "verification_clock_utc": "2026-08-26T16:00:30.000Z",
+  "source_policy": {
+    "source_key": "wli1_1111111111111111111111111111111111111111111111111111111111111111",
+    "external_site_reference": "fictional-sites-studio-site",
+    "external_form_reference": "contact",
+    "accepted_schema_version": "atlas.website-lead.v1",
+    "replay_window_seconds": 300,
+    "max_body_bytes": 1024
+  },
+  "key": {
+    "algorithm": "Ed25519",
+    "public_key_raw_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    "private_key_included": false
+  },
+  "signature": {
+    "version": "atlas-ed25519-v1",
+    "headers": [
+      "x-atlas-signature-version",
+      "x-atlas-source",
+      "x-atlas-signed-at",
+      "x-atlas-signature"
+    ],
+    "message_prefix_utf8_template": "atlas-ed25519-v1\n{source_key}\n{signed_at}\n",
+    "signature_encoding": "base64"
+  },
+  "vectors": [
+    {
+      "name": "accepted_delivery",
+      "prerequisite": "No earlier intake exists for this source and submission.",
+      "signed_at": "2026-08-26T16:00:00.000Z",
+      "raw_body_utf8": "{\"schema_version\":\"atlas.website-lead.v1\",\"source_submission_id\":\"fictional-vector-001\",\"occurred_at\":\"2026-08-26T15:59:30.000Z\",\"site_reference\":\"fictional-sites-studio-site\",\"form_reference\":\"contact\",\"contact_name\":\"Avery Example\",\"business_name\":\"Fictional Example Studio\",\"email\":\"avery@example.test\",\"phone\":\"+1 202 555 0147\",\"message\":\"Please contact me about website care.\",\"primary_service_code\":\"website_care\",\"additional_service_interest_codes\":[\"content_care\",\"seo_review\"],\"contact_permission\":\"email_and_phone\",\"consent_reference\":\"fictional-consent-001\",\"source_metadata\":{\"campaign\":\"fictional-launch\",\"page\":\"contact\"}}",
+      "raw_body_byte_length": 636,
+      "raw_body_sha256": "07c32cccc6ff898ff42bc15123f036e140e4fb7cb40a7c7728f8d32b35333ca6",
+      "signed_message_sha256": "7febf8a52b168f6f08a39133a97429a75b364c02ae3adbaa4c563e655896dfcb",
+      "signature_base64": "Qe4xWSojt++9P3vwj+zTK43XxiwrByxmscW6SPXTEjYe2CsCy7WbZn3iCemwzwmCCIqygiyqM/dPI8xfS86QCQ==",
+      "signature_valid": true,
+      "expected_http": {
+        "status": 201,
+        "body_shape": {
+          "status": "accepted",
+          "receipt": "wlr1_{64 lowercase hex characters}"
+        }
+      }
+    },
+    {
+      "name": "exact_replay",
+      "prerequisite": "accepted_delivery completed and established its receipt.",
+      "same_request_as": "accepted_delivery",
+      "signature_valid": true,
+      "expected_http": {
+        "status": 200,
+        "body_shape": {
+          "status": "replayed",
+          "receipt": "{same receipt returned by accepted_delivery}"
+        }
+      }
+    },
+    {
+      "name": "changed_replay_conflict",
+      "prerequisite": "accepted_delivery completed; the same source_submission_id is retained.",
+      "signed_at": "2026-08-26T16:00:00.000Z",
+      "raw_body_utf8": "{\"schema_version\":\"atlas.website-lead.v1\",\"source_submission_id\":\"fictional-vector-001\",\"occurred_at\":\"2026-08-26T15:59:30.000Z\",\"site_reference\":\"fictional-sites-studio-site\",\"form_reference\":\"contact\",\"contact_name\":\"Avery Example\",\"business_name\":\"Fictional Example Studio\",\"email\":\"avery@example.test\",\"phone\":\"+1 202 555 0147\",\"message\":\"Please contact me about content care.\",\"primary_service_code\":\"website_care\",\"additional_service_interest_codes\":[\"content_care\",\"seo_review\"],\"contact_permission\":\"email_and_phone\",\"consent_reference\":\"fictional-consent-001\",\"source_metadata\":{\"campaign\":\"fictional-launch\",\"page\":\"contact\"}}",
+      "raw_body_byte_length": 636,
+      "raw_body_sha256": "b5d45bedcd3241afdec12ce3fb250d71e2271924feb0c3c63cd654c1a020f233",
+      "signed_message_sha256": "cb4fbdb9bae3c4bf4e05e70158f0f662edc3f5575d45fde11f2fa52a33aebda6",
+      "signature_base64": "mNYGGNuzWOVTIr1O1p3s/Fj95iMpZ2I3Dq74E7vyG9+3VsXJFas3ze6kL+Qu2UYt7bOvHTfYOMt9oDeDo3PJCQ==",
+      "signature_valid": true,
+      "expected_http": {
+        "status": 409,
+        "body": {
+          "error": "The submission conflicts with an earlier delivery."
+        }
+      }
+    },
+    {
+      "name": "exact_byte_tamper",
+      "prerequisite": "Use accepted_delivery headers and signature but append one ASCII space to its body.",
+      "derived_from": "accepted_delivery",
+      "raw_body_suffix_utf8": " ",
+      "signature_valid": false,
+      "expected_http": {
+        "status": 401,
+        "body": {
+          "error": "The submission could not be verified."
+        }
+      }
+    }
+  ]
+}

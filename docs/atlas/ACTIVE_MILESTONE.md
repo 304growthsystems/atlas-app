@@ -1,51 +1,49 @@
-# Active Milestone: Trusted Website Lead Intake V1
+# Active Milestone: Sites Studio Sending and Outbox Contract V1
 
 Status: completed by the implementation and documentation commit containing this record.
 
 ## Objective
 
-Accept one bounded, authenticated website Lead from a registered external source without trusting
-the request for Organization, Client, provider, assignment, or routing authority and without
-creating downstream Sales, Service Delivery, Client Request, Direct Mail, or production state.
+Define the exact sender, signing, retry, privacy, and operator-visibility contract that a later Sites
+Studio sprint can implement against the accepted Atlas website Lead intake boundary without coupling
+repositories, databases, deployments, credentials, or tenant authority.
 
 ## Contract
 
-Each platform-provisioned source maps to exactly one target Organization and an optional exact
-Client, provider Organization, managed-service relationship, and Sales assignment. The source
-stores only a raw Ed25519 public key. A Node-only HTTP adapter verifies the signature over the exact
-request bytes plus version, source key, and signed timestamp before invoking a service-role-only
-transactional RPC. Source activation, current key checksum, tenant status, relationship scope,
-membership, Profile, assignment, replay window, and body limit are revalidated authoritatively.
+The V1 contract fixes the endpoint, method, exact content type, Ed25519 headers and raw-byte framing,
+timestamp and occurrence windows, strict payload bounds, source provisioning assumptions, response
+taxonomy, and safe logging rules. It defines an at-least-once durable outbox whose source-scoped
+submission identity and body remain stable while each retry receives a fresh timestamp and detached
+signature. Only accepted and exact-replay responses deliver; conflicts and permanent defects require
+visible operator action; ambiguous and retriable failures preserve the same identity.
 
-Payloads are strict, normalized, bounded, and screened for unsafe control, secret, payment-card,
-contact-permission, Service-code, and metadata input. Exact source/submission replay returns the
-same receipt and Lead; changed replay conflicts; concurrent exact delivery creates one Lead, intake,
-and event. Intake evidence is immutable and snapshots exact source and routing lineage. No ordinary
-user can read or mutate source keys or invoke the intake functions.
+Machine-readable public-key-only vectors cover accepted delivery, exact replay, a validly signed
+changed replay, and one-byte tampering. No private key, private seed, credential, endpoint base URL,
+or production source is committed. Sites Studio remains a separate unmodified product.
 
 ## Acceptance
 
-Focused HTTP tests passed 21/21, focused pgTAP passed 45/45, the dedicated concurrency harness
-proved one accepted result plus one replay with `1|1|1` durable counts, and focused Chromium passed
-1/1. The complete Chromium matrix passed 23/23 in 7.6 minutes. Independent post-run verification
-returned `0|0|0|0|0|0` for the namespaced Auth, Organization, source, intake, Lead, and entitlement
-fixture families.
+All four machine-readable vectors passed independent Node Ed25519, body-hash, signed-message-hash,
+JSON, and tamper verification. The committed Atlas HTTP boundary remained green under its focused
+21/21 Vitest suite.
 
 ## Validation
 
-Full validation passed 169 Vitest files with 3,812 tests, ESLint, standalone TypeScript, production
-build, `npm audit` with zero vulnerabilities, clean local Supabase reset, all 79 pgTAP files with
-6,646 assertions, all 13 concurrency commands, complete Chromium 23/23, and `git diff --check`.
+The exact parent milestone passed 169 Vitest files with 3,812 tests, ESLint, standalone TypeScript,
+production build, `npm audit` with zero vulnerabilities, clean local Supabase reset, all 79 pgTAP
+files with 6,646 assertions, all 13 concurrency commands, and complete Chromium 23/23. This
+documentation-only milestone additionally passed vector verification, focused HTTP 21/21, JSON
+parsing, secret review, and `git diff --check`.
 
 ## Remaining Risks
 
-The service-role credential remains a high-value server-only runtime secret. Source websites still
-own bot defense, consent presentation, durable outbox behavior, throttling, and operational retry
-visibility. Atlas intentionally performs no fuzzy deduplication and creates no Opportunity, Client,
-Client Service, obligation, Request, Task, billing, Direct Mail, Artwork, or production state.
+Sites Studio has not yet implemented the contract. Its later sprint must prove transactional form
+and outbox persistence, secret-backed signing, worker leasing, retry recovery, receipt persistence,
+privacy-safe operational views, and terminal-failure remediation. Production source provisioning,
+key exchange/rotation, abuse controls, and deployment monitoring remain operational work.
 
 ## Next
 
-Define Sites Studio Sending and Outbox Contract V1 with versioned test vectors for exact-byte
-Ed25519 signing, durable retry and conflict behavior, privacy-safe diagnostics, and operator-visible
-delivery failure. Do not modify Sites Studio or provision production credentials in Atlas.
+Implement Managed Sales First-Use V1 from authoritative Sales and trusted-intake readiness evidence.
+Guide an authorized operator through real setup and first-use milestones with safe blockers and
+focused destinations; do not create fictional business records, quotas, pricing, or methodology.

@@ -657,3 +657,25 @@ intake, event, and Lead. Fuzzy matching is deliberately excluded. Immutable inta
 the accepted source, Client, provider, relationship, assignment, system, site, form, key checksum,
 request checksum, normalized payload, and timestamps. Intake creates no Opportunity, Client, Client
 Service, obligation, Request, Task, billing, Direct Mail, Artwork, or production state.
+
+## 2026-08-26: Sites Studio delivery is an at-least-once durable outbox contract
+
+Sites Studio remains a separate product, repository, database, and deployment. Atlas publishes a
+versioned sender contract and public-key-only verification vectors; it does not share a database,
+service-role credential, private signing key, or tenant-selection input. Atlas platform provisioning
+binds source identity, public key, target Organization, optional Client, accepted site/form, routing,
+replay window, and body limit before any delivery.
+
+The sender persists the form submission and one outbox item transactionally. Source-scoped
+submission identity, semantic payload, and exact raw body remain stable; each retry signs those same
+body bytes with a current timestamp. Delivery is at least once, and only accepted or exact-replay
+responses are terminal success. Ambiguous transport failures and retriable status classes keep the
+same identity. Changed replay is a terminal conflict and must never be repaired by mutating the
+payload or silently minting a replacement identity.
+
+Delivery states and failures are durable and operator-visible. Queue views use safe references,
+bounded status categories, attempt timing, and remediation classes without logging or exposing
+contact content, exact bodies, signing material, integration headers, internal identifiers, or
+database details. Sites Studio still owns consent presentation, CAPTCHA, abuse prevention, source
+throttling, secret custody, worker leasing, backoff, and delivery operations; this contract does not
+claim those capabilities are implemented.
