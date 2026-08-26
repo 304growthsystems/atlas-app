@@ -1498,7 +1498,8 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
     await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
     await clientOwnerPage.goto(`/clients/${MANAGED_CLIENT.clientId}`);
-    await clientOwnerPage.getByRole("link", { name: "Service Reports" }).click();
+    await clientOwnerPage.getByRole("main")
+      .getByRole("link", { name: "Service Reports" }).click();
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
     await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
 

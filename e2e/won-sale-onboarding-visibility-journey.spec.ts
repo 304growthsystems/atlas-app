@@ -270,7 +270,7 @@ test("surfaces attention, activates delivery, clears the queue, and shows exact 
   await expect(lineage.getByText(TITLES.activation)).toBeVisible();
   await expect(lineage.getByText("Playbook handoff complete")).toBeVisible();
   await expect(lineage.getByText("Visibility Launch Standard")).toBeVisible();
-  await expect(lineage.getByText(renderedDate(firstDue))).toBeVisible();
+  await expect(lineage.getByText(renderedDate(firstDue), { exact: true })).toBeVisible();
   await expect(lineage.locator("article").filter({ hasText: TITLES.activation })
     .getByText("Active", { exact: true }).first()).toBeVisible();
   expect(await page.locator("main").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
