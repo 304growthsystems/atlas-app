@@ -636,3 +636,24 @@ projection creates no operational state and provides no onboarding destination.
 Existing Client Request and finalized-report actions retain actor-bound opaque destinations and
 current-state revalidation. Restricted titles remain redacted. Database authority, exact replay,
 stale rejection, pending and double-submit locks, and safe error redaction are unchanged.
+
+## 2026-08-26: Trusted website intake uses source-derived authority and exact-byte Ed25519
+
+Website Lead intake is a private integration boundary, not a public form endpoint. Platform-created
+source registration determines the target Organization and optional Client, provider Organization,
+managed relationship, and Sales assignment. Request payloads cannot select or override tenant or
+routing authority. Source activation, current public-key checksum, Organization status, delegated
+scope, membership, Profile, and assignment are revalidated inside the ingest transaction.
+
+The sender signs `atlas-ed25519-v1`, source key, signed timestamp, and the exact raw request bytes.
+Atlas verifies Ed25519 before parsing, applies a source-specific replay window and body limit, then
+strictly normalizes and validates the payload. Signed JSON is not reserialized for verification.
+Unknown and inactive sources remain indistinguishable; raw payloads, signatures, keys, internal
+identifiers, service-role failures, and database details are not logged or returned.
+
+Source plus submission identity is the only deduplication key. Exact normalized replay returns the
+same opaque receipt and Lead; changed replay conflicts; concurrent exact attempts serialize to one
+intake, event, and Lead. Fuzzy matching is deliberately excluded. Immutable intake evidence stores
+the accepted source, Client, provider, relationship, assignment, system, site, form, key checksum,
+request checksum, normalized payload, and timestamps. Intake creates no Opportunity, Client, Client
+Service, obligation, Request, Task, billing, Direct Mail, Artwork, or production state.

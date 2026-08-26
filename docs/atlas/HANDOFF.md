@@ -15,23 +15,23 @@ transcript or duplicate changelog.
 - Sales/reporting milestone: `ce805f1 feat: add sales evidence to client reporting`.
 - Browser stabilization: `c559c64 fix: stabilize complete Atlas browser acceptance`.
 - Chromium baseline documentation: `43c1f0d docs: record complete Chromium baseline`.
-- Current milestone: Client Home Sales and Onboarding V1, completed by the implementation and
+- Client Home milestone: `ce999a1 feat: add sales and onboarding to client home`.
+- Current milestone: Trusted Website Lead Intake V1, completed by the implementation and
   documentation commit containing this handoff.
-- Next milestone: Trusted Website Lead Intake V1.
+- Next milestone: Sites Studio Sending and Outbox Contract V1.
 - Push status: no push is authorized by this sprint.
 
-Client Home now gives direct Client Owner and Administrator users bounded Sales aggregates and exact
-Won-sale onboarding progress alongside existing Requests, delivery, and finalized reports. Five
-independent source states prevent a false all-clear when evidence is partial, truncated, unavailable,
-or inapplicable. Sales and onboarding are destination-free and omit provider-private identities,
-notes, contact detail, values, and implementation evidence. Existing actor-bound Request and report
-destinations, safe redaction, replay, stale-state, and pending-lock behavior remain authoritative.
+Atlas now accepts bounded website Leads only from platform-registered Ed25519 sources. The exact
+signed bytes, version, source, and timestamp are verified before a service-role-only transaction
+derives tenant and routing authority from current source, relationship, scope, membership, Profile,
+and assignment evidence. Intake lineage is immutable, exact replay returns one stable receipt,
+changed replay conflicts, and concurrent delivery creates one Lead without downstream side effects.
 
-Validation passed 168 Vitest files with 3,791 tests, ESLint, TypeScript, production build, a clean
-Supabase reset, all 78 pgTAP files with 6,601 assertions, all 12 committed concurrency commands,
-focused Client Home Chromium, and the complete 22/22 Chromium matrix in 7.3 minutes. The launcher
-completed bounded database, Auth, and Storage cleanup. `npm audit` reported zero vulnerabilities and
-`git diff --check` passed.
+Validation passed 169 Vitest files with 3,812 tests, ESLint, TypeScript, production build, a clean
+Supabase reset, all 79 pgTAP files with 6,646 assertions, all 13 committed concurrency commands,
+focused trusted-intake Chromium, and the complete 23/23 Chromium matrix in 7.6 minutes. The launcher
+completed bounded cleanup, an independent fixture audit returned `0|0|0|0|0|0`, `npm audit`
+reported zero vulnerabilities, and `git diff --check` passed.
 
 - Active branch: `feature/sales-visibility-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.

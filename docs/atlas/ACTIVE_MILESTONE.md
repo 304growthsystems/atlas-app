@@ -1,48 +1,51 @@
-# Active Milestone: Client Home Sales and Onboarding V1
+# Active Milestone: Trusted Website Lead Intake V1
 
 Status: completed by the implementation and documentation commit containing this record.
 
 ## Objective
 
-Give direct Client Owner and Administrator users a truthful, bounded view of new business and
-new-Service onboarding without exposing provider-private CRM, assignment, financial, or operation
-details and without weakening the existing Request, delivery, or report destinations.
+Accept one bounded, authenticated website Lead from a registered external source without trusting
+the request for Organization, Client, provider, assignment, or routing authority and without
+creating downstream Sales, Service Delivery, Client Request, Direct Mail, or production state.
 
 ## Contract
 
-The authoritative Client Home projection now evaluates Sales, onboarding, Requests, delivery, and
-reports separately as `complete`, `incomplete`, `non_applicable`, `truncated`, or `unavailable`.
-The application validates those exact states and shows an all-clear only when every supported
-source is complete or non-applicable and the result is not truncated.
+Each platform-provisioned source maps to exactly one target Organization and an optional exact
+Client, provider Organization, managed-service relationship, and Sales assignment. The source
+stores only a raw Ed25519 public key. A Node-only HTTP adapter verifies the signature over the exact
+request bytes plus version, source key, and signed timestamp before invoking a service-role-only
+transactional RPC. Source activation, current key checksum, tenant status, relationship scope,
+membership, Profile, assignment, replay window, and body limit are revalidated authoritatively.
 
-Sales is aggregate-only: Client-local recent Lead, follow-up, open Opportunity, and immutable Won
-or Lost event counts. Onboarding derives exact Won Client linkage, explicit sold-Service decisions,
-Playbook handoff or existing-Service linkage, and first delivery evidence. Neither source exposes a
-destination. Existing actor-bound Request and finalized-report destinations retain their authority,
-redaction, and replay behavior.
+Payloads are strict, normalized, bounded, and screened for unsafe control, secret, payment-card,
+contact-permission, Service-code, and metadata input. Exact source/submission replay returns the
+same receipt and Lead; changed replay conflicts; concurrent exact delivery creates one Lead, intake,
+and event. Intake evidence is immutable and snapshots exact source and routing lineage. No ordinary
+user can read or mutate source keys or invoke the intake functions.
 
 ## Acceptance
 
-Focused application tests passed 31/31 and focused Client Home pgTAP passed 38/38. The managed
-service Chromium journey passed independently, the compatibility repair passed both affected
-journeys 2/2, and the complete matrix passed 22/22 in 7.3 minutes with successful namespaced
-database, Auth, and Storage cleanup.
+Focused HTTP tests passed 21/21, focused pgTAP passed 45/45, the dedicated concurrency harness
+proved one accepted result plus one replay with `1|1|1` durable counts, and focused Chromium passed
+1/1. The complete Chromium matrix passed 23/23 in 7.6 minutes. Independent post-run verification
+returned `0|0|0|0|0|0` for the namespaced Auth, Organization, source, intake, Lead, and entitlement
+fixture families.
 
 ## Validation
 
-Full validation passed 168 Vitest files with 3,791 tests, ESLint, standalone TypeScript, production
-build, `npm audit` with zero vulnerabilities, clean local Supabase reset, all 78 pgTAP files with
-6,601 assertions, all 12 concurrency commands, complete Chromium 22/22, and `git diff --check`.
+Full validation passed 169 Vitest files with 3,812 tests, ESLint, standalone TypeScript, production
+build, `npm audit` with zero vulnerabilities, clean local Supabase reset, all 79 pgTAP files with
+6,646 assertions, all 13 concurrency commands, complete Chromium 23/23, and `git diff --check`.
 
 ## Remaining Risks
 
-Client Home intentionally reports operational counts rather than revenue, ROI, conversion,
-attribution, contact detail, Opportunity identity, or website performance. Development-mode Next.js
-destination-stream and transient module-access diagnostics remain nonfatal observations when the
-authoritative browser and database assertions pass.
+The service-role credential remains a high-value server-only runtime secret. Source websites still
+own bot defense, consent presentation, durable outbox behavior, throttling, and operational retry
+visibility. Atlas intentionally performs no fuzzy deduplication and creates no Opportunity, Client,
+Client Service, obligation, Request, Task, billing, Direct Mail, Artwork, or production state.
 
 ## Next
 
-Implement Trusted Website Lead Intake V1 as a private, signed, versioned, replay-safe Atlas boundary
-for a future Sites Studio outbox. Do not add a public unsigned endpoint, production credentials,
-fuzzy deduplication, browser-selected Organization authority, or Sites Studio changes.
+Define Sites Studio Sending and Outbox Contract V1 with versioned test vectors for exact-byte
+Ed25519 signing, durable retry and conflict behavior, privacy-safe diagnostics, and operator-visible
+delivery failure. Do not modify Sites Studio or provision production credentials in Atlas.

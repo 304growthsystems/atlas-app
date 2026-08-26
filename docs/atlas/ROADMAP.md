@@ -125,14 +125,16 @@
 - Client Home Sales and Onboarding V1 with independent source completeness, Client-local aggregate
   Sales evidence, exact Won sold-Service onboarding lineage, destination-free sensitive sources,
   preserved Request/report actions, and complete Chromium acceptance.
+- Trusted Website Lead Intake V1 with source-derived tenant and Sales routing authority, exact-byte
+  Ed25519 authentication, strict normalized payloads, immutable lineage, exact replay and concurrency,
+  safe error redaction, no downstream side effects, and zero-residue browser acceptance.
 
 ## Recommended next
 
-Client Home Sales and Onboarding V1 is complete. Next, add Trusted Website Lead Intake V1 as a
-private Ed25519-signed, versioned, bounded, replay-safe boundary whose registered source derives the
-Atlas Organization and eligible routing policy. Do not modify Sites Studio, add production secrets,
-accept browser-selected tenant authority, use fuzzy deduplication, or create downstream Opportunity,
-Client, Service, Request, or Direct Mail state during intake.
+Trusted Website Lead Intake V1 is complete. Next, define Sites Studio Sending and Outbox Contract V1
+as a precise versioned contract plus machine-verifiable signing and response vectors. Specify durable
+outbox ownership, retry/backoff, exact replay, conflict handling, privacy-safe diagnostics, and
+operator-visible terminal failure. Do not modify Sites Studio or provision production credentials.
 
 Managed Lead Intake and Follow-Up V1 is complete behind explicit delegated Sales authority. Sites
 Studio integration is parked because the separate product currently forbids Core coupling and has
