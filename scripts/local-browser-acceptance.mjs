@@ -12,27 +12,64 @@ import {
 } from "./bootstrap-local-owner.mjs";
 
 const APPLICATION_HOST = "127.0.0.1";
-const APPLICATION_PORT = 3001;
-const APPLICATION_ORIGIN = `http://${APPLICATION_HOST}:${APPLICATION_PORT}`;
+const DEFAULT_APPLICATION_PORT = 3001;
 const STARTUP_TIMEOUT_MS = 120_000;
+
+export const LOCAL_ACCEPTANCE_OWNER = Object.freeze({
+  email: "atlas-acceptance-owner@atlas-local.test",
+  password: "AtlasAcceptanceOwner!2026",
+  organizationName: "Atlas Acceptance Primary Organization",
+  displayName: "Atlas Acceptance Owner",
+  timezone: "America/New_York",
+});
+
+export function resolveAcceptanceEndpoint(rawPort) {
+  const portText = rawPort === undefined
+    ? String(DEFAULT_APPLICATION_PORT)
+    : rawPort;
+  if (typeof portText !== "string" || !/^[1-9][0-9]{0,4}$/u.test(portText)) {
+    throw new LocalAcceptanceError(
+      "ATLAS_ACCEPTANCE_PORT must be a decimal integer from 1 through 65535.",
+    );
+  }
+  const port = Number(portText);
+  if (!Number.isSafeInteger(port) || port > 65_535) {
+    throw new LocalAcceptanceError(
+      "ATLAS_ACCEPTANCE_PORT must be a decimal integer from 1 through 65535.",
+    );
+  }
+  return Object.freeze({
+    host: APPLICATION_HOST,
+    port,
+    origin: `http://${APPLICATION_HOST}:${port}`,
+  });
+}
 
 export function createAcceptanceEnvironment(
   config,
   environment = process.env,
+  endpoint = resolveAcceptanceEndpoint(environment.ATLAS_ACCEPTANCE_PORT),
 ) {
   return {
     ...withoutServiceRoleKey(environment),
     NEXT_PUBLIC_SUPABASE_URL: config.url,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: config.publishableKey,
     SUPABASE_SERVICE_ROLE_KEY: config.serviceRoleKey,
-    PLAYWRIGHT_BASE_URL: APPLICATION_ORIGIN,
+    PLAYWRIGHT_BASE_URL: endpoint.origin,
   };
 }
 
-export function createPlaywrightEnvironment(environment = process.env, firstRunIdentity) {
+export function createPlaywrightEnvironment(
+  environment = process.env,
+  firstRunIdentity,
+  endpoint = resolveAcceptanceEndpoint(environment.ATLAS_ACCEPTANCE_PORT),
+) {
   const childEnvironment = {
     ...withoutServiceRoleKey(environment),
-    PLAYWRIGHT_BASE_URL: APPLICATION_ORIGIN,
+    PLAYWRIGHT_BASE_URL: endpoint.origin,
+    PLAYWRIGHT_LOCAL_OWNER_EMAIL: LOCAL_ACCEPTANCE_OWNER.email,
+    PLAYWRIGHT_LOCAL_OWNER_PASSWORD: LOCAL_ACCEPTANCE_OWNER.password,
+    PLAYWRIGHT_LOCAL_OWNER_ORGANIZATION: LOCAL_ACCEPTANCE_OWNER.organizationName,
   };
   if (firstRunIdentity) {
     childEnvironment.PLAYWRIGHT_ONBOARDING_EMAIL = firstRunIdentity.email;
@@ -44,7 +81,7 @@ export function createPlaywrightEnvironment(environment = process.env, firstRunI
 }
 
 export function createFirstRunIdentity(id = randomUUID()) {
-  if (!/^[0-9a-f-]{36}$/u.test(id)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(id)) {
     throw new LocalAcceptanceError("The first-run acceptance identity could not be prepared.");
   }
   return Object.freeze({
@@ -95,6 +132,17 @@ export function playwrightArguments(argumentsToForward) {
   ];
 }
 
+export function nextServerArguments(endpoint) {
+  return [
+    "node_modules/next/dist/bin/next",
+    "dev",
+    "--hostname",
+    endpoint.host,
+    "--port",
+    String(endpoint.port),
+  ];
+}
+
 export function safeAcceptanceError(error) {
   return error instanceof LocalAcceptanceError
     ? error.message
@@ -125,25 +173,24 @@ export async function cleanupLocalAcceptanceFixtures(
       insert into atlas_acceptance_users(id)
       select id
       from auth.users
-      where pg_catalog.lower(email)='owner@example.com'
-         or pg_catalog.lower(email) like 'onboarding-%@atlas-local.test';
+      where pg_catalog.lower(email)='atlas-acceptance-owner@atlas-local.test'
+         or pg_catalog.lower(email) ~ '^onboarding-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@atlas-local\\.test$';
 
       create temporary table atlas_acceptance_organizations(id uuid primary key);
       insert into atlas_acceptance_organizations(id)
-      select distinct membership.organization_id
-      from public.organization_memberships as membership
-      join atlas_acceptance_users as actor on actor.id=membership.user_id;
+      select organization.id
+      from public.organizations as organization
+      where organization.name='Atlas Acceptance Primary Organization'
+         or organization.name ~ '^First Run Atlas [0-9a-f]{8}$';
 
       set local session_replication_role=replica;
       delete from public.organization_client_operations_entitlements as entitlement
-      where not exists (
-        select 1 from public.organizations as organization
-        where organization.id=entitlement.organization_id
+      where entitlement.organization_id in (
+        select id from atlas_acceptance_organizations
       );
       delete from public.organization_direct_mail_entitlements as entitlement
-      where not exists (
-        select 1 from public.organizations as organization
-        where organization.id=entitlement.organization_id
+      where entitlement.organization_id in (
+        select id from atlas_acceptance_organizations
       );
       delete from storage.objects as object
       using atlas_acceptance_organizations as organization
@@ -237,14 +284,23 @@ export async function cleanupLocalAcceptanceFixtures(
     }
     const verification = await queryDatabase(`
       select pg_catalog.json_build_object(
-        'remainingUsers', count(*)
-      )::text
-      from auth.users
-      where pg_catalog.lower(email)='owner@example.com'
-         or pg_catalog.lower(email) like 'onboarding-%@atlas-local.test';
+        'remainingUsers', (
+          select count(*)
+          from auth.users
+          where pg_catalog.lower(email)='atlas-acceptance-owner@atlas-local.test'
+             or pg_catalog.lower(email) ~ '^onboarding-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@atlas-local\\.test$'
+        ),
+        'remainingOrganizations', (
+          select count(*)
+          from public.organizations as organization
+          where organization.name='Atlas Acceptance Primary Organization'
+             or organization.name ~ '^First Run Atlas [0-9a-f]{8}$'
+        )
+      )::text;
     `, "Local browser acceptance fixture cleanup verification failed.");
-    if (verification?.remainingUsers !== 0) {
-      throw new Error("fixture Auth residue remains");
+    if (verification?.remainingUsers !== 0
+      || verification?.remainingOrganizations !== 0) {
+      throw new Error("fixture residue remains");
     }
   } catch {
     throw new LocalAcceptanceError(
@@ -274,7 +330,7 @@ function portIsAvailable(host, port) {
   });
 }
 
-async function waitForServer(server) {
+async function waitForServer(server, origin) {
   const deadline = Date.now() + STARTUP_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (server.exitCode !== null) {
@@ -283,7 +339,7 @@ async function waitForServer(server) {
       );
     }
     try {
-      const response = await fetch(`${APPLICATION_ORIGIN}/login`, {
+      const response = await fetch(`${origin}/login`, {
         redirect: "manual",
       });
       if (response.status >= 200 && response.status < 500) return;
@@ -344,15 +400,17 @@ async function stopServer(server) {
 
 export async function runLocalBrowserAcceptance(
   argumentsToForward = process.argv.slice(2),
+  environment = process.env,
 ) {
-  if (!await portIsAvailable(APPLICATION_HOST, APPLICATION_PORT)) {
+  const endpoint = resolveAcceptanceEndpoint(environment.ATLAS_ACCEPTANCE_PORT);
+  if (!await portIsAvailable(endpoint.host, endpoint.port)) {
     throw new LocalAcceptanceError(
-      `Port ${APPLICATION_PORT} is already in use. Stop the existing local Atlas server and retry.`,
+      `Port ${endpoint.port} is already in use. Choose an unused ATLAS_ACCEPTANCE_PORT and retry.`,
     );
   }
 
   const statusEnvironment = {
-    ...process.env,
+    ...environment,
     SUPABASE_SERVICE_ROLE_KEY: undefined,
   };
   let config;
@@ -365,7 +423,8 @@ export async function runLocalBrowserAcceptance(
   }
   const acceptanceEnvironment = createAcceptanceEnvironment(
     config,
-    process.env,
+    environment,
+    endpoint,
   );
   let server;
   let playwright;
@@ -383,8 +442,9 @@ export async function runLocalBrowserAcceptance(
     console.log("Preparing a fresh first-run Atlas user...");
     await provisionFirstRunUser(config, firstRunIdentity);
     const playwrightEnvironment = createPlaywrightEnvironment(
-      process.env,
+      environment,
       firstRunIdentity,
+      endpoint,
     );
 
     console.log("Preparing the disposable local Atlas Owner...");
@@ -393,27 +453,20 @@ export async function runLocalBrowserAcceptance(
         API_URL: config.url,
         PUBLISHABLE_KEY: config.publishableKey,
         SERVICE_ROLE_KEY: config.serviceRoleKey,
-      }));
+      }), LOCAL_ACCEPTANCE_OWNER);
     } catch {
       throw new LocalAcceptanceError(
         "The disposable local Atlas Owner could not be prepared.",
       );
     }
 
-    console.log(`Starting Atlas acceptance server on ${APPLICATION_ORIGIN}...`);
-    server = spawn(process.execPath, [
-      "node_modules/next/dist/bin/next",
-      "dev",
-      "--hostname",
-      APPLICATION_HOST,
-      "--port",
-      String(APPLICATION_PORT),
-    ], {
+    console.log(`Starting Atlas acceptance server on ${endpoint.origin}...`);
+    server = spawn(process.execPath, nextServerArguments(endpoint), {
       env: acceptanceEnvironment,
       stdio: "inherit",
       windowsHide: true,
     });
-    await waitForServer(server);
+    await waitForServer(server, endpoint.origin);
     console.log("Running secure Atlas Chromium acceptance...");
     playwright = spawn(
       process.execPath,

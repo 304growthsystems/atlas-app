@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 
-const OWNER_EMAIL = "owner@example.com";
-const OWNER_PASSWORD = "AtlasDev123!";
-const PRIMARY_ORGANIZATION_NAME = "304 Growth Systems";
+const OWNER_EMAIL = process.env.PLAYWRIGHT_LOCAL_OWNER_EMAIL ?? "owner@example.com";
+const OWNER_PASSWORD = process.env.PLAYWRIGHT_LOCAL_OWNER_PASSWORD ?? "AtlasDev123!";
+const PRIMARY_ORGANIZATION_NAME = process.env.PLAYWRIGHT_LOCAL_OWNER_ORGANIZATION ?? "304 Growth Systems";
 const GENERAL_ORGANIZATION_NAME = "General Client Operations Browser";
 const GENERAL_ORGANIZATION_ID = "fcd00000-0000-4000-8000-000000000001";
 const GENERAL_MEMBERSHIP_ID = "fce00000-0000-4000-8000-000000000001";
@@ -34,6 +34,8 @@ const cleanupSql = `
   join auth.users as actor on actor.email='${OWNER_EMAIL}'
   where profile.id=actor.id
     and primary_organization.name='${PRIMARY_ORGANIZATION_NAME}';
+  delete from public.general_sales_won_client_linkages
+  where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
   delete from public.general_sales_opportunity_operations
   where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid;
   delete from public.general_sales_opportunity_events
@@ -202,6 +204,11 @@ test("selected Organization controls private Direct Mail discovery and routes", 
     name: "Review customer and complete sale",
   }).click();
   await page.getByRole("button", { name: "Confirm customer and mark Won" }).click();
+  await expect.poll(() => runSql(`
+    select stage::text from public.general_sales_opportunities
+    where organization_id='${GENERAL_ORGANIZATION_ID}'::uuid
+      and title='Core Client Expansion';
+  `)).toBe("won");
   await page.goto("/sales-opportunities");
   const wonOpportunity = page.getByRole("listitem").filter({ hasText: "Core Client Expansion" });
   await expect(wonOpportunity).toContainText("Terminal history is read-only");

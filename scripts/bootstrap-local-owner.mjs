@@ -4,6 +4,16 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 
+/**
+ * @typedef {Readonly<{
+ *   email: string,
+ *   password: string,
+ *   organizationName: string,
+ *   displayName: string,
+ *   timezone: string,
+ * }>} LocalOwnerIdentity
+ */
+
 export const LOCAL_OWNER = Object.freeze({
   email: "owner@example.com",
   password: "AtlasDev123!",
@@ -485,6 +495,7 @@ function profileIsReady(profile, userId, organizationId, identity) {
     && profile.status === "active";
 }
 
+/** @param {LocalOwnerIdentity} [identity] */
 export async function ensureLocalOwner(repository, identity = LOCAL_OWNER) {
   const existingUser = await repository.findAuthUserByEmail(identity.email);
   const user = existingUser
@@ -546,9 +557,11 @@ export function safeCliError(error) {
     : "Local Owner bootstrap failed unexpectedly.";
 }
 
+/** @param {LocalOwnerIdentity} [identity] */
 export async function runLocalOwnerBootstrap(
   env = process.env,
   getStatus,
+  identity = LOCAL_OWNER,
 ) {
   const config = getStatus
     ? resolveLocalSupabaseConfiguration(env, getStatus)
@@ -560,7 +573,7 @@ export async function runLocalOwnerBootstrap(
   const userClient = createClient(config.url, config.publishableKey, clientOptions);
   const queryDatabase = createLocalDatabaseQuery();
   const repository = createBootstrapRepository({ adminClient, userClient, queryDatabase });
-  return ensureLocalOwner(repository);
+  return ensureLocalOwner(repository, identity);
 }
 
 async function main() {

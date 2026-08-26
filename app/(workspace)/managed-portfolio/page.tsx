@@ -7,6 +7,7 @@ import { PageContainer } from "@/components/application-shell/page-container";
 import { ActionForm } from "@/components/forms/action-form";
 import { ManagedLeadPortfolioSection } from "@/components/pipeline/managed-lead-portfolio-section";
 import { ManagedSalesOpportunityPortfolioSection } from "@/components/pipeline/managed-sales-opportunity-portfolio-section";
+import { WonSaleOnboardingPortfolioSection } from "@/components/pipeline/won-sale-onboarding-portfolio-section";
 import { getCurrentContext } from "@/lib/auth";
 import {
   loadManagedClientRequestPortfolio,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/managed-lead-portfolio";
 import { loadManagedSalesOpportunityPortfolio } from "@/lib/managed-sales-opportunity-portfolio";
 import { loadCurrentManagedServiceContext } from "@/lib/managed-service";
+import { loadProviderWonSaleOnboardingPortfolio } from "@/lib/won-sale-onboarding-portfolio";
 
 type SearchValue = string | string[] | undefined;
 
@@ -59,6 +61,16 @@ export default async function ManagedPortfolioPage({
   let requestItems: ManagedClientRequestPortfolioItem[];
   let leadPortfolio: Awaited<ReturnType<typeof loadManagedLeadPortfolio>>;
   let opportunityPortfolio: Awaited<ReturnType<typeof loadManagedSalesOpportunityPortfolio>>;
+  const onboardingPromise = loadProviderWonSaleOnboardingPortfolio(supabase)
+    .catch((): Awaited<ReturnType<typeof loadProviderWonSaleOnboardingPortfolio>> => ({
+      items: [],
+      evaluatedRelationshipCount: 0,
+      evaluatedOpportunityCount: 0,
+      isApplicable: true,
+      isTruncated: false,
+      evaluationComplete: false,
+      resultsComplete: false,
+    }));
   try {
     [portfolio, requestItems, leadPortfolio, opportunityPortfolio] = await Promise.all([
       loadManagedClientPortfolio(supabase),
@@ -69,6 +81,7 @@ export default async function ManagedPortfolioPage({
   } catch {
     return <PortfolioUnavailable />;
   }
+  const onboardingPortfolio = await onboardingPromise;
 
   const params = await searchParams;
   const selectedClient = one(params.client);
@@ -119,6 +132,13 @@ export default async function ManagedPortfolioPage({
     && (!selectedOpportunityStatus || selectedOpportunityStatus === "active")
     && !selectedOperator && !selectedResponsibility && !selectedService
     && !selectedLeadStage && !selectedLeadSource && !selectedFollowUpStatus);
+  const filteredOnboarding = onboardingPortfolio.items.filter((item) =>
+    (!selectedClient || item.clientName === selectedClient)
+    && !selectedOperator && !selectedUrgency && !selectedResponsibility
+    && !selectedService && !selectedStatus && !selectedLeadStage
+    && !selectedLeadSource && !selectedFollowUpStatus
+    && !selectedOpportunityOwner && !selectedOpportunityStage
+    && !selectedOpportunityService && !selectedOpportunityStatus);
 
   const options = {
     clients: [...new Set([
@@ -126,6 +146,7 @@ export default async function ManagedPortfolioPage({
       ...requestItems.map((item) => item.managedClientName),
       ...leadPortfolio.items.map((item) => item.managedClientName),
       ...opportunityPortfolio.items.map((item) => item.managedClientName),
+      ...onboardingPortfolio.items.map((item) => item.clientName),
     ])].sort((left, right) => left.localeCompare(right)),
     operators: [...new Set([
       ...distinct(portfolio.items, "assignedOperatorName"),
@@ -162,15 +183,18 @@ export default async function ManagedPortfolioPage({
   const resultsComplete = portfolio.resultsComplete
     && requestResultsComplete
     && leadPortfolio.resultsComplete
-    && opportunityPortfolio.resultsComplete;
+    && opportunityPortfolio.resultsComplete
+    && onboardingPortfolio.resultsComplete;
   const visibleEvidenceCount = portfolio.items.length
     + requestItems.length
     + leadPortfolio.items.length
-    + opportunityPortfolio.items.length;
+    + opportunityPortfolio.items.length
+    + onboardingPortfolio.items.length;
   const anyTruncated = portfolio.isTruncated
     || requestMetadata.isTruncated
     || leadPortfolio.isTruncated
-    || opportunityPortfolio.isTruncated;
+    || opportunityPortfolio.isTruncated
+    || onboardingPortfolio.isTruncated;
 
   return (
     <>
@@ -188,6 +212,7 @@ export default async function ManagedPortfolioPage({
             <Metric label="Service queues evaluated" value={String(portfolio.evaluatedServiceQueueCount)} />
             <Metric label="Lead attention" value={leadPortfolio.isApplicable ? `${leadPortfolio.evaluatedLeadCount} leads` : "Not applicable"} />
             <Metric label="Opportunity attention" value={opportunityPortfolio.isApplicable ? `${opportunityPortfolio.evaluatedOpportunityCount} opportunities` : "Not applicable"} />
+            <Metric label="Won-Sale onboarding" value={onboardingPortfolio.evaluationComplete ? `${onboardingPortfolio.evaluatedOpportunityCount} opportunities` : "Unavailable"} />
             <Metric label="Visible evidence" value={anyTruncated ? `${visibleEvidenceCount}+` : String(visibleEvidenceCount)} />
           </div>
         </section>
@@ -237,6 +262,11 @@ export default async function ManagedPortfolioPage({
             portfolio={opportunityPortfolio}
             items={filteredOpportunities}
             filtered={filteredOpportunities.length !== opportunityPortfolio.items.length}
+          />
+          <WonSaleOnboardingPortfolioSection
+            portfolio={onboardingPortfolio}
+            items={filteredOnboarding}
+            filtered={filteredOnboarding.length !== onboardingPortfolio.items.length}
           />
           <UnsupportedQueue title="Waiting on External Party" detail="No authoritative external-dependency evidence is implemented in this portfolio yet." />
           {(["human_action_required", "upcoming", "recently_completed"] as const).map((queue) => (

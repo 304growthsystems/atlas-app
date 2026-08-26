@@ -182,6 +182,47 @@ describe("Owner bootstrap idempotency", () => {
     expect(repository.updateAuthUser).toHaveBeenCalledWith(user, LOCAL_OWNER);
   });
 
+  it("provisions an explicit Owner identity instead of the developer default", async () => {
+    const explicitIdentity = Object.freeze({
+      email: "explicit-owner@atlas-local.test",
+      password: "ExplicitLocalOwner!2026",
+      organizationName: "Explicit Local Organization",
+      displayName: "Explicit Local Owner",
+      timezone: "America/Chicago",
+    });
+    const acceptanceOrganization = {
+      ...organization,
+      name: explicitIdentity.organizationName,
+      timezone: explicitIdentity.timezone,
+    };
+    const acceptanceMembership = {
+      ...membership,
+      organization: acceptanceOrganization,
+    };
+    const acceptanceProfile = {
+      ...profile,
+      display_name: explicitIdentity.displayName,
+      normalized_email: explicitIdentity.email,
+    };
+    const repository = repositoryFixture({
+      profile: acceptanceProfile,
+      memberships: [acceptanceMembership],
+      namedOrganizations: [acceptanceOrganization],
+    });
+    await ensureLocalOwner(repository, explicitIdentity);
+
+    expect(repository.findAuthUserByEmail)
+      .toHaveBeenCalledWith(explicitIdentity.email);
+    expect(repository.updateAuthUser)
+      .toHaveBeenCalledWith(user, explicitIdentity);
+    expect(repository.signIn).toHaveBeenCalledWith(explicitIdentity);
+    expect(repository.verifyCurrentContext).toHaveBeenCalledWith(
+      user.id,
+      acceptanceOrganization.id,
+      explicitIdentity.organizationName,
+    );
+  });
+
   it("explicitly provisions Direct Mail for the disposable local Organization", async () => {
     const repository = repositoryFixture();
     await ensureLocalOwner(repository);

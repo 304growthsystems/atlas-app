@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   detail: vi.fn(), clients: vi.fn(), owners: vi.fn(), services: vi.fn(), review: vi.fn(),
-  onboarding: vi.fn(), handoff: vi.fn(),
+  onboarding: vi.fn(), handoff: vi.fn(), existingLink: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 vi.mock("server-only", () => ({}));
@@ -27,6 +27,7 @@ vi.mock("@/components/pipeline/won-sale-service-onboarding", () => ({
 vi.mock("@/lib/won-sale-service-onboarding", () => ({
   loadWonSaleOnboardingStatus: mocks.onboarding,
   loadWonSaleHandoffOption: mocks.handoff,
+  loadWonSaleExistingServiceLinkOption: mocks.existingLink,
 }));
 
 import GeneralSalesOpportunityDetailPage from "./page";
@@ -68,6 +69,26 @@ describe("Focused Opportunity page", () => {
     expect(html).toContain("Fictional Harbor Dental onboarding");
     expect(mocks.onboarding).toHaveBeenCalledWith(opportunityKey);
     expect(mocks.handoff).toHaveBeenCalledWith(opportunityKey, `msp1_${"b".repeat(64)}`);
+    expect(mocks.existingLink).not.toHaveBeenCalled();
+  });
+
+  it("loads an existing-Service option only for the authoritative current-Service blocker", async () => {
+    const serviceKey = `msp1_${"b".repeat(64)}`;
+    mocks.detail.mockResolvedValueOnce({ title: "Website growth agreement", stage: "won" });
+    mocks.onboarding.mockResolvedValueOnce({
+      clientName: "Fictional Harbor Dental",
+      services: [{ serviceKey, isConfirmedSold: true, handoffCompleted: false }],
+    });
+    mocks.handoff.mockResolvedValueOnce({
+      serviceName: "Website Care",
+      blockerCode: "service_already_current",
+    });
+    mocks.existingLink.mockResolvedValueOnce({
+      serviceName: "Website Care",
+      primaryOwnerName: "Casey Owner",
+    });
+    await GeneralSalesOpportunityDetailPage({ params: Promise.resolve({ opportunityKey }) });
+    expect(mocks.existingLink).toHaveBeenCalledWith(opportunityKey, serviceKey);
   });
 
   it("fails closed for malformed and unavailable destinations", async () => {

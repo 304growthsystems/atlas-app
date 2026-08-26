@@ -5,23 +5,28 @@ transcript or duplicate changelog.
 
 ## Current state
 
-- Active branch: `feature/sales-handoff-and-trusted-intake` in the dedicated
+- Active branch: `feature/sales-visibility-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
-- Sprint baseline: `212bce7c4453cfc0865800b33ed4b60cb25d64aa`.
+- Sprint baseline: `c6dccea75df816b71d3df6eb0f7414621242f339`.
 - Acceptance repair: `de6c9fd fix: restore complete Chromium acceptance`.
 - Won Opportunity Client Linkage V1: `8cbe86b feat: link won opportunities to clients`.
 - Won Opportunity linkage acceptance: `8620ed8 test: complete won opportunity linkage acceptance`.
-- Current milestone: Guided Won-Sale Service Onboarding Handoff V1, completed by the commit
-  containing this handoff.
-- Next milestone: surface managed onboarding attention and Client 360 sales-to-Service lineage.
+- Current milestone: Won-Sale Onboarding Attention and Client 360 Lineage V1, implementation and
+  focused acceptance complete in the current worktree; no milestone commit exists yet.
+- Next milestone: Sales and Onboarding Evidence in Client Reporting V1.
 - Push status: no push is authorized by this sprint.
 
-The complete managed-service Chromium journey now continues from exact Won Client linkage through
-an explicit sold-Service decision and atomic Playbook handoff, then proves an independent explicit
-no-onboarding outcome. PostgreSQL preserves exact Opportunity-to-Client-to-Service lineage, current
-dual-scope authority, immutable replay evidence, and zero decision-time operational side effects.
-All 19 Chromium journeys pass, and independent cleanup verification reports zero namespaced Auth,
-Organization, onboarding-operation, or Storage residue.
+Provider-root and client-context PostgreSQL projections now surface Won-sale onboarding attention
+in Managed Portfolio and Dashboard, while Opportunity and Client 360 show the exact sales-to-
+Service result. Explicit existing-Service reconciliation records immutable linkage without changing
+the existing Service relationship or its Playbook, owner, dates, obligations, Requests, or history.
+Replay-before-stale, reciprocal resolution guards, and Opportunity locking preserve deterministic
+concurrency outcomes. Empty, incomplete, unavailable, and not-applicable states remain distinct.
+
+Validation passed all 168 Vitest files with 3,755 tests, ESLint, TypeScript, `git diff --check`, and
+the focused Chromium journey 1/1. Production build, dependency audit, reset, pgTAP, and concurrency
+validation had already passed. The complete Chromium matrix passed 22/22 in 5.5 minutes and the
+bounded launcher cleanup exited successfully with zero reserved Auth and Organization residue.
 
 - Active branch: `feature/client-collaboration-and-sales` in the dedicated
   `atlas-managed-service-platform` worktree.
@@ -77,17 +82,18 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 
 ## Remaining contract work
 
-Guided Won-Sale Service Onboarding Handoff V1 is complete. A Won Opportunity records one immutable
-explicit sold-Service or no-onboarding decision; Service interests remain suggestions. Confirmed
-Services hand off one at a time through current Sales and Service Delivery authority, active
-Playbook and owner choices, and a Client-local first date. The Client cannot be browser-substituted,
-and decision recording alone creates no operational, billing, Direct Mail, Artwork, or production
-state. Exact replay, changed replay, stale version, revocation, duplicate handoff, and concurrency
-postconditions are database-owned.
+Won-Sale Onboarding Attention and Client 360 Lineage V1 is complete. Provider-root Portfolio reads
+derive current assignment and Sales scope, expose operational counts only with Service Delivery
+scope, and enter the exact Client through an authoritative opaque command. Client-context Dashboard
+attention and Client 360 lineage remain selected-Organization projections. Opportunity UX supports
+explicit existing-active-Service linkage and guided Playbook handoff without automatic delivery
+mutation or duplicate attention.
 
-The next milestone should expose the existing managed onboarding portfolio and Client 360 lineage
-read models. V1 still needs an explicit correction/supersession policy and an existing-current-
-Client-Service reconciliation path; do not simulate either in browser state.
+Acceptance infrastructure uses a namespaced disposable local Owner through
+`PLAYWRIGHT_LOCAL_OWNER_*`. Cleanup remains Organization-scoped and now explicitly removes immutable
+existing-Service links and their onboarding event/operation evidence before verifying zero fixture
+residue. The next milestone is Sales and Onboarding Evidence in Client Reporting V1; do not infer
+revenue, ROI, attribution, or performance from sales or onboarding state.
 
 Managed Lead Detail and Attempt Timeline V1 provides one exact actor-bound detail route from both
 the managed lead queue and provider Portfolio. PostgreSQL revalidates selected Organization and

@@ -1,10 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 
-const OWNER_EMAIL = "owner@example.com";
-const OWNER_PASSWORD = "AtlasDev123!";
+const OWNER_EMAIL = process.env.PLAYWRIGHT_LOCAL_OWNER_EMAIL ?? "owner@example.com";
+const OWNER_PASSWORD = process.env.PLAYWRIGHT_LOCAL_OWNER_PASSWORD ?? "AtlasDev123!";
+const ORGANIZATION_NAME = process.env.PLAYWRIGHT_LOCAL_OWNER_ORGANIZATION ?? "304 Growth Systems";
 const ROUTES = [
   { path: "/dashboard", heading: "Operations Command Center", extraCheck: "Authoritative workflow exceptions, service obligations, and Tasks that need intervention now." },
-  { path: "/client-home", heading: "Welcome to 304 Growth Systems", extraCheck: "A plain-language view of what needs attention, what is moving, and what was completed." },
+  { path: "/client-home", heading: `Welcome to ${ORGANIZATION_NAME}`, extraCheck: "A plain-language view of what needs attention, what is moving, and what was completed." },
   { path: "/client-service-reports", heading: "Client Service Reports" },
   { path: "/clients", heading: "Clients", extraCheck: "Client directory" },
   { path: "/services", heading: "Service Catalog", extraCheck: "What your Organization offers" },

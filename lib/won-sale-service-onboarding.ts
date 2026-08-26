@@ -48,6 +48,16 @@ export type WonSaleHandoffOption = {
   blockerCode: "handoff_complete" | "service_already_current" | "active_playbook_required" | null;
 };
 
+export type WonSaleExistingServiceLinkOption = {
+  serviceCode: string;
+  serviceName: string;
+  clientServiceKey: string;
+  clientServiceStatus: "active";
+  primaryOwnerName: string;
+  startedOn: string;
+  blockerCode: "service_already_resolved" | null;
+};
+
 export type WonSaleOnboardingDecisionResult = {
   opportunityKey: string;
   outcome: WonSaleOnboardingOutcome;
@@ -64,6 +74,13 @@ export type WonSaleServiceHandoffResult = {
   replayed: boolean;
 };
 
+export type WonSaleExistingServiceLinkResult = {
+  opportunityKey: string;
+  serviceCode: string;
+  clientServiceStatus: "active";
+  replayed: boolean;
+};
+
 export type WonSaleOnboardingFailure =
   | "WON_SALE_ONBOARDING_INVALID_INPUT"
   | "WON_SALE_ONBOARDING_OPERATION_CONFLICT"
@@ -73,6 +90,7 @@ export type WonSaleOnboardingFailure =
   | "WON_SALE_ONBOARDING_ALREADY_DECIDED"
   | "WON_SALE_ONBOARDING_DECISION_REQUIRED"
   | "WON_SALE_SERVICE_HANDOFF_ALREADY_COMPLETE"
+  | "WON_SALE_SERVICE_ALREADY_RESOLVED"
   | "SERVICE_PLAYBOOK_ALREADY_APPLIED"
   | "SERVICE_PLAYBOOK_FIRST_DUE_INVALID"
   | "NOT_AUTHORIZED"
@@ -108,6 +126,10 @@ const HANDOFF_OPTION_KEYS = [
   "service_code", "service_name", "playbook_key", "playbook_version",
   "playbook_revision", "playbook_name", "eligible_owners", "blocker_code",
 ] as const;
+const EXISTING_SERVICE_OPTION_KEYS = [
+  "service_code", "service_name", "client_service_key",
+  "client_service_status", "primary_owner_name", "started_on", "blocker_code",
+] as const;
 const OWNER_KEYS = ["owner_key", "display_name", "role"] as const;
 const DECISION_RESULT_KEYS = [
   "opportunity_key", "decision_key", "outcome", "sold_service_count", "replayed",
@@ -115,6 +137,9 @@ const DECISION_RESULT_KEYS = [
 const HANDOFF_RESULT_KEYS = [
   "opportunity_key", "service_code", "handoff_key", "client_service_status",
   "obligation_count", "request_count", "replayed",
+] as const;
+const EXISTING_SERVICE_RESULT_KEYS = [
+  "opportunity_key", "service_code", "resolution_key", "client_service_status", "replayed",
 ] as const;
 
 export class WonSaleOnboardingQueryError extends ApplicationQueryError {
@@ -152,6 +177,12 @@ function integer(value: unknown, minimum = 0): value is number {
 
 function opaque(value: unknown): value is string {
   return typeof value === "string" && OPAQUE_KEY.test(value);
+}
+
+function canonicalDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
 
 function parseService(value: unknown): WonSaleOnboardingService {
@@ -280,6 +311,41 @@ export async function loadWonSaleHandoffOption(
   };
 }
 
+export async function loadWonSaleExistingServiceLinkOption(
+  opportunityKey: string,
+  serviceKey: string,
+): Promise<WonSaleExistingServiceLinkOption> {
+  if (!OPAQUE_KEY.test(opportunityKey) || !OPAQUE_KEY.test(serviceKey)) fail();
+  const { organizationId, supabase } = await getCurrentContext();
+  const result = await (supabase as unknown as RpcClient).rpc(
+    "get_won_sale_existing_service_link_option",
+    {
+      p_org_id: organizationId,
+      p_opportunity_key: opportunityKey,
+      p_service_key: serviceKey,
+    },
+  );
+  if (result.error || !Array.isArray(result.data) || result.data.length !== 1
+    || !exact(result.data[0], EXISTING_SERVICE_OPTION_KEYS)) fail();
+  const row = result.data[0];
+  if (typeof row.service_code !== "string" || !SERVICE_CODE.test(row.service_code)
+    || !safeText(row.service_name, 160)
+    || !opaque(row.client_service_key)
+    || row.client_service_status !== "active"
+    || !safeText(row.primary_owner_name, 160)
+    || !canonicalDate(row.started_on)
+    || !(row.blocker_code === null || row.blocker_code === "service_already_resolved")) fail();
+  return {
+    serviceCode: row.service_code,
+    serviceName: row.service_name,
+    clientServiceKey: row.client_service_key,
+    clientServiceStatus: "active",
+    primaryOwnerName: row.primary_owner_name,
+    startedOn: row.started_on,
+    blockerCode: row.blocker_code,
+  };
+}
+
 async function execute(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { organizationId, supabase } = await getCurrentContext();
   const result = await (supabase as unknown as RpcClient).rpc(name, {
@@ -328,11 +394,29 @@ export async function executeWonSaleServiceHandoff(
   };
 }
 
+export async function executeWonSaleExistingServiceLink(
+  args: Record<string, unknown>,
+): Promise<WonSaleExistingServiceLinkResult> {
+  const row = await execute("link_won_sale_to_existing_client_service", args);
+  if (!exact(row, EXISTING_SERVICE_RESULT_KEYS)
+    || !opaque(row.opportunity_key) || !opaque(row.resolution_key)
+    || typeof row.service_code !== "string" || !SERVICE_CODE.test(row.service_code)
+    || row.client_service_status !== "active"
+    || typeof row.replayed !== "boolean") fail();
+  return {
+    opportunityKey: row.opportunity_key,
+    serviceCode: row.service_code,
+    clientServiceStatus: "active",
+    replayed: row.replayed,
+  };
+}
+
 export function wonSaleOnboardingFailure(error: unknown): WonSaleOnboardingFailure {
   const message = typeof error === "object" && error !== null && "message" in error
     ? String(error.message) : "";
   for (const token of [
     "WON_SALE_ONBOARDING_OPERATION_CONFLICT",
+    "WON_SALE_SERVICE_ALREADY_RESOLVED",
     "WON_SALE_SERVICE_HANDOFF_ALREADY_COMPLETE",
     "WON_SALE_ONBOARDING_DECISION_REQUIRED",
     "WON_SALE_ONBOARDING_ALREADY_DECIDED",

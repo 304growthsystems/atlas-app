@@ -7,8 +7,10 @@ import { getCurrentContext } from "@/lib/auth";
 import { ApplicationQueryError } from "@/lib/query";
 import {
   executeWonSaleOnboardingDecision,
+  executeWonSaleExistingServiceLink,
   executeWonSaleServiceHandoff,
   loadWonSaleHandoffOption,
+  loadWonSaleExistingServiceLinkOption,
   loadWonSaleOnboardingStatus,
   wonSaleOnboardingFailure,
 } from "./won-sale-service-onboarding";
@@ -20,6 +22,8 @@ const decisionKey = `msp1_${"c".repeat(64)}`;
 const playbookKey = `msp1_${"d".repeat(64)}`;
 const ownerKey = `msp1_${"e".repeat(64)}`;
 const handoffKey = `msp1_${"f".repeat(64)}`;
+const clientServiceKey = `msp1_${"1".repeat(64)}`;
+const resolutionKey = `msp1_${"2".repeat(64)}`;
 
 const service = {
   service_key: serviceKey,
@@ -125,6 +129,38 @@ describe("Won-Sale Service onboarding DAL", () => {
     });
   });
 
+  it("loads only the exact safe existing active Service reconciliation option", async () => {
+    const rpc = context([{
+      service_code: "website_care",
+      service_name: "Website Care",
+      client_service_key: clientServiceKey,
+      client_service_status: "active",
+      primary_owner_name: "Casey Owner",
+      started_on: "2026-08-01",
+      blocker_code: null,
+    }]);
+    await expect(loadWonSaleExistingServiceLinkOption(opportunityKey, serviceKey)).resolves.toEqual({
+      serviceCode: "website_care",
+      serviceName: "Website Care",
+      clientServiceKey,
+      clientServiceStatus: "active",
+      primaryOwnerName: "Casey Owner",
+      startedOn: "2026-08-01",
+      blockerCode: null,
+    });
+    expect(rpc).toHaveBeenCalledWith("get_won_sale_existing_service_link_option", {
+      p_org_id: organizationId,
+      p_opportunity_key: opportunityKey,
+      p_service_key: serviceKey,
+    });
+
+    context([{ service_code: "website_care", service_name: "Website Care",
+      client_service_key: clientServiceKey, client_service_status: "active",
+      primary_owner_name: organizationId, started_on: "2026-08-01", blocker_code: null }]);
+    await expect(loadWonSaleExistingServiceLinkOption(opportunityKey, serviceKey))
+      .rejects.toBeInstanceOf(ApplicationQueryError);
+  });
+
   it("preserves replay evidence while omitting decision and handoff keys", async () => {
     context([{
       opportunity_key: opportunityKey,
@@ -149,6 +185,22 @@ describe("Won-Sale Service onboarding DAL", () => {
     const handoff = await executeWonSaleServiceHandoff({ p_operation_id: "test" });
     expect(handoff).toMatchObject({ replayed: true, obligationCount: 2, requestCount: 1 });
     expect(JSON.stringify(handoff)).not.toContain(handoffKey);
+
+    context([{
+      opportunity_key: opportunityKey,
+      service_code: "website_care",
+      resolution_key: resolutionKey,
+      client_service_status: "active",
+      replayed: true,
+    }]);
+    const link = await executeWonSaleExistingServiceLink({ p_operation_id: "test" });
+    expect(link).toEqual({
+      opportunityKey,
+      serviceCode: "website_care",
+      clientServiceStatus: "active",
+      replayed: true,
+    });
+    expect(JSON.stringify(link)).not.toContain(resolutionKey);
   });
 
   it("rejects malformed routes before authority and maps only stable error tokens", async () => {
@@ -158,6 +210,8 @@ describe("Won-Sale Service onboarding DAL", () => {
     expect(wonSaleOnboardingFailure({
       message: "WON_SALE_ONBOARDING_STALE_VERSION private_revision_table",
     })).toBe("WON_SALE_ONBOARDING_STALE_VERSION");
+    expect(wonSaleOnboardingFailure({ message: "WON_SALE_SERVICE_ALREADY_RESOLVED detail" }))
+      .toBe("WON_SALE_SERVICE_ALREADY_RESOLVED");
     expect(wonSaleOnboardingFailure({ message: `duplicate ${organizationId} private_constraint` }))
       .toBe("WON_SALE_ONBOARDING_COMMAND_FAILED");
   });

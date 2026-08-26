@@ -5,9 +5,11 @@ import { z } from "zod";
 
 import {
   executeWonSaleOnboardingDecision,
+  executeWonSaleExistingServiceLink,
   executeWonSaleServiceHandoff,
   wonSaleOnboardingFailure,
   type WonSaleOnboardingDecisionResult,
+  type WonSaleExistingServiceLinkResult,
   type WonSaleOnboardingFailure,
   type WonSaleServiceHandoffResult,
 } from "@/lib/won-sale-service-onboarding";
@@ -19,6 +21,10 @@ export type WonSaleOnboardingDecisionActionResult =
 
 export type WonSaleServiceHandoffActionResult =
   | { ok: true; handoff: WonSaleServiceHandoffResult }
+  | { ok: false; code: WonSaleOnboardingFailure };
+
+export type WonSaleExistingServiceLinkActionResult =
+  | { ok: true; link: WonSaleExistingServiceLinkResult }
   | { ok: false; code: WonSaleOnboardingFailure };
 
 const OPAQUE_KEY = /^msp1_[0-9a-f]{64}$/u;
@@ -53,6 +59,14 @@ const handoffInput = z.object({
   firstDueOn: z.string().refine(canonicalDate),
 }).strict();
 
+const existingServiceLinkInput = z.object({
+  opportunityKey: opaqueKey,
+  serviceKey: opaqueKey,
+  clientServiceKey: opaqueKey,
+  operationId: z.string().refine(isCanonicalUuid),
+  expectedWonVersion: z.number().int().safe().min(1),
+}).strict();
+
 const DECISION_KEYS = [
   "opportunityKey", "operationId", "expectedWonVersion", "outcome",
   "soldServiceKeys",
@@ -60,6 +74,9 @@ const DECISION_KEYS = [
 const HANDOFF_KEYS = [
   "opportunityKey", "serviceKey", "operationId", "expectedWonVersion",
   "playbookKey", "expectedPlaybookRevision", "primaryOwnerKey", "firstDueOn",
+] as const;
+const EXISTING_SERVICE_LINK_KEYS = [
+  "opportunityKey", "serviceKey", "clientServiceKey", "operationId", "expectedWonVersion",
 ] as const;
 
 function exactDataArray(value: unknown): value is unknown[] {
@@ -136,6 +153,26 @@ export async function completeWonSaleServiceHandoffAction(
     });
     revalidate(handoff.opportunityKey);
     return { ok: true, handoff };
+  } catch (error) {
+    return { ok: false, code: wonSaleOnboardingFailure(error) };
+  }
+}
+
+export async function linkWonSaleToExistingClientServiceAction(
+  input: unknown,
+): Promise<WonSaleExistingServiceLinkActionResult> {
+  const parsed = parse(existingServiceLinkInput, input, EXISTING_SERVICE_LINK_KEYS);
+  if (!parsed) return { ok: false, code: "WON_SALE_ONBOARDING_INVALID_INPUT" };
+  try {
+    const link = await executeWonSaleExistingServiceLink({
+      p_opportunity_key: parsed.opportunityKey,
+      p_service_key: parsed.serviceKey,
+      p_client_service_key: parsed.clientServiceKey,
+      p_operation_id: parsed.operationId,
+      p_expected_won_version: parsed.expectedWonVersion,
+    });
+    revalidate(link.opportunityKey);
+    return { ok: true, link };
   } catch (error) {
     return { ok: false, code: wonSaleOnboardingFailure(error) };
   }

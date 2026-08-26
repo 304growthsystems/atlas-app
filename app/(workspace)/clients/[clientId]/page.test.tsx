@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   loadServiceCatalog: vi.fn(),
   loadWorkspaceModuleAccess: vi.fn(),
   loadGeneralSalesClientOpportunities: vi.fn(),
+  loadClientSalesServiceLineage: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
@@ -42,6 +43,9 @@ vi.mock("@/lib/managed-service", () => ({
 }));
 vi.mock("@/lib/general-sales-opportunities", () => ({
   loadGeneralSalesClientOpportunities: mocks.loadGeneralSalesClientOpportunities,
+}));
+vi.mock("@/lib/client-sales-service-lineage", () => ({
+  loadClientSalesServiceLineage: mocks.loadClientSalesServiceLineage,
 }));
 vi.mock("@/lib/client-resources", () => ({
   clientContactPurposes: ["primary", "billing", "service", "advertising"],
@@ -71,6 +75,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import ClientDetailPage from "./page";
+import { ApplicationQueryError } from "@/lib/query";
 
 const clientId = "40000000-0000-4000-8000-000000000001";
 const contactId = "41000000-0000-4000-8000-000000000001";
@@ -211,6 +216,29 @@ beforeEach(() => {
     isTruncated: false,
     evaluationComplete: true,
   });
+  mocks.loadClientSalesServiceLineage.mockResolvedValue({
+    opportunities: [{
+      opportunityKey: `msp1_${"a".repeat(64)}`,
+      opportunityTitle: "Website care agreement",
+      ownerName: "Sam Sales",
+      wonAt: "2028-01-02T16:00:00.000Z",
+      decisionOutcome: "services_confirmed",
+      decisionRecordedAt: "2028-01-03T14:00:00.000Z",
+      onboardingStatus: null,
+      services: [{
+        serviceName: "Website Care",
+        onboardingStatus: "playbook_handoff_completed",
+        clientServiceStatus: "active",
+        playbookName: "Website Care Delivery",
+        playbookVersion: 4,
+        firstDueOn: "2028-01-10",
+        currentObligationState: "active",
+      }],
+    }],
+    evaluatedRowCount: 1,
+    isTruncated: false,
+    evaluationComplete: true,
+  });
 });
 
 describe("Client detail workspace", () => {
@@ -224,6 +252,7 @@ describe("Client detail workspace", () => {
       mocks.loadClientServices,
       mocks.loadClientActivityTimeline,
       mocks.loadGeneralSalesClientOpportunities,
+      mocks.loadClientSalesServiceLineage,
     ]) expect(loader).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientAccountOwnerOptions).toHaveBeenCalledOnce();
     expect(mocks.loadServiceCatalog).toHaveBeenCalledWith("active");
@@ -231,6 +260,7 @@ describe("Client detail workspace", () => {
     expect(mocks.loadClient360Summary).toHaveBeenCalledWith(clientId);
     expect(mocks.loadClientServices).toHaveBeenCalledWith(clientId, "current");
     expect(mocks.loadClientActivityTimeline).toHaveBeenCalledWith(clientId, 30, 50);
+    expect(mocks.loadClientSalesServiceLineage).toHaveBeenCalledWith(clientId);
     for (const value of [
       "Relationship", "Sam Sales", "Contacts", "Alex Smith", "Primary", "Service",
       "Locations", "12 Main Street", "Mailing", "Services", "Website Care", "Olivia Owner",
@@ -238,6 +268,7 @@ describe("Client detail workspace", () => {
       "Guide Service onboarding", "Service Reports", "Recent Client Activity",
       "Client contact added.",
       "Sales Opportunities", "Website growth proposal", "Estimated value",
+      "Won-Sale Service lineage", "Website care agreement", "Playbook version", "Website Care Delivery",
     ]) expect(html).toContain(value);
     expect(html).toContain(`href="/clients/${clientId}/services/${serviceId}"`);
   });
@@ -302,6 +333,7 @@ describe("Client detail workspace", () => {
     expect(mocks.loadClientServices).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientActivityTimeline).not.toHaveBeenCalled();
     expect(mocks.loadGeneralSalesClientOpportunities).not.toHaveBeenCalled();
+    expect(mocks.loadClientSalesServiceLineage).not.toHaveBeenCalled();
     expect(html).not.toContain("Recent Client Activity");
     expect(html).not.toContain("Client administration");
     expect(html).not.toContain("Add Contact");
@@ -322,6 +354,7 @@ describe("Client detail workspace", () => {
     expect(mocks.loadClient).toHaveBeenCalledTimes(1);
     expect(mocks.loadClientActivityTimeline).not.toHaveBeenCalled();
     expect(mocks.loadGeneralSalesClientOpportunities).not.toHaveBeenCalled();
+    expect(mocks.loadClientSalesServiceLineage).not.toHaveBeenCalled();
     expect(html).not.toContain("Recent Client Activity");
   });
 
@@ -349,6 +382,11 @@ describe("Client detail workspace", () => {
     expect(html).not.toContain("Services visible");
     expect(mocks.loadClientServices).not.toHaveBeenCalled();
     expect(mocks.loadServiceCatalog).not.toHaveBeenCalled();
+    expect(mocks.loadGeneralSalesClientOpportunities).toHaveBeenCalledWith(clientId);
+    expect(mocks.loadClientSalesServiceLineage).not.toHaveBeenCalled();
+    expect(html).toContain("Sales Opportunities");
+    expect(html).not.toContain("Won-Sale Service lineage");
+    expect(html).not.toContain("Website care agreement");
   });
 
   it("keeps delegated Client Core visible without the Client Requests scope", async () => {
@@ -370,9 +408,10 @@ describe("Client detail workspace", () => {
     expect(mocks.loadClientActivityTimeline).toHaveBeenCalledWith(clientId, 30, 50);
     expect(html).toContain("Recent Client Activity");
     expect(mocks.loadGeneralSalesClientOpportunities).not.toHaveBeenCalled();
+    expect(mocks.loadClientSalesServiceLineage).not.toHaveBeenCalled();
   });
 
-  it("shows exact Client-linked Sales evidence only with delegated Sales scope", async () => {
+  it("keeps delegated Sales evidence without loading Service lineage when its scope is absent", async () => {
     mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
       providerName: "Northstar Managed Services",
       clientName: "Smith Plumbing",
@@ -381,8 +420,77 @@ describe("Client detail workspace", () => {
     });
     const html = await renderPage();
     expect(mocks.loadGeneralSalesClientOpportunities).toHaveBeenCalledWith(clientId);
+    expect(mocks.loadClientSalesServiceLineage).not.toHaveBeenCalled();
     expect(html).toContain("Sales Opportunities");
     expect(html).toContain("Website growth proposal");
+    expect(html).not.toContain("Won-Sale Service lineage");
+    expect(html).not.toContain("Website care agreement");
+  });
+
+  it("loads Service lineage for a managed Sales operator with Service Delivery scope", async () => {
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "Northstar Managed Services",
+      clientName: "Smith Plumbing",
+      effectiveRole: "administrator",
+      scopes: ["client_core", "sales", "service_delivery"],
+    });
+
+    const html = await renderPage();
+
+    expect(mocks.loadGeneralSalesClientOpportunities).toHaveBeenCalledWith(clientId);
+    expect(mocks.loadClientSalesServiceLineage).toHaveBeenCalledWith(clientId);
+    expect(html).toContain("Sales Opportunities");
+    expect(html).toContain("Won-Sale Service lineage");
+  });
+
+  it("keeps managed Sales evidence without lineage when Client Operations is disabled", async () => {
+    mocks.loadWorkspaceModuleAccess.mockResolvedValue({
+      clientOperations: false,
+      directMail: true,
+    });
+    mocks.loadClient360Summary.mockResolvedValue({
+      projection: "operational",
+      serviceDeliveryEnabled: false,
+      hasPrimaryContact: true,
+      hasPrimaryLocation: true,
+      currentServiceCount: null,
+      activeServiceCount: null,
+      activeObligationCount: null,
+      openOccurrenceCount: null,
+    });
+    mocks.loadCurrentManagedServiceContext.mockResolvedValueOnce({
+      providerName: "Northstar Managed Services",
+      clientName: "Smith Plumbing",
+      effectiveRole: "administrator",
+      scopes: ["client_core", "sales", "service_delivery"],
+    });
+
+    const html = await renderPage();
+
+    expect(mocks.loadGeneralSalesClientOpportunities).toHaveBeenCalledWith(clientId);
+    expect(mocks.loadClientSalesServiceLineage).not.toHaveBeenCalled();
+    expect(html).toContain("Sales Opportunities");
+    expect(html).toContain("Website growth proposal");
+    expect(html).not.toContain("Won-Sale Service lineage");
+    expect(html).not.toContain("Website care agreement");
+  });
+
+  it("keeps core and Sales evidence visible when optional Service lineage is unavailable", async () => {
+    mocks.loadClientSalesServiceLineage.mockRejectedValueOnce(
+      new ApplicationQueryError("private lineage operation"),
+    );
+
+    const html = await renderPage();
+
+    expect(mocks.notFound).not.toHaveBeenCalled();
+    expect(html).toContain("Client 360");
+    expect(html).toContain("Smith Plumbing");
+    expect(html).toContain("Sales Opportunities");
+    expect(html).toContain("Website growth proposal");
+    expect(html).not.toContain("Won-Sale Service lineage");
+    expect(html).not.toContain("Website care agreement");
+    expect(html).not.toContain("private lineage operation");
+    expect(html).not.toContain("APPLICATION_QUERY_FAILED");
   });
 
   it("shows Service Reports only for a fully scoped managed operator", async () => {

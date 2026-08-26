@@ -4,6 +4,7 @@ import { FirstUseReadinessPanel } from "@/components/dashboard/first-use-readine
 import { ClientRequestAttentionSection } from "@/components/dashboard/client-request-attention-section";
 import { ServiceOperationalAttentionSection } from "@/components/dashboard/service-operational-attention-section";
 import { SalesOpportunityAttentionSection } from "@/components/dashboard/sales-opportunity-attention-section";
+import { WonSaleOnboardingAttentionSection } from "@/components/dashboard/won-sale-onboarding-attention-section";
 import { TaskFollowUpSection } from "@/components/dashboard/task-follow-up-section";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
@@ -35,6 +36,7 @@ import { loadServiceOperationalAttention } from "@/lib/service-operational-atten
 import { loadTaskOperationalFollowUp } from "@/lib/task-operational-follow-up";
 import { loadTaskAssignableMembersForCreation } from "@/lib/task-read-model";
 import { hasUnsafeDisplayIdentifier } from "@/lib/validation";
+import { loadWonSaleOnboardingPortfolio } from "@/lib/won-sale-onboarding-portfolio";
 
 const ATTENTION_LIMIT = 100;
 const SERVICE_ATTENTION_LIMIT = 100;
@@ -216,6 +218,17 @@ export default async function Dashboard() {
 			snapshot: { opportunities: [], evaluatedOpportunityCount: 0, isTruncated: false, evaluationComplete: true },
 			available: true,
 		});
+	const wonSaleOnboardingPromise = salesVisible
+		? loadWonSaleOnboardingPortfolio()
+			.then((portfolio) => ({ portfolio, available: true }))
+			.catch(() => ({
+				portfolio: { items: [], evaluatedCount: 0, isTruncated: false, evaluationComplete: false, resultsComplete: false },
+				available: false,
+			}))
+		: Promise.resolve({
+			portfolio: { items: [], evaluatedCount: 0, isTruncated: false, evaluationComplete: true, resultsComplete: true },
+			available: true,
+		});
 
 	const [
 		attention,
@@ -227,6 +240,7 @@ export default async function Dashboard() {
 		evaluation,
 		firstUseReadiness,
 		salesOpportunityResult,
+		wonSaleOnboardingResult,
 	] = await Promise.all([
 		moduleAccess.directMail
 			? loadOperationalAttention(ATTENTION_LIMIT)
@@ -252,6 +266,7 @@ export default async function Dashboard() {
 			? loadFirstUseReadiness()
 			: Promise.resolve(null),
 		salesOpportunityPromise,
+		wonSaleOnboardingPromise,
 	]);
 	const clientRequestAttention = clientRequestAttentionResult.rows;
 
@@ -293,18 +308,30 @@ export default async function Dashboard() {
 	const taskFollowUpCountLabel = isTaskFollowUpTruncated
 		? `${independentTaskFollowUp.length}+`
 		: String(independentTaskFollowUp.length);
+	const wonSaleOnboardingKeys = new Set(
+		wonSaleOnboardingResult.portfolio.items.map((row) => row.opportunityKey),
+	);
+	const salesOpportunitySnapshot = {
+		...salesOpportunityResult.snapshot,
+		opportunities: salesOpportunityResult.snapshot.opportunities.filter(
+			(row) => row.stage !== "won" && row.stage !== "lost"
+				&& !wonSaleOnboardingKeys.has(row.opportunityKey),
+		),
+	};
 	const correlationKeys = new Set([
 		...domainCorrelationKeys,
 		...taskFollowUp.map((row) => row.correlationKey),
-		...salesOpportunityResult.snapshot.opportunities.map((row) => row.opportunityKey),
+		...salesOpportunitySnapshot.opportunities.map((row) => row.opportunityKey),
+		...wonSaleOnboardingKeys,
 	]);
 	const totalAttention = correlationKeys.size;
-	const salesOpportunityCount = salesOpportunityResult.snapshot.opportunities.length;
-	const immediateSalesOpportunityCount = salesOpportunityResult.snapshot.opportunities.filter(
+	const salesOpportunityCount = salesOpportunitySnapshot.opportunities.length;
+	const immediateSalesOpportunityCount = salesOpportunitySnapshot.opportunities.filter(
 		(row) => row.urgency === "overdue" || row.urgency === "due_today",
 	).length;
 	const hasTruncatedQueue = isTruncated || isServiceAttentionTruncated || isTaskFollowUpTruncated
-		|| isClientRequestTruncated || salesOpportunityResult.snapshot.isTruncated;
+		|| isClientRequestTruncated || salesOpportunitySnapshot.isTruncated
+		|| wonSaleOnboardingResult.portfolio.isTruncated;
 	const totalAttentionLabel = hasTruncatedQueue
 		? `${totalAttention}+`
 		: String(totalAttention);
@@ -312,13 +339,20 @@ export default async function Dashboard() {
 		+ serviceAttention.length
 		+ clientRequestAttention.length
 		+ independentTaskFollowUp.length
-		+ immediateSalesOpportunityCount;
+		+ immediateSalesOpportunityCount
+		+ wonSaleOnboardingResult.portfolio.items.length;
 	const noVisibleAttention = totalAttention === 0 && !hasTruncatedQueue
 		&& evaluation.complete && evaluation.noVisibleAttention
 		&& isClientRequestEvaluationComplete
 		&& (!salesVisible || (salesOpportunityResult.available
-			&& salesOpportunityResult.snapshot.evaluationComplete
-			&& salesOpportunityCount === 0));
+			&& salesOpportunitySnapshot.evaluationComplete
+			&& salesOpportunityCount === 0
+			&& wonSaleOnboardingResult.available
+			&& wonSaleOnboardingResult.portfolio.resultsComplete
+			&& wonSaleOnboardingResult.portfolio.items.length === 0));
+	const onboardingOperationalDetails = moduleAccess.clientOperations
+		&& (membership.role === "owner" || membership.role === "administrator")
+		&& (!managedContext || managedContext.scopes.includes("service_delivery"));
 	const queueColumnClass = managedContext
 		? "sm:grid-cols-1"
 		: moduleAccess.directMail && moduleAccess.clientOperations
@@ -458,8 +492,14 @@ export default async function Dashboard() {
 					/>
 					: null}
 
+				{salesVisible ? <WonSaleOnboardingAttentionSection
+					portfolio={wonSaleOnboardingResult.portfolio}
+					available={wonSaleOnboardingResult.available}
+					operationalDetails={onboardingOperationalDetails}
+				/> : null}
+
 				{salesVisible ? <SalesOpportunityAttentionSection
-					snapshot={salesOpportunityResult.snapshot}
+					snapshot={salesOpportunitySnapshot}
 					available={salesOpportunityResult.available}
 				/> : null}
 

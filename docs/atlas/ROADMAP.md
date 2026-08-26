@@ -113,6 +113,10 @@
 - Guided Won-Sale Service Onboarding Handoff V1 with an immutable explicit sold-Service or
   no-onboarding decision, suggestion-only Service interests, dual Sales and Service Delivery
   authority, exact Playbook-to-Client-Service lineage, and no decision-time operational side effects.
+- Won-Sale Onboarding Attention and Client 360 Lineage V1 with separate provider-root and
+  client-context PostgreSQL projections, immutable existing-Service reconciliation, role-safe
+  Portfolio, Dashboard, Opportunity, and Client 360 presentation, opaque context entry, exact
+  replay/concurrency behavior, and truthful incomplete, not-applicable, and terminal semantics.
 
 ## Recommended next
 
@@ -161,10 +165,11 @@ Complete Won Opportunity Client Linkage Acceptance is also complete. One real Ch
 proves the full Managed Lead-to-Won chain plus both explicit Client choices, authoritative lineage,
 absence of unintended operational state, safe browser projection, and verified fixture cleanup.
 
-Guided Won-Sale Service Onboarding Handoff V1 is complete. Next, surface its authoritative managed
-onboarding portfolio and Client 360 lineage projections with explicit complete-window semantics and
-opaque exact destinations. Do not infer onboarding from Service interests, auto-apply a Playbook,
-or treat incomplete evaluation as healthy.
+Guided Won-Sale Service Onboarding Handoff V1 is complete. Won-Sale Onboarding Attention and Client
+360 Lineage V1 is also complete, including explicit existing-active-Service linkage without
+delivery mutation and bounded namespaced acceptance cleanup. Next, implement Sales and Onboarding
+Evidence in Client Reporting V1 from authoritative role-safe evidence. Do not claim revenue, ROI,
+marketing attribution, or website performance Atlas cannot prove.
 
 ## Later, not implied by the active milestone
 

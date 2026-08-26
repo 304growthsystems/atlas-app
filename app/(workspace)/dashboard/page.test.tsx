@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   loadCurrentManagedServiceContext: vi.fn(),
   loadWorkspaceModuleAccess: vi.fn(),
   loadGeneralSalesOpportunities: vi.fn(),
+  loadWonSaleOnboardingPortfolio: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -63,6 +64,9 @@ vi.mock("@/lib/managed-service", () => ({
 }));
 vi.mock("@/lib/general-sales-opportunities", () => ({
   loadGeneralSalesOpportunities: mocks.loadGeneralSalesOpportunities,
+}));
+vi.mock("@/lib/won-sale-onboarding-portfolio", () => ({
+  loadWonSaleOnboardingPortfolio: mocks.loadWonSaleOnboardingPortfolio,
 }));
 vi.mock("@/components/tasks/create-task-from-attention", () => ({
   CreateTaskFromAttention: () => <span>Create Task</span>,
@@ -323,6 +327,13 @@ beforeEach(() => {
     isTruncated: false,
     evaluationComplete: true,
   });
+  mocks.loadWonSaleOnboardingPortfolio.mockResolvedValue({
+    items: [],
+    evaluatedCount: 0,
+    isTruncated: false,
+    evaluationComplete: true,
+    resultsComplete: true,
+  });
 });
 
 describe("dashboard command center page", () => {
@@ -340,6 +351,68 @@ describe("dashboard command center page", () => {
     expect(mocks.loadFirstUseReadiness).toHaveBeenCalledTimes(1);
     expect(mocks.loadWorkspaceModuleAccess).toHaveBeenCalledTimes(1);
     expect(mocks.loadGeneralSalesOpportunities).toHaveBeenCalledTimes(1);
+    expect(mocks.loadWonSaleOnboardingPortfolio).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders one onboarding next step and suppresses duplicate terminal Sales attention", async () => {
+    const opportunityKey = `msp1_${"9".repeat(64)}`;
+    mocks.loadGeneralSalesOpportunities.mockResolvedValueOnce({
+      opportunities: [{
+        opportunityKey,
+        title: "Fictional won agreement",
+        partyName: "Fictional Client",
+        stage: "won",
+        ownerName: "Sam Sales",
+        nextAction: null,
+        nextActionDueAt: null,
+        urgency: "terminal",
+        primaryServiceName: "Website Care",
+        additionalServiceCount: 0,
+        estimatedValueCents: null,
+        currency: null,
+        canViewValue: true,
+        version: 4,
+      }],
+      evaluatedOpportunityCount: 1,
+      isTruncated: false,
+      evaluationComplete: true,
+    });
+    mocks.loadWonSaleOnboardingPortfolio.mockResolvedValueOnce({
+      items: [{
+        opportunityKey,
+        opportunityTitle: "Fictional won agreement",
+        clientName: "Fictional Client",
+        wonVersion: 4,
+        state: "decision_required",
+        soldServiceCount: 0,
+        handoffCount: 0,
+      }],
+      evaluatedCount: 1,
+      isTruncated: false,
+      evaluationComplete: true,
+      resultsComplete: true,
+    });
+
+    const html = await renderPage();
+    expect(html.match(/Fictional won agreement/g)).toHaveLength(1);
+    expect(html).toContain("Decide whether managed Service onboarding is required");
+    expect(html).not.toContain("No active action");
+  });
+
+  it("keeps sales-only onboarding blocked and free of operational counts", async () => {
+    mocks.getCurrentContext.mockResolvedValueOnce({
+      organizationId,
+      membership: { id: "00000000-0000-4000-8000-000000000012", role: "salesperson", status: "active" },
+      supabase: createSupabaseCampaignLookup([]).client,
+    });
+    mocks.loadWonSaleOnboardingPortfolio.mockResolvedValueOnce({
+      items: [{ opportunityKey: `msp1_${"8".repeat(64)}`, opportunityTitle: "Won Service agreement", clientName: "Fictional Client", wonVersion: 2, state: "services_confirmed", soldServiceCount: 3, handoffCount: 0 }],
+      evaluatedCount: 1, isTruncated: false, evaluationComplete: true, resultsComplete: true,
+    });
+
+    const html = await renderPage();
+    expect(html).toContain("Service Delivery review required");
+    expect(html).not.toContain("0 of 3 sold Services");
   });
 
   it("renders current Sales next actions and blocks health on an incomplete queue", async () => {

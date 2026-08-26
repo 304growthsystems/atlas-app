@@ -551,3 +551,28 @@ Machine-generated `atlas.playbook` Request source references use deterministic c
 lineage. Operation fingerprints retain their established 64-character digest, while source
 references cannot contain a long numeric run that the user-text sensitive-data guard could mistake
 for a payment-card number. User-authored Request validation and safe error redaction are unchanged.
+
+## 2026-08-25: Won-sale attention and lineage are authoritative projections
+
+Managed Portfolio must read Won-sale onboarding from provider-root authority rather than call a
+Client-context RPC without selecting that Client. `get_provider_won_sale_onboarding_portfolio`
+derives current provider relationship, individual assignment, Sales scope, and per-row Service
+Delivery detail authority. Its opaque entry command revalidates the item before selecting the exact
+managed Client. Dashboard continues to use the selected-Organization projection, and Client 360
+uses a separate bounded sales-to-Service lineage projection. Browser joins do not establish
+authority or completeness.
+
+When a confirmed sold Service already has the exact active Client Service, an operator may
+explicitly link the sale to that relationship. The linkage is immutable evidence, not an update to
+the Client Service: existing Playbook, owner, dates, obligations, Requests, and history remain
+unchanged. Link and Playbook-handoff paths are mutually exclusive, serialize on the Opportunity,
+and preserve exact replay before stale comparison. Competing attempts leave one accepted resolution
+and no loser event, operation, or operational residue.
+
+No-attention, not-applicable, and incomplete are distinct contracts. Complete no-onboarding and
+fully resolved Service outcomes clear attention. Missing delegated Sales authority is not
+applicable. Missing Service Delivery scope produces only a coarse blocker. Truncation, invalid or
+revoked authority, rejected reads, and source outages are incomplete or unavailable and cannot
+produce a healthy empty claim. Local Chromium fixtures use namespaced Owner inputs and bounded
+Organization cleanup, including explicit deletion and zero-residue verification for immutable
+existing-Service linkage evidence.

@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 
-const OWNER_EMAIL = "owner@example.com";
-const OWNER_PASSWORD = "AtlasDev123!";
-const ORGANIZATION_NAME = "304 Growth Systems";
+const OWNER_EMAIL = process.env.PLAYWRIGHT_LOCAL_OWNER_EMAIL ?? "owner@example.com";
+const OWNER_PASSWORD = process.env.PLAYWRIGHT_LOCAL_OWNER_PASSWORD ?? "AtlasDev123!";
+const ORGANIZATION_NAME = process.env.PLAYWRIGHT_LOCAL_OWNER_ORGANIZATION ?? "304 Growth Systems";
 const CLIENT_ID = "fc400000-0000-4000-8000-000000000001";
 const SERVICE_DEFINITION_ID = "fc500000-0000-4000-8000-000000000001";
 const CLIENT_SERVICE_ID = "fc600000-0000-4000-8000-000000000001";

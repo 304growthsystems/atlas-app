@@ -19,6 +19,7 @@
     "test:concurrency:client-request": "node scripts/client-request-concurrency-harness.mjs",
     "test:concurrency:general-sales": "node scripts/general-sales-opportunity-concurrency-harness.mjs",
     "test:concurrency:won-sale-handoff": "node scripts/won-sale-service-handoff-concurrency-harness.mjs",
+    "test:concurrency:won-sale-existing-link": "node scripts/won-sale-existing-service-link-concurrency-harness.mjs",
     "test:acceptance": "node --env-file=.env.local scripts/local-browser-acceptance.mjs",
     "test:smoke": "playwright test --project=chromium e2e/atlas-runtime-smoke.spec.ts"
   },

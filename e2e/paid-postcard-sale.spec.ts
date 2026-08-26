@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const OWNER_EMAIL = "owner@example.com";
-const OWNER_PASSWORD = "AtlasDev123!";
+const OWNER_EMAIL = process.env.PLAYWRIGHT_LOCAL_OWNER_EMAIL ?? "owner@example.com";
+const OWNER_PASSWORD = process.env.PLAYWRIGHT_LOCAL_OWNER_PASSWORD ?? "AtlasDev123!";
 
 async function signIn(page: Page) {
   await page.goto("/login");

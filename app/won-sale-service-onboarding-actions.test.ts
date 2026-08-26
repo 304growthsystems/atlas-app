@@ -7,6 +7,7 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 
 import {
   completeWonSaleServiceHandoffAction,
+  linkWonSaleToExistingClientServiceAction,
   recordWonSaleOnboardingDecisionAction,
 } from "./won-sale-service-onboarding-actions";
 
@@ -18,6 +19,8 @@ const decisionKey = `msp1_${"c".repeat(64)}`;
 const playbookKey = `msp1_${"d".repeat(64)}`;
 const ownerKey = `msp1_${"e".repeat(64)}`;
 const handoffKey = `msp1_${"f".repeat(64)}`;
+const clientServiceKey = `msp1_${"1".repeat(64)}`;
+const resolutionKey = `msp1_${"2".repeat(64)}`;
 
 function context(data: unknown, error: unknown = null) {
   const rpc = vi.fn().mockResolvedValue({ data: error ? null : data, error });
@@ -168,5 +171,44 @@ describe("Won-Sale Service onboarding actions", () => {
       primaryOwnerKey: ownerKey,
       firstDueOn: "2026-09-01",
     })).resolves.toMatchObject({ ok: true, handoff: { replayed: true } });
+  });
+
+  it("links an exact existing active Service while omitting resolution evidence", async () => {
+    const rpc = context([{
+      opportunity_key: opportunityKey,
+      service_code: "website_care",
+      resolution_key: resolutionKey,
+      client_service_status: "active",
+      replayed: false,
+    }]);
+    const result = await linkWonSaleToExistingClientServiceAction({
+      opportunityKey,
+      serviceKey,
+      clientServiceKey,
+      operationId,
+      expectedWonVersion: 4,
+    });
+    expect(rpc).toHaveBeenCalledWith("link_won_sale_to_existing_client_service", {
+      p_org_id: organizationId,
+      p_opportunity_key: opportunityKey,
+      p_service_key: serviceKey,
+      p_client_service_key: clientServiceKey,
+      p_operation_id: operationId,
+      p_expected_won_version: 4,
+    });
+    expect(result).toEqual({ ok: true, link: {
+      opportunityKey,
+      serviceCode: "website_care",
+      clientServiceStatus: "active",
+      replayed: false,
+    } });
+    expect(JSON.stringify(result)).not.toContain(resolutionKey);
+
+    vi.clearAllMocks();
+    await expect(linkWonSaleToExistingClientServiceAction({
+      opportunityKey, serviceKey, clientServiceKey, operationId,
+      expectedWonVersion: 4, actorRole: "owner",
+    })).resolves.toEqual({ ok: false, code: "WON_SALE_ONBOARDING_INVALID_INPUT" });
+    expect(mocks.context).not.toHaveBeenCalled();
   });
 });

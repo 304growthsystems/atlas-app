@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   loadRequestPortfolio: vi.fn(),
   loadLeadPortfolio: vi.fn(),
   loadOpportunityPortfolio: vi.fn(),
+  loadOnboardingPortfolio: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
   useActionState: vi.fn(),
 }));
@@ -43,6 +44,9 @@ vi.mock("@/lib/managed-lead-portfolio", async (importOriginal) => ({
 vi.mock("@/lib/managed-sales-opportunity-portfolio", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/managed-sales-opportunity-portfolio")>(),
   loadManagedSalesOpportunityPortfolio: mocks.loadOpportunityPortfolio,
+}));
+vi.mock("@/lib/won-sale-onboarding-portfolio", () => ({
+  loadProviderWonSaleOnboardingPortfolio: mocks.loadOnboardingPortfolio,
 }));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
@@ -115,6 +119,24 @@ beforeEach(() => {
     evaluationComplete: true,
     resultsComplete: true,
   });
+  mocks.loadOnboardingPortfolio.mockResolvedValue({
+    items: [{
+      itemKey: `msp1_${"e".repeat(64)}`,
+      opportunityTitle: "Won website agreement",
+      clientName: "Fictional Dental Group",
+      wonVersion: 4,
+      state: "services_confirmed",
+      soldServiceCount: 2,
+      handoffCount: 0,
+      operationalDetailsAvailable: true,
+    }],
+    evaluatedRelationshipCount: 1,
+    evaluatedOpportunityCount: 1,
+    isApplicable: true,
+    isTruncated: false,
+    evaluationComplete: true,
+    resultsComplete: true,
+  });
   mocks.loadPortfolio.mockResolvedValue({
     items: [item, {
       ...item,
@@ -143,6 +165,8 @@ describe("Managed Client Portfolio page", () => {
       "Managed Lead Attention", "Atlas Dental", "Open managed lead", "1 leads",
       "Managed Opportunity Attention", "Website growth proposal", "Open Opportunity",
       "1 opportunities", "Opportunity owner", "Opportunity stage",
+      "Won-Sale Onboarding Attention", "Won website agreement", "Sold Services confirmed",
+      "0 of 2 sold Services handed off",
     ]) expect(html).toContain(label);
     expect(html).not.toContain("No assigned managed Clients need attention");
     expect(html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
@@ -155,7 +179,9 @@ describe("Managed Client Portfolio page", () => {
     }));
     expect(html).toContain("Fictional Auto Group");
     expect(html).not.toContain("Review weekly website health</h3>");
+    expect(html).not.toContain("Won website agreement");
     expect(mocks.loadPortfolio).toHaveBeenCalledTimes(1);
+    expect(mocks.loadOnboardingPortfolio).toHaveBeenCalledWith(expect.anything());
   });
 
   it("claims healthy only for a complete evaluated nonempty relationship set", async () => {
@@ -169,6 +195,11 @@ describe("Managed Client Portfolio page", () => {
       evaluationComplete: true, resultsComplete: true,
     });
     mocks.loadOpportunityPortfolio.mockResolvedValueOnce({
+      items: [], evaluatedRelationshipCount: 1, evaluatedOpportunityCount: 0,
+      isApplicable: true, isTruncated: false,
+      evaluationComplete: true, resultsComplete: true,
+    });
+    mocks.loadOnboardingPortfolio.mockResolvedValueOnce({
       items: [], evaluatedRelationshipCount: 1, evaluatedOpportunityCount: 0,
       isApplicable: true, isTruncated: false,
       evaluationComplete: true, resultsComplete: true,
@@ -193,6 +224,44 @@ describe("Managed Client Portfolio page", () => {
     expect(html).not.toContain("private SQL detail");
   });
 
+  it("isolates a rejected onboarding source without hiding established evidence", async () => {
+    mocks.loadOnboardingPortfolio.mockRejectedValueOnce(
+      new Error("private SQL organization_id=secret"),
+    );
+    const html = renderToStaticMarkup(await ManagedPortfolioPage({
+      searchParams: Promise.resolve({}),
+    }));
+    for (const evidence of [
+      "Review weekly website health",
+      "Prepare monthly Service review",
+      "Atlas Dental",
+      "Website growth proposal",
+      "Portfolio results are incomplete",
+      "Won-Sale onboarding",
+      "Unavailable",
+      "Won-Sale onboarding attention is incomplete",
+    ]) expect(html).toContain(evidence);
+    expect(html).not.toContain("Portfolio results are unavailable");
+    expect(html).not.toContain("No assigned managed Clients need attention");
+    expect(html).not.toContain("Not applicable without a current delegated Sales assignment");
+    expect(html).not.toContain("No won sales require an onboarding decision or Service handoff");
+    expect(html).not.toMatch(/private SQL|organization_id=secret/i);
+  });
+
+  it.each([
+    ["Request", mocks.loadRequestPortfolio],
+    ["Lead", mocks.loadLeadPortfolio],
+    ["Opportunity", mocks.loadOpportunityPortfolio],
+  ])("keeps page-wide fail-closed behavior for an established %s source", async (_, loader) => {
+    loader.mockRejectedValueOnce(new Error("private SQL organization_id=secret"));
+    const html = renderToStaticMarkup(await ManagedPortfolioPage({
+      searchParams: Promise.resolve({}),
+    }));
+    expect(html).toContain("Portfolio results are unavailable");
+    expect(html).not.toContain("Review weekly website health");
+    expect(html).not.toMatch(/private SQL|organization_id=secret/i);
+  });
+
   it("makes Sales explicitly non-applicable without weakening other completeness", async () => {
     mocks.loadLeadPortfolio.mockResolvedValueOnce({
       items: [], evaluatedRelationshipCount: 0, evaluatedLeadCount: 0,
@@ -200,6 +269,11 @@ describe("Managed Client Portfolio page", () => {
       evaluationComplete: true, resultsComplete: true,
     });
     mocks.loadOpportunityPortfolio.mockResolvedValueOnce({
+      items: [], evaluatedRelationshipCount: 0, evaluatedOpportunityCount: 0,
+      isApplicable: false, isTruncated: false,
+      evaluationComplete: true, resultsComplete: true,
+    });
+    mocks.loadOnboardingPortfolio.mockResolvedValueOnce({
       items: [], evaluatedRelationshipCount: 0, evaluatedOpportunityCount: 0,
       isApplicable: false, isTruncated: false,
       evaluationComplete: true, resultsComplete: true,
@@ -221,5 +295,6 @@ describe("Managed Client Portfolio page", () => {
     expect(mocks.loadPortfolio).not.toHaveBeenCalled();
     expect(mocks.loadLeadPortfolio).not.toHaveBeenCalled();
     expect(mocks.loadOpportunityPortfolio).not.toHaveBeenCalled();
+    expect(mocks.loadOnboardingPortfolio).not.toHaveBeenCalled();
   });
 });

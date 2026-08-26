@@ -5,10 +5,12 @@ import { type FormEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   completeWonSaleServiceHandoffAction,
+  linkWonSaleToExistingClientServiceAction,
   recordWonSaleOnboardingDecisionAction,
 } from "@/app/won-sale-service-onboarding-actions";
 import type {
   WonSaleHandoffOption,
+  WonSaleExistingServiceLinkOption,
   WonSaleOnboardingFailure,
   WonSaleOnboardingStatus,
 } from "@/lib/won-sale-service-onboarding";
@@ -25,6 +27,7 @@ function failureMessage(code: WonSaleOnboardingFailure): string {
     WON_SALE_ONBOARDING_ALREADY_DECIDED: "An onboarding decision has already been recorded.",
     WON_SALE_ONBOARDING_DECISION_REQUIRED: "Record the sold-Service decision before handoff.",
     WON_SALE_SERVICE_HANDOFF_ALREADY_COMPLETE: "This Service handoff is already complete.",
+    WON_SALE_SERVICE_ALREADY_RESOLVED: "This sold Service has already been reconciled.",
     SERVICE_PLAYBOOK_ALREADY_APPLIED: "This Playbook is already active for the customer.",
     SERVICE_PLAYBOOK_FIRST_DUE_INVALID: "Choose an eligible first delivery date.",
     NOT_AUTHORIZED: "You no longer have access to this onboarding action.",
@@ -49,9 +52,11 @@ function blockerMessage(option: WonSaleHandoffOption): string | null {
 export function WonSaleServiceOnboarding({
   status,
   handoffOptions,
+  existingServiceLinkOptions,
 }: {
   status: WonSaleOnboardingStatus;
   handoffOptions: Record<string, WonSaleHandoffOption | null>;
+  existingServiceLinkOptions: Record<string, WonSaleExistingServiceLinkOption | null>;
 }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
@@ -151,6 +156,46 @@ export function WonSaleServiceOnboarding({
     }
   }
 
+  async function linkExistingService(
+    event: FormEvent<HTMLFormElement>,
+    serviceKey: string,
+    option: WonSaleExistingServiceLinkOption,
+  ) {
+    event.preventDefault();
+    if (locked.current || option.blockerCode !== null) return;
+    const data = new FormData(event.currentTarget);
+    const input = {
+      opportunityKey: status.opportunityKey,
+      serviceKey,
+      clientServiceKey: String(data.get("clientServiceKey") ?? ""),
+      expectedWonVersion: status.wonVersion,
+    };
+    const fingerprint = `existing-service:${JSON.stringify(input)}`;
+    locked.current = true;
+    setPending(true);
+    setMessage(`Reconciling ${option.serviceName} with the existing Service...`);
+    try {
+      const result = await linkWonSaleToExistingClientServiceAction({
+        ...input,
+        operationId: operationId(fingerprint),
+      });
+      if (!result.ok) {
+        setMessage(failureMessage(result.code));
+        return;
+      }
+      attempt.current = null;
+      setMessage(result.link.replayed
+        ? "The established existing-Service reconciliation was confirmed."
+        : `${option.serviceName} was linked to the Won sale without changing delivery.`);
+      router.refresh();
+    } catch {
+      setMessage("The existing-Service reconciliation could not be verified. Try again.");
+    } finally {
+      locked.current = false;
+      setPending(false);
+    }
+  }
+
   const confirmedServices = status.services.filter((service) => service.isConfirmedSold);
 
   return <section className="overflow-hidden rounded-3xl border border-cyan-200 bg-white shadow-sm">
@@ -188,6 +233,19 @@ export function WonSaleServiceOnboarding({
       const option = handoffOptions[service.serviceKey] ?? null;
       if (service.handoffCompleted) return <article key={service.serviceKey} className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5"><p className="text-xs font-black uppercase tracking-wide text-emerald-800">Handoff complete</p><h3 className="mt-2 text-lg font-black text-slate-950">{service.serviceName}</h3><p className="mt-2 text-sm text-emerald-900">Delivery was activated from the exact Won lineage and immutable Playbook application.</p></article>;
       if (!option) return <article key={service.serviceKey} className="rounded-2xl border border-amber-200 bg-amber-50 p-5"><h3 className="font-black text-slate-950">{service.serviceName}</h3><p className="mt-2 text-sm text-amber-950">An authorized Sales and Service Delivery owner must complete this handoff.</p></article>;
+      if (option.blockerCode === "service_already_current") {
+        const existing = existingServiceLinkOptions[service.serviceKey] ?? null;
+        if (!existing) return <article key={service.serviceKey} className="rounded-2xl border border-amber-200 bg-amber-50 p-5"><h3 className="font-black text-slate-950">{service.serviceName}</h3><p className="mt-2 text-sm text-amber-950">An authorized Sales and Service Delivery owner must reconcile this existing Service.</p></article>;
+        if (existing.blockerCode) return <article key={service.serviceKey} className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5"><h3 className="font-black text-slate-950">{service.serviceName}</h3><p className="mt-2 text-sm text-emerald-900">This sold Service has already been reconciled.</p></article>;
+        return <form key={service.serviceKey} className="rounded-2xl border border-amber-300 bg-amber-50 p-5" onSubmit={(event) => linkExistingService(event, service.serviceKey, existing)}>
+          <input type="hidden" name="clientServiceKey" value={existing.clientServiceKey} />
+          <p className="text-xs font-black uppercase tracking-wide text-amber-800">Existing active Service</p>
+          <h3 className="mt-2 text-lg font-black text-slate-950">{existing.serviceName}</h3>
+          <dl className="mt-3 grid gap-2 text-sm text-slate-700"><div><dt className="inline font-bold">Status: </dt><dd className="inline">Active</dd></div><div><dt className="inline font-bold">Primary owner: </dt><dd className="inline">{existing.primaryOwnerName}</dd></div><div><dt className="inline font-bold">Started: </dt><dd className="inline">{existing.startedOn}</dd></div></dl>
+          <p className="mt-4 text-sm font-bold text-amber-950">Confirming links the Won sale to this Service. It does not change the existing Playbook, owner, dates, obligations, Requests, or history.</p>
+          <button className="mt-5 rounded-xl bg-amber-800 px-4 py-2.5 text-sm font-black text-white disabled:opacity-50" disabled={!hydrated || pending}>{pending ? "Confirming..." : "Link sale to existing Service"}</button>
+        </form>;
+      }
       const blocker = blockerMessage(option);
       if (blocker) return <article key={service.serviceKey} className="rounded-2xl border border-amber-200 bg-amber-50 p-5"><h3 className="font-black text-slate-950">{service.serviceName}</h3><p className="mt-2 text-sm text-amber-950">{blocker}</p></article>;
       return <form key={service.serviceKey} className="rounded-2xl border border-cyan-200 p-5" onSubmit={(event) => completeHandoff(event, service.serviceKey, option)}>
