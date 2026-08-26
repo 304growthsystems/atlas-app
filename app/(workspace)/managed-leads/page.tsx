@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
+import { ManagedSalesFirstUsePanel } from "@/components/pipeline/managed-sales-first-use";
 import { ManagedLeadWorkspace } from "@/components/pipeline/managed-lead-workspace";
 import {
   loadGeneralSalesOpportunityOwners,
@@ -15,18 +16,21 @@ import {
   type ManagedLeadAssignee,
   type ManagedLeadSnapshot,
 } from "@/lib/managed-leads";
+import { loadManagedSalesFirstUse } from "@/lib/managed-sales-first-use";
 
 export default async function ManagedLeadsPage() {
   let snapshot: ManagedLeadSnapshot;
   let assignees: ManagedLeadAssignee[];
   let conversionOwners: GeneralSalesOpportunityOwner[];
   let conversionServices: GeneralSalesOpportunityServiceOption[];
+  let firstUse: Awaited<ReturnType<typeof loadManagedSalesFirstUse>>;
   try {
-    [snapshot, assignees, conversionOwners, conversionServices] = await Promise.all([
+    [snapshot, assignees, conversionOwners, conversionServices, firstUse] = await Promise.all([
       loadManagedLeads(),
       loadManagedLeadAssignees(),
       loadGeneralSalesOpportunityOwners(),
       loadGeneralSalesOpportunityServices(),
+      loadManagedSalesFirstUse(),
     ]);
   } catch {
     notFound();
@@ -41,6 +45,7 @@ export default async function ManagedLeadsPage() {
           <h1 className="mt-2 max-w-3xl text-3xl font-black tracking-tight sm:text-4xl">Every lead has an owner and a next step.</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-200">Capture safe contact context, preserve outreach evidence, and keep follow-up dates visible without mixing generic leads into Direct Mail Opportunities.</p>
         </header>
+        <ManagedSalesFirstUsePanel readiness={firstUse} />
         <ManagedLeadWorkspace snapshot={snapshot} assignees={assignees} conversionOwners={conversionOwners} conversionServices={conversionServices} />
       </PageContainer>
     </>

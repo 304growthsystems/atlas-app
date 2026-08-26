@@ -17,21 +17,25 @@ transcript or duplicate changelog.
 - Chromium baseline documentation: `43c1f0d docs: record complete Chromium baseline`.
 - Client Home milestone: `ce999a1 feat: add sales and onboarding to client home`.
 - Trusted intake milestone: `33fbadb feat: add trusted website lead intake`.
-- Current milestone: Sites Studio Sending and Outbox Contract V1, completed by the documentation
-  and machine-readable-vector commit containing this handoff.
-- Next milestone: Managed Sales First-Use V1.
+- Sites Studio contract milestone: `69d50be docs: define Sites Studio lead delivery contract`.
+- Current milestone: Managed Sales First-Use V1, completed by the implementation and documentation
+  commit containing this handoff.
+- Next milestone: implement the committed durable sender/outbox contract in a separately authorized
+  Sites Studio repository sprint.
 - Push status: no push is authorized by this sprint.
 
-The separate Sites Studio sender now has an exact V1 contract for raw-byte Ed25519 framing,
-provisioned source authority, payload bounds, response classes, at-least-once outbox delivery,
-retry/backoff, state transitions, privacy-safe diagnostics, and visible terminal failures. Four
-public-key-only vectors prove accepted, replayed, changed-conflict, and tampered-byte semantics.
-No Sites Studio code, private signing material, production source, or credential was added.
+Managed Sales First-Use now derives five readiness facts and a seven-milestone launch path from the
+current selected managed Client, exact delegated Sales assignment, trusted-source configuration,
+and accepted Lead-to-Service evidence. It stores no checklist state, performs no mutation, exposes
+no raw identifiers or contact content, and routes only to the local Lead form or actor-bound opaque
+Lead and Opportunity destinations. No-onboarding and fully resolved existing-Service decisions are
+truthful completed outcomes.
 
-The exact parent passed the full 169-file/3,812-test application baseline, all 79 pgTAP files with
-6,646 assertions, all 13 concurrency commands, production build, audit, and Chromium 23/23. Contract
-validation passed all four vectors plus focused Atlas HTTP 21/21, JSON parsing, secret review, and
-`git diff --check`.
+Validation passed 171 Vitest files with 3,830 tests, all 80 pgTAP files with 6,668 assertions, all 13
+concurrency commands, ESLint, standalone TypeScript, production build, zero-vulnerability audit,
+three clean database resets, and complete Chromium 23/23 in 7.6 minutes. The managed-service journey
+proved 0/7 through 7/7, and the final Auth/database/Storage residue query returned
+`0|0|0|0|0|0`.
 
 - Active branch: `feature/sales-visibility-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.

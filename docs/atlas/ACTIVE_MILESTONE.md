@@ -1,49 +1,57 @@
-# Active Milestone: Sites Studio Sending and Outbox Contract V1
+# Active Milestone: Managed Sales First-Use V1
 
 Status: completed by the implementation and documentation commit containing this record.
 
 ## Objective
 
-Define the exact sender, signing, retry, privacy, and operator-visibility contract that a later Sites
-Studio sprint can implement against the accepted Atlas website Lead intake boundary without coupling
-repositories, databases, deployments, credentials, or tenant authority.
+Give an authorized operator one truthful launch path from current delegated Sales readiness through
+the first accepted Lead-to-Service outcome. Derive every milestone from authoritative configuration
+and workflow evidence without creating sample records, duplicating checklist state, or weakening the
+existing command boundaries.
 
-## Contract
+## Capability
 
-The V1 contract fixes the endpoint, method, exact content type, Ed25519 headers and raw-byte framing,
-timestamp and occurrence windows, strict payload bounds, source provisioning assumptions, response
-taxonomy, and safe logging rules. It defines an at-least-once durable outbox whose source-scoped
-submission identity and body remain stable while each retry receives a fresh timestamp and detached
-signature. Only accepted and exact-replay responses deliver; conflicts and permanent defects require
-visible operator action; ambiguous and retriable failures preserve the same identity.
+The managed Lead workspace now presents coarse readiness for Sales scope, an eligible owner, manual
+Lead intake, trusted website intake provisioning, and later Service Delivery authority. A seven-step
+evidence path covers Lead receipt, first contact, qualification, conversion, Won Client linkage,
+onboarding decision, and Service handoff. Each next action uses either the local Lead form or a
+current actor-bound opaque Lead or Opportunity destination.
 
-Machine-readable public-key-only vectors cover accepted delivery, exact replay, a validly signed
-changed replay, and one-byte tampering. No private key, private seed, credential, endpoint base URL,
-or production source is committed. Sites Studio remains a separate unmodified product.
+PostgreSQL resolves the authenticated user's exact selected managed Client and current Sales
+assignment. Salespeople see only their assigned lineage; managers and administrators see the
+relationship-scoped path. The projection is read-only, returns no raw identifier or sensitive
+contact content, and revalidates trusted-source routing without exposing source configuration.
+No-onboarding and fully resolved existing-Service decisions count as honest not-applicable handoff
+outcomes rather than missing work.
 
 ## Acceptance
 
-All four machine-readable vectors passed independent Node Ed25519, body-hash, signed-message-hash,
-JSON, and tamper verification. The committed Atlas HTTP boundary remained green under its focused
-21/21 Vitest suite.
+Focused application coverage proves strict response parsing, monotonic milestone semantics,
+actor-safe destination shape, safe page failure coarsening, blocker presentation, and complete-state
+behavior. pgTAP proves direct and delegated roles, assignment isolation, revocation, relationship and
+scope denial, trusted-source readiness, read-only operation, no-onboarding and existing-Service
+resolution, and raw-identifier absence. The managed-service Chromium journey proves every progress
+state from 0/7 through 7/7 using the real workflow and bounded cleanup.
 
 ## Validation
 
-The exact parent milestone passed 169 Vitest files with 3,812 tests, ESLint, standalone TypeScript,
-production build, `npm audit` with zero vulnerabilities, clean local Supabase reset, all 79 pgTAP
-files with 6,646 assertions, all 13 concurrency commands, and complete Chromium 23/23. This
-documentation-only milestone additionally passed vector verification, focused HTTP 21/21, JSON
-parsing, secret review, and `git diff --check`.
+Validation passed 171 Vitest files with 3,830 tests, ESLint, standalone TypeScript, production build,
+`npm audit` with zero vulnerabilities, three clean local Supabase resets, all 80 pgTAP files with 6,668
+assertions, all 13 concurrency commands, and complete Chromium 23/23 in 7.6 minutes. The final
+fixture-scoped Auth, Profile, Organization, Membership, relationship, and Storage residue query was
+`0|0|0|0|0|0`; `git diff --check` also passed before documentation updates.
 
 ## Remaining Risks
 
-Sites Studio has not yet implemented the contract. Its later sprint must prove transactional form
-and outbox persistence, secret-backed signing, worker leasing, retry recovery, receipt persistence,
-privacy-safe operational views, and terminal-failure remediation. Production source provisioning,
-key exchange/rotation, abuse controls, and deployment monitoring remain operational work.
+First-use contact and qualification milestones describe the first visible relationship evidence,
+not a durable per-Lead funnel cohort; exact lineage begins at conversion and continues through Client,
+onboarding, and handoff. This is deliberate launch guidance rather than reporting or operational
+attention. Sites Studio has not implemented its committed sending/outbox contract, and production
+source provisioning, key rotation, abuse controls, deployment, and monitoring remain separate work.
 
 ## Next
 
-Implement Managed Sales First-Use V1 from authoritative Sales and trusted-intake readiness evidence.
-Guide an authorized operator through real setup and first-use milestones with safe blockers and
-focused destinations; do not create fictional business records, quotas, pricing, or methodology.
+In a separately authorized Sites Studio repository milestone, implement the committed durable outbox
+contract with transactional submission persistence, secret-backed signing, leased delivery, stable
+replay identity, safe operator remediation, and zero credential material in source control. Keep
+Atlas tenant/routing authority platform-provisioned and unchanged.

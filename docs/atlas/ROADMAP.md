@@ -131,13 +131,16 @@
 - Sites Studio Sending and Outbox Contract V1 with exact sender framing, public-only verification
   vectors, at-least-once delivery states, bounded retry/backoff, privacy-safe operations, and explicit
   terminal-failure visibility without claiming cross-product implementation.
+- Managed Sales First-Use V1 with selected-managed-Client authority, coarse configuration readiness,
+  seven evidence-derived launch milestones, actor-bound focused destinations, explicit later-scope
+  blockers, truthful not-applicable outcomes, and no persisted checklist or synthetic business state.
 
 ## Recommended next
 
-Sites Studio Sending and Outbox Contract V1 is complete. Next, add Managed Sales First-Use V1 from
-authoritative configuration and workflow evidence. Guide authorized operators through Sales scope,
-eligible routing, intake readiness, first Lead, first contact, qualification, conversion, Client
-linkage, onboarding decision, and Service handoff without creating speculative business state.
+Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
+milestone to implement the committed sending/outbox contract with transactional persistence,
+secret-backed signing, leased retries, stable submission identity, safe terminal-failure remediation,
+and no Atlas database or tenant-authority coupling.
 
 Managed Lead Intake and Follow-Up V1 is complete behind explicit delegated Sales authority. Sites
 Studio integration is parked because the separate product currently forbids Core coupling and has

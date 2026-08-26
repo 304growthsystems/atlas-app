@@ -1013,6 +1013,13 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await operatorPage.goto("/managed-leads");
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Lead Intake and Follow-Up" }))
       .toBeVisible();
+    const salesLaunch = operatorPage.locator("section").filter({
+      has: operatorPage.getByRole("heading", { name: "Start with the next true step" }),
+    });
+    await expect(salesLaunch).toContainText("0 of 7");
+    await expect(salesLaunch).toContainText("Add the first Lead");
+    await expect(salesLaunch).toContainText("Website intake awaits platform provisioning");
+    await expect(salesLaunch).toContainText("Service Delivery scope active");
     await operatorPage.getByLabel("Business name").fill(LEAD_BUSINESS_NAME);
     await operatorPage.getByLabel("Contact name").fill("Jordan Referral");
     await operatorPage.getByLabel("Email").fill("jordan.referral@example.test");
@@ -1025,6 +1032,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
       .fill("Requested a continuity consultation through the managed website form.");
     await operatorPage.getByRole("button", { name: "Add lead" }).click();
     await expect(operatorPage.getByRole("status")).toContainText("Lead added.");
+    await expect(salesLaunch).toContainText("Record the first contact");
     let leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
     await expect(leadCard).toBeVisible();
     await expect(leadCard).toContainText("due today");
@@ -1042,6 +1050,8 @@ test("provisions, delegates, operates, and revokes one managed client without au
         and business_name='${LEAD_BUSINESS_NAME}';
     `)).toBe("follow_up|2");
     await operatorPage.reload();
+    await expect(salesLaunch).toContainText("2 of 7");
+    await expect(salesLaunch).toContainText("Qualify the first Lead");
     leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
     await expect(leadCard).toContainText("follow up", { ignoreCase: true });
 
@@ -1059,6 +1069,8 @@ test("provisions, delegates, operates, and revokes one managed client without au
         and business_name='${LEAD_BUSINESS_NAME}';
     `)).toBe("qualified|3");
     await operatorPage.reload();
+    await expect(salesLaunch).toContainText("3 of 7");
+    await expect(salesLaunch).toContainText("Convert the first qualified Lead");
     leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
     await expect(leadCard).toContainText("qualified");
 
@@ -1072,6 +1084,8 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await leadCard.getByRole("button", { name: "Convert to Opportunity" }).click();
     await expect(leadCard.getByText("Lead converted.", { exact: true })).toBeVisible();
     await expect(leadCard).toContainText("converted");
+    await expect(salesLaunch).toContainText("4 of 7");
+    await expect(salesLaunch).toContainText("Advance the first Opportunity");
     await expect(leadCard.getByRole("button", { name: "Record contact attempt" })).toHaveCount(0);
     await expect(leadCard.getByRole("link", { name: "Open Sales Opportunities" })).toBeVisible();
 
@@ -1185,6 +1199,11 @@ test("provisions, delegates, operates, and revokes one managed client without au
       "Service interests are suggestions only.",
       { exact: false },
     )).toBeVisible();
+    const convertedOpportunityUrl = operatorPage.url();
+    await operatorPage.goto("/managed-leads");
+    await expect(salesLaunch).toContainText("5 of 7");
+    await expect(salesLaunch).toContainText("Record the first onboarding decision");
+    await operatorPage.goto(convertedOpportunityUrl);
     await operatorPage.getByRole("checkbox", { name: new RegExp(SERVICE_NAME) }).check();
     await useNextOperationId(operatorPage, SOLD_SERVICES_DECISION_OPERATION_ID);
     await operatorPage.getByRole("button", { name: "Record sold Services" })
@@ -1198,6 +1217,10 @@ test("provisions, delegates, operates, and revokes one managed client without au
       where decision.organization_id='${MANAGED_CLIENT.id}'::uuid
         and opportunity.title='${LEAD_BUSINESS_NAME}';
     `)).toBe("services_confirmed|1");
+    await operatorPage.goto("/managed-leads");
+    await expect(salesLaunch).toContainText("6 of 7");
+    await expect(salesLaunch).toContainText("Complete the first Service handoff");
+    await operatorPage.goto(convertedOpportunityUrl);
     await operatorPage.reload();
     await expect(operatorPage.getByRole("heading", { name: SERVICE_NAME })).toBeVisible();
     await expect(operatorPage.getByText("Continuity Handoff Standard", { exact: false }))
@@ -1225,6 +1248,10 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await operatorPage.reload();
     await expect(operatorPage.getByText("Handoff complete")).toBeVisible();
     expect(await operatorPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
+    await operatorPage.goto("/managed-leads");
+    await expect(salesLaunch).toContainText("7 of 7");
+    await expect(salesLaunch).toContainText("Managed Sales is in motion");
+    await expect(salesLaunch.getByText("Open Opportunity")).toHaveCount(0);
 
     expect(runSql(`
       select lead.stage::text || '|' ||

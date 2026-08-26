@@ -679,3 +679,28 @@ contact content, exact bodies, signing material, integration headers, internal i
 database details. Sites Studio still owns consent presentation, CAPTCHA, abuse prevention, source
 throttling, secret custody, worker leasing, backoff, and delivery operations; this contract does not
 claim those capabilities are implemented.
+
+## 2026-08-26: Managed Sales first-use is a read-only evidence path
+
+Managed Sales launch guidance resolves the authenticated user's current selected managed Client and
+exact active Sales assignment in PostgreSQL. Salespeople receive only their assigned Lead and
+Opportunity lineage; Sales Managers and Administrators receive relationship-scoped evidence. The
+projection stores no checklist, creates no Lead or other business record, and cannot substitute for
+the existing mutation, replay, stale-version, pending-lock, or error-redaction contracts.
+
+Readiness is deliberately coarse: current Sales scope, an eligible owner, manual intake capability,
+trusted website source provisioning, and whether Service Delivery scope is present for later work.
+Trusted-source readiness revalidates source, relationship, assignment, memberships, Profile, and
+scope but returns no source key, routing identifier, contact payload, or configuration detail.
+
+The seven launch milestones use accepted Lead receipt, contact, qualification, exact conversion,
+Won Client linkage, explicit onboarding decision, and handoff evidence. A no-onboarding decision or
+a confirmed sold Service fully resolved to an existing active Client Service makes handoff honestly
+not applicable and completes the path. Missing Service Delivery scope remains a visible future
+blocker rather than granting authority or falsely marking the source unavailable.
+
+Destinations are limited to the in-page Lead intake form and current actor-bound opaque Lead or
+Opportunity keys. The application validates the exact response shape, monotonic milestone ordering,
+step-to-destination consistency, handoff/decision consistency, and complete-state null destinations.
+Any rejected, malformed, stale-authority, or unavailable projection fails closed at the existing
+coarsened not-found route boundary.
