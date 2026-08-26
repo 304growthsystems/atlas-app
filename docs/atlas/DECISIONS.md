@@ -530,3 +530,24 @@ PostgreSQL stage, version, linkage, and side-effect postconditions before reacqu
 locators. This avoids treating transient client-local Server Action messages as authority while
 still exercising the actual browser forms. Fixture cleanup is restricted to fixed fictional IDs,
 names, and exact lineage and verifies zero residue after both failed and successful runs.
+
+## 2026-08-25: Post-Won Service onboarding requires two explicit decisions
+
+A Won Opportunity does not activate delivery. Service interests are suggestions only, so the
+operator must record one immutable `no_onboarding` or `services_confirmed` decision. Confirmed
+Services are explicit same-Organization active selections with snapshot evidence. The decision
+creates no Client Service, obligation, Request, Task, billing, Direct Mail, Artwork, or production
+state. A complete `no_onboarding` decision is a healthy terminal outcome, not missing work.
+
+Each confirmed Service then requires a separate handoff with current Sales and Service Delivery
+authority, an active Playbook version, an eligible Owner or Administrator, and a valid Client-local
+first date. The command derives the Client only from immutable Won linkage, composes the accepted
+Playbook application, and stores exact Opportunity, decision, Service, Playbook, application, and
+Client Service lineage. Exact replay returns the established result; changed replay, stale versions,
+scope revocation, duplicate handoff, and existing-current-Service conflicts fail without loser
+evidence or partial operational residue.
+
+Machine-generated `atlas.playbook` Request source references use deterministic chunked SHA-256
+lineage. Operation fingerprints retain their established 64-character digest, while source
+references cannot contain a long numeric run that the user-text sensitive-data guard could mistake
+for a payment-card number. User-authored Request validation and safe error redaction are unchanged.

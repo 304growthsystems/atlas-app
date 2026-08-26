@@ -110,6 +110,9 @@
 - Won Opportunity Client Linkage V1 with explicit existing/new Client resolution, bounded
   deterministic duplicate warnings, exact Lead-to-Opportunity-to-Client lineage, atomic terminal
   Won evidence, generic-bypass prevention, and replay/concurrency safety.
+- Guided Won-Sale Service Onboarding Handoff V1 with an immutable explicit sold-Service or
+  no-onboarding decision, suggestion-only Service interests, dual Sales and Service Delivery
+  authority, exact Playbook-to-Client-Service lineage, and no decision-time operational side effects.
 
 ## Recommended next
 
@@ -157,6 +160,11 @@ Won linkage and preserving the existing explicit Playbook activation safeguards.
 Complete Won Opportunity Client Linkage Acceptance is also complete. One real Chromium journey now
 proves the full Managed Lead-to-Won chain plus both explicit Client choices, authoritative lineage,
 absence of unintended operational state, safe browser projection, and verified fixture cleanup.
+
+Guided Won-Sale Service Onboarding Handoff V1 is complete. Next, surface its authoritative managed
+onboarding portfolio and Client 360 lineage projections with explicit complete-window semantics and
+opaque exact destinations. Do not infer onboarding from Service interests, auto-apply a Playbook,
+or treat incomplete evaluation as healthy.
 
 ## Later, not implied by the active milestone
 

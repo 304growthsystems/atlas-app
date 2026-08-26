@@ -10,17 +10,18 @@ transcript or duplicate changelog.
 - Sprint baseline: `212bce7c4453cfc0865800b33ed4b60cb25d64aa`.
 - Acceptance repair: `de6c9fd fix: restore complete Chromium acceptance`.
 - Won Opportunity Client Linkage V1: `8cbe86b feat: link won opportunities to clients`.
-- Current milestone: complete Won Opportunity Client linkage browser acceptance, completed by the
-  commit containing this handoff.
-- Next milestone: Guided Won-Sale Service Onboarding Handoff V1.
+- Won Opportunity linkage acceptance: `8620ed8 test: complete won opportunity linkage acceptance`.
+- Current milestone: Guided Won-Sale Service Onboarding Handoff V1, completed by the commit
+  containing this handoff.
+- Next milestone: surface managed onboarding attention and Client 360 sales-to-Service lineage.
 - Push status: no push is authorized by this sprint.
 
-The complete managed-service Chromium journey now proves Managed Lead assignment, distinct first
-contact and follow-up evidence, qualification, explicit conversion, Proposal and Decision stages,
-deterministic duplicate warning, explicit separate-Client creation, explicit existing-Client
-selection, terminal Won history, exact Lead-to-Opportunity-to-Client lineage, safe markup, unchanged
-operational Service evidence, no Direct Mail/Artwork/production/billing state, and zero fixture
-residue. The focused journey passes in 1.6 minutes with TypeScript and focused ESLint clean.
+The complete managed-service Chromium journey now continues from exact Won Client linkage through
+an explicit sold-Service decision and atomic Playbook handoff, then proves an independent explicit
+no-onboarding outcome. PostgreSQL preserves exact Opportunity-to-Client-to-Service lineage, current
+dual-scope authority, immutable replay evidence, and zero decision-time operational side effects.
+All 19 Chromium journeys pass, and independent cleanup verification reports zero namespaced Auth,
+Organization, onboarding-operation, or Storage residue.
 
 - Active branch: `feature/client-collaboration-and-sales` in the dedicated
   `atlas-managed-service-platform` worktree.
@@ -76,18 +77,17 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 
 ## Remaining contract work
 
-Won Opportunity Client Linkage V1 now makes the customer decision explicit and atomic. The focused
-Opportunity workspace shows current linkage, bounded deterministic duplicate warnings, all safely
-selectable active Clients, a separate-Client path, and cancel/investigate. PostgreSQL prevents the
-generic stage command from reaching Won, rechecks warnings and authority under lock, and records
-immutable exact linkage evidence. Delegated new-Client creation additionally requires current
-Client Core authority; existing-Client linkage requires Sales authority only. No Service, billing,
-Direct Mail, Artwork, or production state is created.
+Guided Won-Sale Service Onboarding Handoff V1 is complete. A Won Opportunity records one immutable
+explicit sold-Service or no-onboarding decision; Service interests remain suggestions. Confirmed
+Services hand off one at a time through current Sales and Service Delivery authority, active
+Playbook and owner choices, and a Client-local first date. The Client cannot be browser-substituted,
+and decision recording alone creates no operational, billing, Direct Mail, Artwork, or production
+state. Exact replay, changed replay, stale version, revocation, duplicate handoff, and concurrency
+postconditions are database-owned.
 
-The next milestone must add an immutable sold-Service or no-onboarding decision after Won, then
-compose the accepted Playbook application transaction without allowing browser-selected Client
-substitution. Historical Won Opportunities remain decision-required; they must not be silently
-backfilled as no-onboarding-required.
+The next milestone should expose the existing managed onboarding portfolio and Client 360 lineage
+read models. V1 still needs an explicit correction/supersession policy and an existing-current-
+Client-Service reconciliation path; do not simulate either in browser state.
 
 Managed Lead Detail and Attempt Timeline V1 provides one exact actor-bound detail route from both
 the managed lead queue and provider Portfolio. PostgreSQL revalidates selected Organization and

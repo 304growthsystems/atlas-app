@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { GeneralSalesOpportunityDetailWorkspace } from "@/components/pipeline/general-sales-opportunity-detail";
+import { WonSaleServiceOnboarding } from "@/components/pipeline/won-sale-service-onboarding";
 import {
   loadGeneralSalesOpportunityDetail,
   loadGeneralSalesOpportunityClients,
@@ -11,6 +12,11 @@ import {
   loadGeneralSalesWonClientReview,
 } from "@/lib/general-sales-opportunities";
 import { isManagedSalesOpportunityPortfolioItemKey } from "@/lib/managed-sales-opportunity-portfolio";
+import {
+  loadWonSaleHandoffOption,
+  loadWonSaleOnboardingStatus,
+  type WonSaleHandoffOption,
+} from "@/lib/won-sale-service-onboarding";
 
 export default async function GeneralSalesOpportunityDetailPage({
   params,
@@ -32,5 +38,29 @@ export default async function GeneralSalesOpportunityDetailPage({
     notFound();
   }
   const [detail, clients, owners, services, wonClientReview] = result;
-  return <><ApplicationHeader eyebrow="Sales operations" title="Focused Opportunity" /><PageContainer><GeneralSalesOpportunityDetailWorkspace detail={detail} clients={clients} owners={owners} services={services} wonClientReview={wonClientReview} /></PageContainer></>;
+  let onboarding = null;
+  let handoffOptions: Record<string, WonSaleHandoffOption | null> = {};
+  if (detail.stage === "won") {
+    try {
+      onboarding = await loadWonSaleOnboardingStatus(opportunityKey);
+      const pendingServices = onboarding.services.filter(
+        (service) => service.isConfirmedSold && !service.handoffCompleted,
+      );
+      handoffOptions = Object.fromEntries(await Promise.all(pendingServices.map(
+        async (service) => {
+          try {
+            return [service.serviceKey, await loadWonSaleHandoffOption(
+              opportunityKey,
+              service.serviceKey,
+            )] as const;
+          } catch {
+            return [service.serviceKey, null] as const;
+          }
+        },
+      )));
+    } catch {
+      notFound();
+    }
+  }
+  return <><ApplicationHeader eyebrow="Sales operations" title="Focused Opportunity" /><PageContainer><div className="space-y-6"><GeneralSalesOpportunityDetailWorkspace detail={detail} clients={clients} owners={owners} services={services} wonClientReview={wonClientReview} />{onboarding ? <WonSaleServiceOnboarding status={onboarding} handoffOptions={handoffOptions} /> : null}</div></PageContainer></>;
 }

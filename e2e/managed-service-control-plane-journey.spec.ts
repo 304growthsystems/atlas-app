@@ -49,6 +49,12 @@ const SERVICE_NAME = "Continuity Operations Review";
 const CLIENT_SERVICE_ID = "fd510000-0000-4000-8000-000000000001";
 const SERVICE_OBLIGATION_ID = "fd520000-0000-4000-8000-000000000001";
 const SERVICE_OCCURRENCE_ID = "fd530000-0000-4000-8000-000000000001";
+const HANDOFF_PLAYBOOK_ID = "fd540000-0000-4000-8000-000000000001";
+const HANDOFF_PLAYBOOK_VERSION_ID = "fd550000-0000-4000-8000-000000000001";
+const HANDOFF_TEMPLATE_ID = "fd560000-0000-4000-8000-000000000001";
+const SOLD_SERVICES_DECISION_OPERATION_ID = "fd570000-0000-4000-8000-000000000001";
+const SERVICE_HANDOFF_OPERATION_ID = "fd580000-0000-4000-8000-000000000001";
+const NO_ONBOARDING_DECISION_OPERATION_ID = "fd590000-0000-4000-8000-000000000001";
 const PROVISION_OPERATION_ID = "fd600000-0000-4000-8000-000000000001";
 const FORGED_CLIENT_ID = "fd400000-0000-4000-8000-000000000099";
 const REPORT_SUMMARY = "304 reviewed the scheduled continuity work and confirmed the current follow-up.";
@@ -80,6 +86,15 @@ function runSql(sql: string): string {
     throw new Error(`Managed-service browser fixture failed: ${result.stderr || result.stdout}`);
   }
   return result.stdout.trim();
+}
+
+async function useNextOperationId(page: Page, operationId: string): Promise<void> {
+  await page.evaluate((fixedOperationId) => {
+    Object.defineProperty(Crypto.prototype, "randomUUID", {
+      configurable: true,
+      value: () => fixedOperationId,
+    });
+  }, operationId);
 }
 
 function clientLocalDate(offset: number): string {
@@ -118,6 +133,22 @@ function verifyFixtureIdsAreAvailable(): void {
          where id='${SERVICE_OBLIGATION_ID}'::uuid)
       + (select count(*) from public.service_obligation_occurrences
          where id='${SERVICE_OCCURRENCE_ID}'::uuid)
+      + (select count(*) from public.service_delivery_playbooks
+         where id='${HANDOFF_PLAYBOOK_ID}'::uuid)
+      + (select count(*) from public.service_delivery_playbook_versions
+         where id='${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid)
+      + (select count(*) from public.service_delivery_playbook_obligation_templates
+         where id='${HANDOFF_TEMPLATE_ID}'::uuid)
+      + (select count(*) from public.won_sale_onboarding_operations
+         where operation_id in (
+           '${SOLD_SERVICES_DECISION_OPERATION_ID}'::uuid,
+           '${SERVICE_HANDOFF_OPERATION_ID}'::uuid,
+           '${NO_ONBOARDING_DECISION_OPERATION_ID}'::uuid
+         ))
+      + (select count(*) from public.service_delivery_playbook_operations
+         where operation_id=public.won_sale_onboarding_child_operation_id(
+           '${SERVICE_HANDOFF_OPERATION_ID}'::uuid, 'playbook:apply'
+         ))
       + (select count(*) from public.managed_service_control_operations
          where operation_id='${PROVISION_OPERATION_ID}'::uuid);
   `);
@@ -130,6 +161,41 @@ function cleanupFixture(): void {
   runSql(`
     begin;
     set local session_replication_role=replica;
+    create temporary table atlas_handoff_opportunity_ids(id uuid primary key) on commit drop;
+    insert into atlas_handoff_opportunity_ids(id)
+    select distinct operation.opportunity_id
+    from public.won_sale_onboarding_operations as operation
+    where operation.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and operation.operation_id in (
+        '${SOLD_SERVICES_DECISION_OPERATION_ID}'::uuid,
+        '${SERVICE_HANDOFF_OPERATION_ID}'::uuid,
+        '${NO_ONBOARDING_DECISION_OPERATION_ID}'::uuid
+      );
+    create temporary table atlas_handoff_applications(
+      id uuid primary key,
+      client_service_id uuid not null
+    ) on commit drop;
+    insert into atlas_handoff_applications(id, client_service_id)
+    select application.id, application.client_service_id
+    from public.service_delivery_playbook_operations as operation
+    join public.service_delivery_playbook_events as event
+      on event.organization_id=operation.organization_id
+      and event.id=operation.event_id
+    join public.service_delivery_playbook_applications as application
+      on application.organization_id=event.organization_id
+      and application.id=event.application_id
+    where operation.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and operation.operation_id=public.won_sale_onboarding_child_operation_id(
+        '${SERVICE_HANDOFF_OPERATION_ID}'::uuid, 'playbook:apply'
+      );
+    create temporary table atlas_handoff_obligation_ids(id uuid primary key) on commit drop;
+    insert into atlas_handoff_obligation_ids(id)
+    select application_obligation.service_obligation_id
+    from public.service_delivery_playbook_application_obligations as application_obligation
+    where application_obligation.organization_id='${MANAGED_CLIENT.id}'::uuid
+      and application_obligation.application_id in (
+        select id from atlas_handoff_applications
+      );
     update public.profiles
     set active_organization_id=null,
         active_managed_service_assignment_id=null
@@ -147,6 +213,25 @@ function cleanupFixture(): void {
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.managed_lead_conversion_events
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.won_sale_onboarding_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and operation_id in (
+        '${SOLD_SERVICES_DECISION_OPERATION_ID}'::uuid,
+        '${SERVICE_HANDOFF_OPERATION_ID}'::uuid,
+        '${NO_ONBOARDING_DECISION_OPERATION_ID}'::uuid
+      );
+    delete from public.won_sale_onboarding_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and opportunity_id in (select id from atlas_handoff_opportunity_ids);
+    delete from public.won_sale_service_handoffs
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and opportunity_id in (select id from atlas_handoff_opportunity_ids);
+    delete from public.won_sale_onboarding_decision_services
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and opportunity_id in (select id from atlas_handoff_opportunity_ids);
+    delete from public.won_sale_onboarding_decisions
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and opportunity_id in (select id from atlas_handoff_opportunity_ids);
     delete from public.general_sales_opportunity_operations
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.general_sales_won_client_linkages as linkage
@@ -203,6 +288,54 @@ function cleanupFixture(): void {
     where occurrence_id='${SERVICE_OCCURRENCE_ID}'::uuid;
     delete from public.service_obligation_occurrences
     where id='${SERVICE_OCCURRENCE_ID}'::uuid;
+    delete from public.service_delivery_playbook_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and operation_id=public.won_sale_onboarding_child_operation_id(
+        '${SERVICE_HANDOFF_OPERATION_ID}'::uuid, 'playbook:apply'
+      );
+    delete from public.service_delivery_playbook_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and application_id in (select id from atlas_handoff_applications);
+    delete from public.service_delivery_playbook_application_obligations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and application_id in (select id from atlas_handoff_applications);
+    delete from public.service_delivery_playbook_application_requests
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and application_id in (select id from atlas_handoff_applications);
+    delete from public.service_delivery_playbook_applications
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and id in (select id from atlas_handoff_applications);
+    delete from public.service_obligation_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and service_obligation_id in (select id from atlas_handoff_obligation_ids);
+    delete from public.service_obligation_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and service_obligation_id in (select id from atlas_handoff_obligation_ids);
+    delete from public.service_obligations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and id in (select id from atlas_handoff_obligation_ids);
+    delete from public.client_service_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and client_service_id in (
+        select client_service_id from atlas_handoff_applications
+      );
+    delete from public.client_service_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and client_service_id in (
+        select client_service_id from atlas_handoff_applications
+      );
+    delete from public.client_services
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and id in (select client_service_id from atlas_handoff_applications);
+    delete from public.service_delivery_playbook_obligation_templates
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and id='${HANDOFF_TEMPLATE_ID}'::uuid;
+    delete from public.service_delivery_playbook_versions
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and id='${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid;
+    delete from public.service_delivery_playbooks
+    where organization_id='${MANAGED_CLIENT.id}'::uuid
+      and id='${HANDOFF_PLAYBOOK_ID}'::uuid;
     delete from public.service_obligation_events
     where service_obligation_id='${SERVICE_OBLIGATION_ID}'::uuid;
     delete from public.service_obligations
@@ -336,6 +469,37 @@ function cleanupFixture(): void {
       ) or exists (
         select 1 from public.general_sales_won_client_linkages
         where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.won_sale_onboarding_operations
+        where operation_id in (
+          '${SOLD_SERVICES_DECISION_OPERATION_ID}'::uuid,
+          '${SERVICE_HANDOFF_OPERATION_ID}'::uuid,
+          '${NO_ONBOARDING_DECISION_OPERATION_ID}'::uuid
+        )
+      ) or exists (
+        select 1 from public.won_sale_onboarding_decisions as decision
+        join public.general_sales_opportunities as opportunity
+          on opportunity.organization_id=decision.organization_id
+          and opportunity.id=decision.opportunity_id
+        where decision.organization_id='${MANAGED_CLIENT.id}'::uuid
+          and opportunity.title in ('${LEAD_BUSINESS_NAME}', '${EXISTING_CLIENT_OPPORTUNITY}')
+      ) or exists (
+        select 1 from public.service_delivery_playbooks
+        where id='${HANDOFF_PLAYBOOK_ID}'::uuid
+      ) or exists (
+        select 1 from public.service_delivery_playbook_versions
+        where id='${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid
+      ) or exists (
+        select 1 from public.service_delivery_playbook_applications
+        where playbook_version_id='${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid
+      ) or exists (
+        select 1 from public.client_services as client_service
+        join public.clients as client
+          on client.organization_id=client_service.organization_id
+          and client.id=client_service.client_id
+        where client_service.organization_id='${MANAGED_CLIENT.id}'::uuid
+          and client_service.service_definition_id='${SERVICE_DEFINITION_ID}'::uuid
+          and client.name='${NEW_CLIENT_NAME}'
       ) or exists (
         select 1 from public.managed_leads
         where organization_id='${MANAGED_CLIENT.id}'::uuid
@@ -478,6 +642,37 @@ function setupFixture(): void {
       'continuity_operations_review', '${SERVICE_NAME}',
       'Fictional recurring operational review for browser acceptance.', 'active'
     );
+    insert into public.service_delivery_playbooks(
+      id, organization_id, service_definition_id, created_by_membership_id
+    ) values (
+      '${HANDOFF_PLAYBOOK_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
+      '${SERVICE_DEFINITION_ID}'::uuid, '${MANAGED_CLIENT.membershipId}'::uuid
+    );
+    insert into public.service_delivery_playbook_versions(
+      id, organization_id, playbook_id, version_number, state, revision,
+      name, created_by_membership_id
+    ) values (
+      '${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
+      '${HANDOFF_PLAYBOOK_ID}'::uuid, 1, 'draft', 1,
+      'Continuity Handoff Standard', '${MANAGED_CLIENT.membershipId}'::uuid
+    );
+    select pg_catalog.set_config('atlas.service_playbook_mutation','allowed',true);
+    insert into public.service_delivery_playbook_obligation_templates(
+      id, organization_id, playbook_version_id, family_code, title,
+      schedule_type, first_due_offset_days, completion_evidence_required,
+      responsible_role, display_order
+    ) values (
+      '${HANDOFF_TEMPLATE_ID}'::uuid, '${MANAGED_CLIENT.id}'::uuid,
+      '${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid, 'sale_kickoff',
+      'Complete sold Service kickoff', 'one_time', 0, true, 'owner', 1
+    );
+    update public.service_delivery_playbook_versions
+    set state='active', revision=2,
+        activated_by_membership_id='${MANAGED_CLIENT.membershipId}'::uuid,
+        activated_at=pg_catalog.clock_timestamp(),
+        updated_at=pg_catalog.clock_timestamp()
+    where id='${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid;
+    select pg_catalog.set_config('atlas.service_playbook_mutation','',true);
     insert into public.client_services(
       id, organization_id, client_id, service_definition_id, status,
       primary_owner_membership_id, started_on
@@ -932,6 +1127,52 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await operatorPage.reload();
     await expect(operatorPage.getByText("Won", { exact: true }).first()).toBeVisible();
     await expect(operatorPage.getByText("Won Client Linked", { exact: true })).toBeVisible();
+    await expect(operatorPage.getByRole("heading", {
+      name: "Confirm what was sold before operational work begins.",
+    })).toBeVisible();
+    await expect(operatorPage.getByText(
+      "Service interests are suggestions only.",
+      { exact: false },
+    )).toBeVisible();
+    await operatorPage.getByRole("checkbox", { name: new RegExp(SERVICE_NAME) }).check();
+    await useNextOperationId(operatorPage, SOLD_SERVICES_DECISION_OPERATION_ID);
+    await operatorPage.getByRole("button", { name: "Record sold Services" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select decision.outcome::text || '|' || decision.sold_service_count::text
+      from public.won_sale_onboarding_decisions as decision
+      join public.general_sales_opportunities as opportunity
+        on opportunity.organization_id=decision.organization_id
+        and opportunity.id=decision.opportunity_id
+      where decision.organization_id='${MANAGED_CLIENT.id}'::uuid
+        and opportunity.title='${LEAD_BUSINESS_NAME}';
+    `)).toBe("services_confirmed|1");
+    await operatorPage.reload();
+    await expect(operatorPage.getByRole("heading", { name: SERVICE_NAME })).toBeVisible();
+    await expect(operatorPage.getByText("Continuity Handoff Standard", { exact: false }))
+      .toBeVisible();
+    await operatorPage.getByLabel("Primary Service owner")
+      .selectOption({ label: `${CLIENT_OWNER.name} (owner)` });
+    const handoffDueOn = runSql(`
+      select public.client_service_effective_date(
+        '${MANAGED_CLIENT.id}'::uuid, pg_catalog.statement_timestamp()
+      ) + 7;
+    `);
+    await operatorPage.getByLabel("First delivery due date").fill(handoffDueOn);
+    await useNextOperationId(operatorPage, SERVICE_HANDOFF_OPERATION_ID);
+    await operatorPage.getByRole("button", { name: "Start Service delivery" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select count(*)
+      from public.won_sale_service_handoffs as handoff
+      join public.general_sales_opportunities as opportunity
+        on opportunity.organization_id=handoff.organization_id
+        and opportunity.id=handoff.opportunity_id
+      where handoff.organization_id='${MANAGED_CLIENT.id}'::uuid
+        and opportunity.title='${LEAD_BUSINESS_NAME}';
+    `)).toBe("1");
+    await operatorPage.reload();
+    await expect(operatorPage.getByText("Handoff complete")).toBeVisible();
     expect(await operatorPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
 
     expect(runSql(`
@@ -953,6 +1194,19 @@ test("provisions, delegates, operates, and revokes one managed client without au
       where lead.organization_id='${MANAGED_CLIENT.id}'::uuid
         and lead.business_name='${LEAD_BUSINESS_NAME}';
     `)).toBe(`converted|2|won|new_client|true|true|1|${NEW_CLIENT_NAME}`);
+    expect(runSql(`
+      select decision.outcome::text || '|' || decision.sold_service_count::text || '|' ||
+        (select count(*) from public.won_sale_service_handoffs as handoff
+         where handoff.decision_id=decision.id) || '|' ||
+        (select count(*) from public.service_delivery_playbook_applications as application
+         where application.playbook_version_id='${HANDOFF_PLAYBOOK_VERSION_ID}'::uuid)
+      from public.won_sale_onboarding_decisions as decision
+      join public.general_sales_opportunities as opportunity
+        on opportunity.organization_id=decision.organization_id
+        and opportunity.id=decision.opportunity_id
+      where decision.organization_id='${MANAGED_CLIENT.id}'::uuid
+        and opportunity.title='${LEAD_BUSINESS_NAME}';
+    `)).toBe("services_confirmed|1|1|1");
 
     await operatorPage.goto("/sales-opportunities");
     const createOpportunityForm = operatorPage
@@ -1006,6 +1260,24 @@ test("provisions, delegates, operates, and revokes one managed client without au
     `)).toBe("won");
     await operatorPage.reload();
     await expect(operatorPage.getByText("Won", { exact: true }).first()).toBeVisible();
+    await useNextOperationId(operatorPage, NO_ONBOARDING_DECISION_OPERATION_ID);
+    await operatorPage.getByRole("button", { name: "Confirm no onboarding" })
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => runSql(`
+      select decision.outcome::text
+      from public.won_sale_onboarding_decisions as decision
+      join public.general_sales_opportunities as opportunity
+        on opportunity.organization_id=decision.organization_id
+        and opportunity.id=decision.opportunity_id
+      where decision.organization_id='${MANAGED_CLIENT.id}'::uuid
+        and opportunity.title='${EXISTING_CLIENT_OPPORTUNITY}';
+    `)).toBe("no_onboarding");
+    await operatorPage.reload();
+    await expect(operatorPage.getByText("No Service onboarding required")).toBeVisible();
+    await expect(operatorPage.getByText(
+      "no remaining Service handoff attention",
+      { exact: false },
+    )).toBeVisible();
     expect(await operatorPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
 
     expect(runSql(`
@@ -1046,7 +1318,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
          where organization_id='${MANAGED_CLIENT.id}'::uuid) || '|' ||
         (select count(*) from public.campaign_production_packages
          where organization_id='${MANAGED_CLIENT.id}'::uuid);
-    `)).toBe("1|1|1|0|0|0|0|0");
+    `)).toBe("2|2|1|0|0|0|0|0");
     expect(runSql(`
       select enabled::text from public.organization_direct_mail_entitlements
       where organization_id='${MANAGED_CLIENT.id}'::uuid;
