@@ -14,24 +14,24 @@ transcript or duplicate changelog.
 - Won-Sale attention milestone: `1e1a14c feat: surface won-sale onboarding operations`.
 - Sales/reporting milestone: `ce805f1 feat: add sales evidence to client reporting`.
 - Browser stabilization: `c559c64 fix: stabilize complete Atlas browser acceptance`.
-- Current milestone: Complete Chromium Acceptance Stabilization, completed by the documentation
-  commit containing this handoff.
-- Next milestone: Client Home Sales and Onboarding V1.
+- Chromium baseline documentation: `43c1f0d docs: record complete Chromium baseline`.
+- Current milestone: Client Home Sales and Onboarding V1, completed by the implementation and
+  documentation commit containing this handoff.
+- Next milestone: Trusted Website Lead Intake V1.
 - Push status: no push is authorized by this sprint.
 
-Immutable Client Service Reports now include bounded Client-linked Sales and Won-sale onboarding
-evidence. Lead attribution requires exact managed-Lead, source-Opportunity, and immutable Won Client
-lineage. Missing Sales is non-applicable and nonblocking; missing Service Delivery nulls delivery and
-onboarding detail and blocks finalization. Current-scope finalized reads redact unsupported evidence
-and narrative, while direct Client Owner/Administrator readers retain accepted client-visible
-history. PostgreSQL constraints, source locks, exact replay, and stale rejection remain authoritative.
+Client Home now gives direct Client Owner and Administrator users bounded Sales aggregates and exact
+Won-sale onboarding progress alongside existing Requests, delivery, and finalized reports. Five
+independent source states prevent a false all-clear when evidence is partial, truncated, unavailable,
+or inapplicable. Sales and onboarding are destination-free and omit provider-private identities,
+notes, contact detail, values, and implementation evidence. Existing actor-bound Request and report
+destinations, safe redaction, replay, stale-state, and pending-lock behavior remain authoritative.
 
-Validation passed 168 Vitest files with 3,786 tests, ESLint, TypeScript, production build, a clean
-Supabase reset, all 77 pgTAP files with 6,594 assertions, all 12 committed concurrency commands, and
-the managed-service Chromium journey 1/1. The complete committed-content Chromium matrix now also
-passes 22/22 in one 7.5-minute run with zero skips and successful bounded cleanup. `npm audit`
-reported zero vulnerabilities and `git diff --check` passed. The preceding bounded Auth,
-Organization, Client, won-sale linkage, and Storage residue query returned `0|0|0|0|0`.
+Validation passed 168 Vitest files with 3,791 tests, ESLint, TypeScript, production build, a clean
+Supabase reset, all 78 pgTAP files with 6,601 assertions, all 12 committed concurrency commands,
+focused Client Home Chromium, and the complete 22/22 Chromium matrix in 7.3 minutes. The launcher
+completed bounded database, Auth, and Storage cleanup. `npm audit` reported zero vulnerabilities and
+`git diff --check` passed.
 
 - Active branch: `feature/sales-visibility-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
@@ -96,9 +96,10 @@ onboarding, and finalized narrative evidence and blocks new finalization.
 
 The reporting concurrency harness is now a committed package command and proves one finalization
 winner, stale loser, exact replay, persisted source evidence, zero loser residue, and bounded cleanup.
-The complete 22-journey Chromium matrix passes from committed `c559c64`; its only required repair
-was semantic scoping for two additive strict locators. The next milestone is Client Home Sales and
-Onboarding V1; client-facing language must remain factual and role-projected.
+Client Home Sales and Onboarding V1 is complete. Its exact source-state vocabulary prevents false
+healthy claims, Sales remains aggregate-only and Client-local, terminal outcomes use immutable
+Opportunity events, and onboarding follows exact Won Client and sold-Service lineage. The next
+milestone is Trusted Website Lead Intake V1; the website body must never select tenant authority.
 
 Managed Lead Detail and Attempt Timeline V1 provides one exact actor-bound detail route from both
 the managed lead queue and provider Portfolio. PostgreSQL revalidates selected Organization and

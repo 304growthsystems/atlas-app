@@ -786,6 +786,28 @@ async function expectCoarseDenial(page: Page, path: string): Promise<void> {
   await expect(page.locator("header")).toHaveCount(0);
 }
 
+async function expectClientHomeSalesAndOnboarding(page: Page): Promise<void> {
+  const main = page.getByRole("main");
+  const evidenceStatus = main.getByRole("region", { name: "Evidence status" });
+  for (const source of ["New business", "New Services", "Requests", "Service delivery", "Reports"]) {
+    await expect(evidenceStatus.getByText(source, { exact: true })).toBeVisible();
+  }
+  await expect(evidenceStatus.getByText("Available", { exact: true })).toHaveCount(5);
+  await expect(main.getByRole("heading", { name: "New business", exact: true })).toBeVisible();
+  await expect(main.getByText("304 received 1 new Lead in the last 30 days.", { exact: true }))
+    .toBeVisible();
+  await expect(main.getByText("2 Opportunities reached WON in the last 30 days.", { exact: true }))
+    .toBeVisible();
+  await expect(main.getByRole("heading", { name: "New Services", exact: true })).toBeVisible();
+  await expect(main.getByText(`${SERVICE_NAME} is now active.`, { exact: true })).toBeVisible();
+  await expect(main.getByText("304 completed the accepted Service setup.", { exact: true }))
+    .toBeVisible();
+  const visibleText = await main.innerText();
+  expect(visibleText).not.toContain(EXISTING_CLIENT_OPPORTUNITY);
+  expect(visibleText).not.toContain(ASSIGNED_OPERATOR.name);
+  expect(visibleText).not.toMatch(INTERNAL_IDENTIFIER);
+}
+
 async function switchDirectOrganization(page: Page, organizationName: string): Promise<void> {
   await page.goto("/organizations/select");
   await page.getByLabel("Organization").selectOption({ label: organizationName });
@@ -1467,6 +1489,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
       .toBeVisible();
     await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
     await expect(clientOwnerPage.getByText(SALES_REPORT_PRIORITIES)).toBeVisible();
+    await expectClientHomeSalesAndOnboarding(clientOwnerPage);
     await expect(clientOwnerPage.getByText(LEAD_BUSINESS_NAME)).toHaveCount(0);
     await expect(clientOwnerPage.getByText(ASSIGNED_OPERATOR.name)).toHaveCount(0);
     const clientHomeViewport = await clientOwnerPage.evaluate(() => ({
@@ -1493,6 +1516,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await clientOwnerPage.setViewportSize({ width: 1280, height: 900 });
 
     await clientOwnerPage.goto("/client-home");
+    await expectClientHomeSalesAndOnboarding(clientOwnerPage);
     await clientOwnerPage.getByRole("link", { name: "View report history" }).click();
     await expect(clientOwnerPage).toHaveURL(/\/client-service-reports$/u);
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();

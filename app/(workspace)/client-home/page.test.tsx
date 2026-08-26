@@ -28,6 +28,9 @@ beforeEach(() => {
   mocks.clientHomeEvaluation.mockReturnValue({
     organizationTimezone: "America/New_York", evaluatedSourceCount: 0,
     isTruncated: false, evaluationComplete: true,
+    salesState: "non_applicable", onboardingState: "non_applicable",
+    requestState: "complete", deliveryState: "non_applicable",
+    reportState: "non_applicable",
   });
 });
 

@@ -1,6 +1,8 @@
 import Link from "next/link";
 
-import type { ClientHomeEvaluation, ClientHomeItem, ClientHomeSection } from "@/lib/client-home";
+import type {
+  ClientHomeEvaluation, ClientHomeEvaluationState, ClientHomeItem, ClientHomeSection,
+} from "@/lib/client-home";
 
 const SECTION_COPY: Record<ClientHomeSection, { title: string; description: string }> = {
   needs_attention: {
@@ -11,6 +13,14 @@ const SECTION_COPY: Record<ClientHomeSection, { title: string; description: stri
     title: "What 304 is working on",
     description: "Upcoming Service work and responses ready for provider review.",
   },
+  new_business: {
+    title: "New business",
+    description: "A bounded view of Leads and General Opportunities managed for your Organization.",
+  },
+  new_services: {
+    title: "New Services",
+    description: "Accepted Won-sale progress from setup through first delivery work.",
+  },
   recently_completed: {
     title: "Recently completed",
     description: "Accepted completion evidence from the last seven Client-local days.",
@@ -19,6 +29,25 @@ const SECTION_COPY: Record<ClientHomeSection, { title: string; description: stri
     title: "Latest Service report",
     description: "Your newest immutable finalized report snapshot.",
   },
+};
+
+const SOURCE_COPY: Array<{
+  label: string;
+  state: keyof Pick<ClientHomeEvaluation, "salesState" | "onboardingState" | "requestState" | "deliveryState" | "reportState">;
+}> = [
+  { label: "New business", state: "salesState" },
+  { label: "New Services", state: "onboardingState" },
+  { label: "Requests", state: "requestState" },
+  { label: "Service delivery", state: "deliveryState" },
+  { label: "Reports", state: "reportState" },
+];
+
+const STATE_COPY: Record<ClientHomeEvaluationState, string> = {
+  complete: "Available",
+  incomplete: "Partial",
+  non_applicable: "Not included",
+  truncated: "Limited",
+  unavailable: "Unavailable",
 };
 
 const ACTION_COPY: Partial<Record<ClientHomeItem["reason"], string>> = {
@@ -47,7 +76,24 @@ export function ClientHome({ items, evaluation }: {
 }) {
   return (
     <div className="space-y-8">
-      {(["needs_attention", "provider_work", "recently_completed", "latest_report"] as const)
+      <section aria-labelledby="client-home-evidence-status" className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+        <h2 id="client-home-evidence-status" className="text-sm font-bold text-slate-950">
+          Evidence status
+        </h2>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {SOURCE_COPY.map((source) => (
+            <div key={source.state} className="rounded-xl bg-white px-3 py-2 shadow-sm">
+              <dt className="text-xs font-semibold text-slate-600">{source.label}</dt>
+              <dd className="mt-1 text-sm font-bold text-slate-950">
+                {STATE_COPY[evaluation[source.state]]}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {(["needs_attention", "provider_work", "new_business", "new_services",
+        "recently_completed", "latest_report"] as const)
         .map((section) => {
           const sectionItems = items.filter((item) => item.section === section);
           const copy = SECTION_COPY[section];
@@ -118,7 +164,7 @@ export function ClientHome({ items, evaluation }: {
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           {evaluation.isTruncated
             ? `This view shows ${items.length} of ${evaluation.evaluatedSourceCount} supported items. No all-clear conclusion is shown.`
-            : "Client-local timing is not confirmed, so time-based sections may be incomplete. No all-clear conclusion is shown."}
+            : "Some source evidence is partial or unavailable. No all-clear conclusion is shown."}
         </p>
       )}
     </div>

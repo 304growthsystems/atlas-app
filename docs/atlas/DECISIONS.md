@@ -612,3 +612,27 @@ The accepted baseline is one clean committed-content run through all 22 Chromium
 worker, zero skips, and successful bounded cleanup. Nonfatal development-stream diagnostics do not
 override browser and database outcomes, but any diagnostic that causes a failed assertion remains a
 stabilization defect rather than an accepted warning.
+
+## 2026-08-26: Client Home Sales and onboarding are bounded source projections
+
+Client Home evaluates Sales, onboarding, Requests, delivery, and reports independently. Each source
+reports exactly `complete`, `incomplete`, `non_applicable`, `truncated`, or `unavailable`; only a
+complete or non-applicable set without truncation can support a global all-clear. The strict
+application parser validates state-specific nullability, timezone, truncation, reason, and section
+contracts rather than filling missing evidence with zero.
+
+Sales evidence is aggregate-only and uses Client-local calendar windows. Lead state and open
+Opportunity state are current operational counts; Won and Lost recency use immutable Opportunity
+events rather than mutable aggregate timestamps. The Client projection never exposes Lead,
+Opportunity, contact, operator, note, value, or attribution identity and provides no Sales
+destination.
+
+Onboarding evidence requires exact immutable Won Client linkage and explicit sold-Service decisions.
+Awaiting decisions, pending Playbook handoffs, existing-Service linkage, activated Services, and
+first delivery are derived from accepted lineage. Sales plus Service Delivery authority is required
+for complete detail; partial authority is incomplete, and absent authority is non-applicable. The
+projection creates no operational state and provides no onboarding destination.
+
+Existing Client Request and finalized-report actions retain actor-bound opaque destinations and
+current-state revalidation. Restricted titles remain redacted. Database authority, exact replay,
+stale rejection, pending and double-submit locks, and safe error redaction are unchanged.

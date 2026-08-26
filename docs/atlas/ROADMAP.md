@@ -122,12 +122,17 @@
   evidence, replay/stale/concurrency safety, and no unsupported financial or attribution claims.
 - Complete Chromium Acceptance Stabilization with semantic contextual locators, all 22 accepted
   journeys in one committed-content run, zero skips, and successful bounded fixture cleanup.
+- Client Home Sales and Onboarding V1 with independent source completeness, Client-local aggregate
+  Sales evidence, exact Won sold-Service onboarding lineage, destination-free sensitive sources,
+  preserved Request/report actions, and complete Chromium acceptance.
 
 ## Recommended next
 
-Sales and Onboarding Evidence in Client Reporting V1 is complete. Next, add Client Home Sales and
-Onboarding V1 from accepted safe report and lineage projections. Do not expose provider assignment,
-private notes, estimated value, operation evidence, or unsupported performance claims.
+Client Home Sales and Onboarding V1 is complete. Next, add Trusted Website Lead Intake V1 as a
+private Ed25519-signed, versioned, bounded, replay-safe boundary whose registered source derives the
+Atlas Organization and eligible routing policy. Do not modify Sites Studio, add production secrets,
+accept browser-selected tenant authority, use fuzzy deduplication, or create downstream Opportunity,
+Client, Service, Request, or Direct Mail state during intake.
 
 Managed Lead Intake and Follow-Up V1 is complete behind explicit delegated Sales authority. Sites
 Studio integration is parked because the separate product currently forbids Core coupling and has
@@ -172,9 +177,9 @@ absence of unintended operational state, safe browser projection, and verified f
 Guided Won-Sale Service Onboarding Handoff V1 is complete. Won-Sale Onboarding Attention and Client
 360 Lineage V1 is also complete, including explicit existing-active-Service linkage without
 delivery mutation and bounded namespaced acceptance cleanup. Sales and Onboarding Evidence in Client
-Reporting V1 is complete with role-safe immutable evidence and scope redaction. Next, implement
-Client Home Sales and Onboarding V1 without claiming revenue, ROI, marketing attribution, or website
-performance Atlas cannot prove.
+Reporting V1 and Client Home Sales and Onboarding V1 are complete with role-safe evidence and scope
+redaction. Next, implement the trusted website intake boundary without claiming revenue, ROI,
+marketing attribution, or website performance Atlas cannot prove.
 
 ## Later, not implied by the active milestone
 

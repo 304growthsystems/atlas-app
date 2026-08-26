@@ -10,14 +10,40 @@ const ROW_KEYS = [
   "operator_priorities_text", "destination_kind", "destination_key",
   "organization_timezone",
   "evaluated_source_count", "is_truncated", "evaluation_complete",
+  "sales_evaluation_state", "onboarding_evaluation_state",
+  "request_evaluation_state", "delivery_evaluation_state",
+  "report_evaluation_state",
 ] as const;
 const SECTIONS = [
-  "needs_attention", "provider_work", "recently_completed", "latest_report",
+  "needs_attention", "provider_work", "new_business", "new_services",
+  "recently_completed", "latest_report",
 ] as const;
 const REASONS = [
   "client_request_waiting", "scheduled_service", "response_under_review",
+  "new_lead_received", "lead_follow_up", "open_opportunity", "won_opportunity",
+  "lost_opportunity", "onboarding_awaiting_setup", "service_setup",
+  "service_activated",
   "service_completed", "request_completed", "finalized_service_report",
 ] as const;
+const EVALUATION_STATES = [
+  "complete", "incomplete", "non_applicable", "truncated", "unavailable",
+] as const;
+const REASON_SECTION: Record<typeof REASONS[number], typeof SECTIONS[number]> = {
+  client_request_waiting: "needs_attention",
+  scheduled_service: "provider_work",
+  response_under_review: "provider_work",
+  new_lead_received: "new_business",
+  lead_follow_up: "new_business",
+  open_opportunity: "new_business",
+  won_opportunity: "new_business",
+  lost_opportunity: "new_business",
+  onboarding_awaiting_setup: "new_services",
+  service_setup: "new_services",
+  service_activated: "new_services",
+  service_completed: "recently_completed",
+  request_completed: "recently_completed",
+  finalized_service_report: "latest_report",
+};
 const OPAQUE_KEY = /^msp1_[0-9a-f]{64}$/u;
 const UNSAFE_TEXT = /[<>\u0000-\u001f\u007f-\u009f]|\p{Cf}/u;
 const UUID_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
@@ -27,6 +53,7 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type ClientHomeSection = typeof SECTIONS[number];
 export type ClientHomeReason = typeof REASONS[number];
+export type ClientHomeEvaluationState = typeof EVALUATION_STATES[number];
 export type ClientHomeDestination = {
   kind: "client_request" | "service_report";
   key: string;
@@ -48,6 +75,11 @@ export type ClientHomeEvaluation = {
   evaluatedSourceCount: number;
   isTruncated: boolean;
   evaluationComplete: boolean;
+  salesState: ClientHomeEvaluationState;
+  onboardingState: ClientHomeEvaluationState;
+  requestState: ClientHomeEvaluationState;
+  deliveryState: ClientHomeEvaluationState;
+  reportState: ClientHomeEvaluationState;
 };
 
 const evaluations = new WeakMap<ClientHomeItem[], ClientHomeEvaluation>();
@@ -90,6 +122,11 @@ function validTimezone(value: unknown): value is string {
   }
 }
 
+function evaluationState(value: unknown): value is ClientHomeEvaluationState {
+  return typeof value === "string"
+    && EVALUATION_STATES.includes(value as ClientHomeEvaluationState);
+}
+
 export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) fail();
   const context = await getCurrentContext().catch(fail);
@@ -105,13 +142,34 @@ export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
 
   const metadataState: { value: ClientHomeEvaluation | null } = { value: null };
   const items = rows.flatMap((raw) => {
-    if (!hasExactOwnDataKeys(raw, ROW_KEYS)
-      || !Number.isInteger(raw.evaluated_source_count)
+    if (!hasExactOwnDataKeys(raw, ROW_KEYS)) fail();
+    const sourceStates = [
+      raw.sales_evaluation_state, raw.onboarding_evaluation_state,
+      raw.request_evaluation_state, raw.delivery_evaluation_state,
+      raw.report_evaluation_state,
+    ];
+    if (!Number.isInteger(raw.evaluated_source_count)
       || (raw.evaluated_source_count as number) < 0
       || typeof raw.is_truncated !== "boolean"
       || raw.is_truncated !== ((raw.evaluated_source_count as number) > limit)
       || typeof raw.evaluation_complete !== "boolean"
-      || raw.evaluation_complete !== (raw.organization_timezone !== null && !raw.is_truncated)
+      || !sourceStates.every(evaluationState)
+      || raw.evaluation_complete !== (!raw.is_truncated && sourceStates.every(
+        (state) => state === "complete" || state === "non_applicable",
+      ))
+      || raw.request_evaluation_state === "incomplete"
+      || raw.request_evaluation_state === "non_applicable"
+      || raw.delivery_evaluation_state === "incomplete"
+      || raw.report_evaluation_state === "incomplete"
+      || raw.report_evaluation_state === "unavailable"
+      || raw.organization_timezone === null && (
+        raw.request_evaluation_state !== "unavailable"
+        || [raw.sales_evaluation_state, raw.onboarding_evaluation_state,
+          raw.delivery_evaluation_state].some(
+          (state) => state === "complete" || state === "truncated",
+        )
+      )
+      || raw.organization_timezone !== null && sourceStates.slice(0, 4).includes("unavailable")
       || raw.organization_timezone !== null && !validTimezone(raw.organization_timezone)) fail();
 
     const rowMetadata = {
@@ -119,6 +177,11 @@ export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
       evaluatedSourceCount: raw.evaluated_source_count as number,
       isTruncated: raw.is_truncated,
       evaluationComplete: raw.evaluation_complete,
+      salesState: raw.sales_evaluation_state as ClientHomeEvaluationState,
+      onboardingState: raw.onboarding_evaluation_state as ClientHomeEvaluationState,
+      requestState: raw.request_evaluation_state as ClientHomeEvaluationState,
+      deliveryState: raw.delivery_evaluation_state as ClientHomeEvaluationState,
+      reportState: raw.report_evaluation_state as ClientHomeEvaluationState,
     };
     if (metadataState.value
       && JSON.stringify(metadataState.value) !== JSON.stringify(rowMetadata)) fail();
@@ -131,6 +194,7 @@ export async function loadClientHome(limit = 40): Promise<ClientHomeItem[]> {
     }
     if (typeof raw.section_code !== "string" || !SECTIONS.includes(raw.section_code as ClientHomeSection)
       || typeof raw.reason_code !== "string" || !REASONS.includes(raw.reason_code as ClientHomeReason)
+      || REASON_SECTION[raw.reason_code as ClientHomeReason] !== raw.section_code
       || !safeText(raw.client_name, 160) || !nullableSafeText(raw.service_name, 160)
       || !safeText(raw.headline_text, 240) || !safeText(raw.detail_text, 300)
       || raw.relevant_on !== null && !canonicalDate(raw.relevant_on)
@@ -179,5 +243,10 @@ export function clientHomeEvaluation(items: ClientHomeItem[]): ClientHomeEvaluat
     evaluatedSourceCount: items.length,
     isTruncated: false,
     evaluationComplete: false,
+    salesState: "unavailable",
+    onboardingState: "unavailable",
+    requestState: "unavailable",
+    deliveryState: "unavailable",
+    reportState: "unavailable",
   };
 }
