@@ -11,24 +11,26 @@ transcript or duplicate changelog.
 - Acceptance repair: `de6c9fd fix: restore complete Chromium acceptance`.
 - Won Opportunity Client Linkage V1: `8cbe86b feat: link won opportunities to clients`.
 - Won Opportunity linkage acceptance: `8620ed8 test: complete won opportunity linkage acceptance`.
-- Current milestone: Won-Sale Onboarding Attention and Client 360 Lineage V1, implementation and
-  focused acceptance complete in the current worktree; no milestone commit exists yet.
-- Next milestone: Sales and Onboarding Evidence in Client Reporting V1.
+- Won-Sale attention milestone: `1e1a14c feat: surface won-sale onboarding operations`.
+- Current milestone: Sales and Onboarding Evidence in Client Reporting V1, completed by the commit
+  containing this handoff.
+- Next milestone: Client Home Sales and Onboarding V1.
 - Push status: no push is authorized by this sprint.
 
-Provider-root and client-context PostgreSQL projections now surface Won-sale onboarding attention
-in Managed Portfolio and Dashboard, while Opportunity and Client 360 show the exact sales-to-
-Service result. Explicit existing-Service reconciliation records immutable linkage without changing
-the existing Service relationship or its Playbook, owner, dates, obligations, Requests, or history.
-Replay-before-stale, reciprocal resolution guards, and Opportunity locking preserve deterministic
-concurrency outcomes. Empty, incomplete, unavailable, and not-applicable states remain distinct.
+Immutable Client Service Reports now include bounded Client-linked Sales and Won-sale onboarding
+evidence. Lead attribution requires exact managed-Lead, source-Opportunity, and immutable Won Client
+lineage. Missing Sales is non-applicable and nonblocking; missing Service Delivery nulls delivery and
+onboarding detail and blocks finalization. Current-scope finalized reads redact unsupported evidence
+and narrative, while direct Client Owner/Administrator readers retain accepted client-visible
+history. PostgreSQL constraints, source locks, exact replay, and stale rejection remain authoritative.
 
-Validation passed all 168 Vitest files with 3,755 tests, ESLint, TypeScript, `git diff --check`, and
-the focused Chromium journey 1/1. Production build, dependency audit, reset, pgTAP, and concurrency
-validation had already passed. The complete Chromium matrix passed 22/22 in 5.5 minutes and the
-bounded launcher cleanup exited successfully with zero reserved Auth and Organization residue.
+Validation passed 168 Vitest files with 3,786 tests, ESLint, TypeScript, production build, a clean
+Supabase reset, all 77 pgTAP files with 6,594 assertions, all 12 committed concurrency commands, and
+the managed-service Chromium journey 1/1. `npm audit` reported zero vulnerabilities and
+`git diff --check` passed. Bounded cleanup completed, and the final Auth, Organization, Client,
+won-sale linkage, and Storage residue query returned `0|0|0|0|0`.
 
-- Active branch: `feature/client-collaboration-and-sales` in the dedicated
+- Active branch: `feature/sales-visibility-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
 - Sprint baseline: `4133bfb8d7eadc043361c464e7b6629f76697f43`.
 - Collaboration destinations: `e1b5532 feat: add client collaboration destinations`.
@@ -82,18 +84,18 @@ Do not treat a stale handoff statement as stronger evidence than repository stat
 
 ## Remaining contract work
 
-Won-Sale Onboarding Attention and Client 360 Lineage V1 is complete. Provider-root Portfolio reads
-derive current assignment and Sales scope, expose operational counts only with Service Delivery
-scope, and enter the exact Client through an authoritative opaque command. Client-context Dashboard
-attention and Client 360 lineage remain selected-Organization projections. Opportunity UX supports
-explicit existing-active-Service linkage and guided Playbook handoff without automatic delivery
-mutation or duplicate attention.
+Sales and Onboarding Evidence in Client Reporting V1 is complete. Immutable report snapshots now
+persist exact Client-linked Sales and onboarding aggregates without value, revenue, ROI,
+attribution, or website-performance claims. Opportunity stage distribution describes the current
+state of the Client-linked cohort created in the Client-local report window. Missing Sales is
+non-applicable and nonblocking. Missing Service Delivery redacts Playbook, delivery, Request,
+onboarding, and finalized narrative evidence and blocks new finalization.
 
-Acceptance infrastructure uses a namespaced disposable local Owner through
-`PLAYWRIGHT_LOCAL_OWNER_*`. Cleanup remains Organization-scoped and now explicitly removes immutable
-existing-Service links and their onboarding event/operation evidence before verifying zero fixture
-residue. The next milestone is Sales and Onboarding Evidence in Client Reporting V1; do not infer
-revenue, ROI, attribution, or performance from sales or onboarding state.
+The reporting concurrency harness is now a committed package command and proves one finalization
+winner, stale loser, exact replay, persisted source evidence, zero loser residue, and bounded cleanup.
+Chromium proves the complete Lead-to-report journey and client-visible destination. The next
+milestone is Client Home Sales and Onboarding V1; client-facing language must remain factual and
+role-projected.
 
 Managed Lead Detail and Attempt Timeline V1 provides one exact actor-bound detail route from both
 the managed lead queue and provider Portfolio. PostgreSQL revalidates selected Organization and

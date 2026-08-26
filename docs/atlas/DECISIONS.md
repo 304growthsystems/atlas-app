@@ -576,3 +576,26 @@ revoked authority, rejected reads, and source outages are incomplete or unavaila
 produce a healthy empty claim. Local Chromium fixtures use namespaced Owner inputs and bounded
 Organization cleanup, including explicit deletion and zero-residue verification for immutable
 existing-Service linkage evidence.
+
+## 2026-08-26: Client reports use exact lineage and scope-projected evidence
+
+Client Service Reports extend the accepted immutable delivery snapshot rather than create a second
+report aggregate. A Lead belongs to a Client report only through exact managed-Lead source lineage
+to an Opportunity with immutable Won Client linkage. Name, email, and Organization-wide matching
+are never attribution. Opportunity metrics describe the Client-linked cohort created inside the
+Client-local report window and its current exact stage distribution. They are operational counts,
+not conversion, attribution, revenue, ROI, or website-performance claims.
+
+Won-sale onboarding evidence derives from immutable Won linkage, onboarding decision, confirmed
+Service, Playbook handoff, and existing-Service linkage records. Missing Sales scope is
+non-applicable and all Sales details are null; it does not block finalization. Missing Service
+Delivery scope is applicable but incomplete, nulls legacy delivery, Request, Playbook, and
+onboarding evidence, and blocks finalization. Finalized provider reads also redact unsupported
+evidence and free-text narrative under current scope. Direct Client Owner/Administrator readers
+retain the accepted client-visible immutable snapshot.
+
+PostgreSQL constraints enforce exact stage keys, count arithmetic, applicability, and nullability.
+Finalization locks the report and every evaluated source family before re-derivation, then persists
+one snapshot, event, operation result, and replay payload. Exact replay precedes stale comparison;
+changed replay conflicts; concurrent distinct operations produce one winner and zero loser residue.
+Legacy snapshots remain readable through safe non-applicable defaults and are never rewritten.

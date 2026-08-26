@@ -478,9 +478,17 @@ select throws_ok($$select * from public.get_client_service_reporting_options(
   'd9200000-0000-4000-8000-000000000001',100)$$,
   '42501','NOT_AUTHORIZED','provider missing client_core scope is denied');
 select set_config('request.jwt.claim.sub','d9100000-0000-4000-8000-000000000006',true);
-select throws_ok($$select * from public.get_client_service_reporting_options(
-  'd9200000-0000-4000-8000-000000000001',100)$$,
-  '42501','NOT_AUTHORIZED','provider missing service_delivery scope is denied');
+select ok((select onboarding_source_applicable and not onboarding_source_complete
+  and onboarding_decision_required_count is null
+  and request_lineage_available is null and expected_occurrence_count is null
+  and standard_request_count is null and not evaluation_complete
+  from public.preview_client_service_report(
+    'd9200000-0000-4000-8000-000000000001',
+    (select client_service_key from public.get_client_service_reporting_options(
+      'd9200000-0000-4000-8000-000000000001',100)
+      where service_code='managed_care'),
+    (select today-7 from report_clock),(select today from report_clock),100)),
+  'provider missing service_delivery scope sees incomplete onboarding evidence');
 select set_config('request.jwt.claim.sub','d9100000-0000-4000-8000-000000000007',true);
 select throws_ok($$select * from public.get_client_service_reporting_options(
   'd9200000-0000-4000-8000-000000000001',100)$$,

@@ -117,13 +117,15 @@
   client-context PostgreSQL projections, immutable existing-Service reconciliation, role-safe
   Portfolio, Dashboard, Opportunity, and Client 360 presentation, opaque context entry, exact
   replay/concurrency behavior, and truthful incomplete, not-applicable, and terminal semantics.
+- Sales and Onboarding Evidence in Client Reporting V1 with exact Won Client lineage, Client-local
+  cohort metrics, immutable constrained snapshots, scope-projected narrative, null unavailable
+  evidence, replay/stale/concurrency safety, and no unsupported financial or attribution claims.
 
 ## Recommended next
 
-Client Service Reporting V1 is complete from authoritative bounded Service, occurrence, Request,
-and Playbook application evidence. Simple Client Home V1 is also complete as a direct Client
-Owner/Admin projection with complete-window semantics and finalized reports only. Next, add managed
-lead intake and follow-up behind explicit Sales delegation without creating a public ingestion path.
+Sales and Onboarding Evidence in Client Reporting V1 is complete. Next, add Client Home Sales and
+Onboarding V1 from accepted safe report and lineage projections. Do not expose provider assignment,
+private notes, estimated value, operation evidence, or unsupported performance claims.
 
 Managed Lead Intake and Follow-Up V1 is complete behind explicit delegated Sales authority. Sites
 Studio integration is parked because the separate product currently forbids Core coupling and has
@@ -167,9 +169,10 @@ absence of unintended operational state, safe browser projection, and verified f
 
 Guided Won-Sale Service Onboarding Handoff V1 is complete. Won-Sale Onboarding Attention and Client
 360 Lineage V1 is also complete, including explicit existing-active-Service linkage without
-delivery mutation and bounded namespaced acceptance cleanup. Next, implement Sales and Onboarding
-Evidence in Client Reporting V1 from authoritative role-safe evidence. Do not claim revenue, ROI,
-marketing attribution, or website performance Atlas cannot prove.
+delivery mutation and bounded namespaced acceptance cleanup. Sales and Onboarding Evidence in Client
+Reporting V1 is complete with role-safe immutable evidence and scope redaction. Next, implement
+Client Home Sales and Onboarding V1 without claiming revenue, ROI, marketing attribution, or website
+performance Atlas cannot prove.
 
 ## Later, not implied by the active milestone
 

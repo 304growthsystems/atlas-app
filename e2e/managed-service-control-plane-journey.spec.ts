@@ -59,6 +59,8 @@ const PROVISION_OPERATION_ID = "fd600000-0000-4000-8000-000000000001";
 const FORGED_CLIENT_ID = "fd400000-0000-4000-8000-000000000099";
 const REPORT_SUMMARY = "304 reviewed the scheduled continuity work and confirmed the current follow-up.";
 const REPORT_PRIORITIES = "Complete the open continuity review and confirm the next service date.";
+const SALES_REPORT_SUMMARY = "304 completed the first sales follow-up and activated the confirmed service.";
+const SALES_REPORT_PRIORITIES = "Continue the newly active service and monitor the next delivery obligation.";
 const LEAD_BUSINESS_NAME = "Juniper Neighborhood Referral";
 const LEAD_MATCH_CONTACT_ID = "fd410000-0000-4000-8000-000000000001";
 const NEW_CLIENT_NAME = "Juniper Neighborhood Customer";
@@ -86,6 +88,33 @@ function runSql(sql: string): string {
     throw new Error(`Managed-service browser fixture failed: ${result.stderr || result.stdout}`);
   }
   return result.stdout.trim();
+}
+
+function setAssignedOperatorScopes(
+  scopes: readonly ("client_core" | "sales" | "service_delivery" | "client_requests" | "reporting")[],
+): void {
+  const allowed = new Set([
+    "client_core", "sales", "service_delivery", "client_requests", "reporting",
+  ]);
+  if (scopes.length === 0 || scopes.some((scope) => !allowed.has(scope))) {
+    throw new Error("Managed-service browser fixture received invalid delegated scopes.");
+  }
+  const canonicalScopes = [...new Set(scopes)].sort();
+  if (canonicalScopes.length !== scopes.length) {
+    throw new Error("Managed-service browser fixture received duplicate delegated scopes.");
+  }
+  const sqlScopes = canonicalScopes.map((scope) => `'${scope}'`).join(",");
+  runSql(`begin; set local session_replication_role=replica;
+    update public.managed_service_operator_assignments
+    set scopes=array[${sqlScopes}]::public.managed_service_scope[]
+    where provider_organization_id='${PROVIDER.id}'::uuid
+      and client_organization_id='${MANAGED_CLIENT.id}'::uuid
+      and operator_user_id='${ASSIGNED_OPERATOR.id}'::uuid;
+    update public.managed_service_relationships
+    set scopes=array[${sqlScopes}]::public.managed_service_scope[]
+    where provider_organization_id='${PROVIDER.id}'::uuid
+      and client_organization_id='${MANAGED_CLIENT.id}'::uuid;
+    set local session_replication_role=origin; commit;`);
 }
 
 async function useNextOperationId(page: Page, operationId: string): Promise<void> {
@@ -1208,6 +1237,82 @@ test("provisions, delegates, operates, and revokes one managed client without au
         and opportunity.title='${LEAD_BUSINESS_NAME}';
     `)).toBe("services_confirmed|1|1|1");
 
+    await operatorPage.goto("/client-service-reports");
+    await operatorPage.getByLabel("Client Service").selectOption({
+      label: `${NEW_CLIENT_NAME} / ${SERVICE_NAME}`,
+    });
+    await operatorPage.getByLabel("Window start").fill(reportWindowStart);
+    await operatorPage.getByLabel("Window end").fill(reportWindowEnd);
+    await operatorPage.getByRole("button", { name: "Preview report" }).click();
+    await expect(operatorPage).toHaveURL(
+      /client-service-reports\?service=msp1_[0-9a-f]{64}&start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}$/u,
+    );
+    const reportBuilder = operatorPage.getByRole("button", { name: "Preview report" })
+      .locator("xpath=ancestor::section[1]");
+    const salesActivity = reportBuilder
+      .getByRole("heading", { name: "Sales activity", exact: true }).locator("..");
+    const onboardingEvidence = reportBuilder
+      .getByRole("heading", { name: "Service onboarding", exact: true }).locator("..");
+    for (const label of [
+      "Leads received", "First contacts completed", "Follow-ups completed",
+      "Leads qualified", "Leads converted", "Opportunities created", "Opportunities won",
+    ]) {
+      await expect(salesActivity.getByText(label, { exact: true }).locator("..")
+        .getByText("1", { exact: true }))
+        .toBeVisible();
+    }
+    for (const label of ["Awaiting first contact", "Overdue first contacts", "Overdue follow-ups",
+      "Leads disqualified", "Open opportunities", "Opportunities lost",
+      "Overdue Sales next actions"]) {
+      await expect(salesActivity.getByText(label, { exact: true }).locator("..")
+        .getByText("0", { exact: true }))
+        .toBeVisible();
+    }
+    await expect(onboardingEvidence.getByText("Sold Services confirmed", { exact: true }).locator("..")
+      .getByText("1", { exact: true })).toBeVisible();
+    await expect(onboardingEvidence.getByText("Service handoffs completed", { exact: true }).locator("..")
+      .getByText("1", { exact: true })).toBeVisible();
+    await expect(onboardingEvidence.getByText("Service handoffs pending", { exact: true }).locator("..")
+      .getByText("0", { exact: true })).toBeVisible();
+    const reportText = await operatorPage.getByRole("main").innerText();
+    expect(reportText).not.toMatch(
+      /generated revenue|collected revenue|return on investment|\bROI\b|cost per lead|website conversion rate|guaranteed sales impact/iu,
+    );
+    expect(reportText).not.toMatch(INTERNAL_IDENTIFIER);
+    await operatorPage.getByLabel("Client summary").fill(SALES_REPORT_SUMMARY);
+    await operatorPage.getByLabel("Priorities for the next period").fill(SALES_REPORT_PRIORITIES);
+    await operatorPage.getByRole("button", { name: "Finalize immutable report" }).click();
+    await expect(operatorPage.getByRole("status")).toContainText("Report finalized.");
+    await expect(operatorPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
+    const salesReportPreviewPath = new URL(operatorPage.url()).pathname
+      + new URL(operatorPage.url()).search;
+
+    setAssignedOperatorScopes([
+      "client_core", "service_delivery", "client_requests", "reporting",
+    ]);
+    await operatorPage.goto(salesReportPreviewPath);
+    await expect(reportBuilder.getByText(
+      "Sales activity is not included because this report has no applicable Sales source.",
+    )).toBeVisible();
+    await expect(reportBuilder.getByText("Leads received")).toHaveCount(0);
+    await expect(reportBuilder.getByRole("button", { name: "Finalize immutable report" }))
+      .toBeVisible();
+
+    setAssignedOperatorScopes([
+      "client_core", "sales", "client_requests", "reporting",
+    ]);
+    await operatorPage.goto(salesReportPreviewPath);
+    await expect(reportBuilder.getByText(
+      "Service onboarding evidence is incomplete because Service Delivery access is not available.",
+    )).toBeVisible();
+    await expect(reportBuilder.getByText("This preview is incomplete and cannot be finalized."))
+      .toBeVisible();
+    await expect(reportBuilder.getByRole("button", { name: "Finalize immutable report" }))
+      .toHaveCount(0);
+
+    setAssignedOperatorScopes([
+      "client_core", "sales", "service_delivery", "client_requests", "reporting",
+    ]);
     await operatorPage.goto("/sales-opportunities");
     const createOpportunityForm = operatorPage
       .getByRole("heading", { name: "Create an Opportunity" }).locator("..");
@@ -1360,8 +1465,8 @@ test("provisions, delegates, operates, and revokes one managed client without au
       .toBeVisible();
     await expect(clientOwnerPage.getByRole("heading", { name: "Latest Service report" }))
       .toBeVisible();
-    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
-    await expect(clientOwnerPage.getByText(REPORT_PRIORITIES)).toBeVisible();
+    await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
+    await expect(clientOwnerPage.getByText(SALES_REPORT_PRIORITIES)).toBeVisible();
     await expect(clientOwnerPage.getByText(LEAD_BUSINESS_NAME)).toHaveCount(0);
     await expect(clientOwnerPage.getByText(ASSIGNED_OPERATOR.name)).toHaveCount(0);
     const clientHomeViewport = await clientOwnerPage.evaluate(() => ({
@@ -1378,12 +1483,12 @@ test("provisions, delegates, operates, and revokes one managed client without au
       /^\/client-service-reports\?report=msp1_[0-9a-f]{64}$/u,
     );
     await focusedReportLink.click();
-    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
-    await expect(clientOwnerPage.getByText(REPORT_PRIORITIES)).toBeVisible();
+    await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
+    await expect(clientOwnerPage.getByText(SALES_REPORT_PRIORITIES)).toBeVisible();
     await expect(clientOwnerPage.getByText("Build from authoritative delivery evidence"))
       .toHaveCount(0);
     await clientOwnerPage.emulateMedia({ media: "print" });
-    await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+    await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
     await clientOwnerPage.emulateMedia({ media: "screen" });
     await clientOwnerPage.setViewportSize({ width: 1280, height: 900 });
 
@@ -1391,9 +1496,11 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await clientOwnerPage.getByRole("link", { name: "View report history" }).click();
     await expect(clientOwnerPage).toHaveURL(/\/client-service-reports$/u);
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+    await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
     await clientOwnerPage.goto(`/clients/${MANAGED_CLIENT.clientId}`);
     await clientOwnerPage.getByRole("link", { name: "Service Reports" }).click();
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
+    await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
 
     await clientOwnerPage.goto("/managed-clients");
     await expect(clientOwnerPage.getByText(PROVIDER.name)).toBeVisible();
@@ -1403,6 +1510,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await expectCoarseDenial(clientOwnerPage, focusedReportPath!);
     await clientOwnerPage.goto("/client-service-reports");
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toHaveCount(0);
+    await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toHaveCount(0);
     await expect(clientOwnerPage.getByText("No finalized Service reports are available."))
       .toBeVisible();
     await expectCoarseDenial(clientOwnerPage, "/managed-leads");

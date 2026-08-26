@@ -390,9 +390,24 @@ try {
       (select count(*) from public.client_service_report_operations
        where operation_id=${quote(fixture.winnerOperationId)}::uuid),
       (select count(*) from public.client_service_report_operations
-       where operation_id=${quote(fixture.loserOperationId)}::uuid));
+       where operation_id=${quote(fixture.loserOperationId)}::uuid),
+      (select sales_source_applicable::text
+       from public.client_service_report_snapshots
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+      (select sales_source_complete::text
+       from public.client_service_report_snapshots
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+      (select onboarding_source_applicable::text
+       from public.client_service_report_snapshots
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+      (select onboarding_source_complete::text
+       from public.client_service_report_snapshots
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+      (select sold_service_confirmed_count::text
+       from public.client_service_report_snapshots
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid));
   `);
-  if (evidence !== "1|1|1|1|0") {
+  if (evidence !== "1|1|1|1|0|false|true|true|true|0") {
     throw new Error(`concurrent finalization: evidence mismatch ${evidence}`);
   }
 

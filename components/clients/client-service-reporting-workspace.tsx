@@ -4,7 +4,12 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 import { finalizeClientServiceReportAction } from "@/app/client-service-report-actions";
-import type { FinalizedReport, ReportPreview, ReportingOption } from "@/lib/client-service-reports";
+import type {
+  ClientServiceReportEvidence,
+  FinalizedReport,
+  ReportPreview,
+  ReportingOption,
+} from "@/lib/client-service-reports";
 
 const field = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100";
 const labels = { overdue: "Overdue", attention: "Needs attention", exception: "Exception recorded", healthy: "On track", no_evidence: "No scheduled evidence", incomplete: "Incomplete" } as const;
@@ -26,8 +31,10 @@ function ProviderReportBuilder({ options, preview }: { options: ReportingOption[
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
+  const canFinalize = Boolean(preview?.evaluationComplete && !preview.isTruncated
+    && preview.onboardingEvidence.complete);
   async function finalize(form: HTMLFormElement) {
-    if (!preview || lock.current || !preview.evaluationComplete || preview.isTruncated) return;
+    if (!preview || lock.current || !canFinalize) return;
     const data = new FormData(form);
     const operatorSummary = String(data.get("operatorSummary") ?? "").normalize("NFKC").trim();
     const operatorPriorities = String(data.get("operatorPriorities") ?? "").normalize("NFKC").trim();
@@ -67,8 +74,9 @@ function ProviderReportBuilder({ options, preview }: { options: ReportingOption[
       {preview ? <article className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{preview.clientName}</p><h3 className="mt-1 text-xl font-black">{preview.serviceName}</h3></div><span className="rounded-full bg-cyan-100 px-3 py-1 text-sm font-bold text-cyan-950">{labels[preview.priority]}</span></div>
         <p className="mt-4 text-sm text-slate-700">{preview.derivedSummary}</p>
-        <dl className="mt-4 grid gap-3 sm:grid-cols-3"><Metric label="Completed" value={preview.satisfiedCount} /><Metric label="Open" value={preview.openCount} /><Metric label="Standard requests" value={preview.standardRequestCount ?? "Unavailable"} /></dl>
-        {!preview.evaluationComplete ? <p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This preview is incomplete and cannot be finalized.</p> :
+        <dl className="mt-4 grid gap-3 sm:grid-cols-3"><Metric label="Completed" value={preview.satisfiedCount ?? "Unavailable"} /><Metric label="Open" value={preview.openCount ?? "Unavailable"} /><Metric label="Standard requests" value={preview.standardRequestCount ?? "Unavailable"} /></dl>
+        <EvidenceSections evidence={preview} />
+        {!canFinalize ? <p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This preview is incomplete and cannot be finalized.</p> :
         <form className="mt-5 grid gap-4" onSubmit={(event) => { event.preventDefault(); void finalize(event.currentTarget); }}>
           <input type="hidden" name="windowStart" value={new URLSearchParams(globalThis.location?.search ?? "").get("start") ?? ""} />
           <input type="hidden" name="windowEnd" value={new URLSearchParams(globalThis.location?.search ?? "").get("end") ?? ""} />
@@ -83,6 +91,61 @@ function ProviderReportBuilder({ options, preview }: { options: ReportingOption[
 }
 
 function Metric({ label, value }: { label: string; value: number | string }) { return <div className="rounded-xl bg-white p-3"><dt className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</dt><dd className="mt-1 text-xl font-black">{value}</dd></div>; }
+function EvidenceSections({ evidence }: { evidence: ClientServiceReportEvidence }) {
+  const sales = evidence.salesEvidence;
+  const onboarding = evidence.onboardingEvidence;
+  const stages = sales.opportunityStageDistribution;
+  return <div className="mt-5 grid gap-4 xl:grid-cols-2">
+    <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-labelledby="sales-evidence-heading">
+      <h4 id="sales-evidence-heading" className="font-black">Sales activity</h4>
+      {!sales.applicable ? <p className="mt-2 text-sm text-slate-600">Sales activity is not included because this report has no applicable Sales source.</p> :
+      !sales.complete || !stages ? <p className="mt-2 text-sm text-slate-600">Sales activity is incomplete for this reporting window.</p> : <>
+        <h5 className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-500">Leads</h5>
+        <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+          <Metric label="Leads received" value={sales.leadReceivedCount as number} />
+          <Metric label="First contacts completed" value={sales.firstContactCompletedCount as number} />
+          <Metric label="Awaiting first contact" value={sales.awaitingFirstContactCount as number} />
+          <Metric label="Overdue first contacts" value={sales.overdueFirstContactCount as number} />
+          <Metric label="Follow-ups completed" value={sales.followUpCompletedCount as number} />
+          <Metric label="Overdue follow-ups" value={sales.overdueFollowUpCount as number} />
+          <Metric label="Leads qualified" value={sales.leadQualifiedCount as number} />
+          <Metric label="Leads disqualified" value={sales.leadDisqualifiedCount as number} />
+          <Metric label="Leads converted" value={sales.leadConvertedCount as number} />
+        </dl>
+        <h5 className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-500">Opportunities</h5>
+        <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+          <Metric label="Opportunities created" value={sales.opportunityCreatedCount as number} />
+          <Metric label="Open opportunities" value={sales.opportunityOpenCount as number} />
+          <Metric label="Opportunities won" value={sales.opportunityWonCount as number} />
+          <Metric label="Opportunities lost" value={sales.opportunityLostCount as number} />
+          <Metric label="Overdue Sales next actions" value={sales.opportunityOverdueNextActionCount as number} />
+        </dl>
+        <h5 className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-500">Current stages</h5>
+        <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Metric label="New" value={stages.new} />
+          <Metric label="Qualified" value={stages.qualified} />
+          <Metric label="Proposal" value={stages.proposal} />
+          <Metric label="Decision" value={stages.decision} />
+          <Metric label="Won" value={stages.won} />
+          <Metric label="Lost" value={stages.lost} />
+        </dl>
+      </>}
+    </section>
+    <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-labelledby="onboarding-evidence-heading">
+      <h4 id="onboarding-evidence-heading" className="font-black">Service onboarding</h4>
+      {!onboarding.applicable ? <p className="mt-2 text-sm text-slate-600">Service onboarding is not applicable to this report.</p> :
+      !onboarding.complete ? <p className="mt-2 text-sm text-slate-600">Service onboarding evidence is incomplete because Service Delivery access is not available.</p> :
+      <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+        <Metric label="Decisions required" value={onboarding.decisionRequiredCount as number} />
+        <Metric label="No onboarding required" value={onboarding.noOnboardingDecisionCount as number} />
+        <Metric label="Sold Services confirmed" value={onboarding.soldServiceConfirmedCount as number} />
+        <Metric label="Service handoffs pending" value={onboarding.serviceHandoffPendingCount as number} />
+        <Metric label="Service handoffs completed" value={onboarding.serviceHandoffCompletedCount as number} />
+        <Metric label="Existing Services linked" value={onboarding.existingServiceLinkedCount as number} />
+      </dl>}
+    </section>
+  </div>;
+}
 function FinalizedReports({ reports }: { reports: FinalizedReport[] }) {
   return <section aria-labelledby="finalized-reports-heading" className="space-y-4">
     <div><h2 id="finalized-reports-heading" className="text-2xl font-black">Finalized Service reports</h2><p className="mt-1 text-sm text-slate-600">Immutable delivery snapshots. A correction creates a new superseding revision.</p></div>
@@ -91,7 +154,8 @@ function FinalizedReports({ reports }: { reports: FinalizedReport[] }) {
       <header className="flex flex-col gap-3 border-b border-slate-200 pb-5 sm:flex-row sm:items-start sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-red-700">{report.clientName}</p><h3 className="mt-1 text-2xl font-black">{report.serviceName}</h3><p className="mt-1 text-sm text-slate-600">{report.windowStart} through {report.windowEnd} / {report.organizationTimezone}</p></div><div className="flex gap-2"><span className="rounded-full bg-cyan-100 px-3 py-1 text-xs font-bold text-cyan-950">{labels[report.priority]}</span>{!report.isCurrent ? <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">Superseded</span> : null}</div></header>
       <div className="mt-5 grid gap-5 lg:grid-cols-2"><section><h4 className="font-black">Summary</h4><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{report.operatorSummary}</p></section><section><h4 className="font-black">Priorities</h4><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{report.operatorPriorities}</p></section></div>
       <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-700">{report.derivedSummary}</p>
-      <dl className="mt-4 grid gap-3 sm:grid-cols-4"><Metric label="Scheduled" value={report.expectedCount} /><Metric label="Completed" value={report.satisfiedCount} /><Metric label="Open" value={report.openCount} /><Metric label="Requests" value={report.standardRequestCount ?? "Unavailable"} /></dl>
+      <dl className="mt-4 grid gap-3 sm:grid-cols-4"><Metric label="Scheduled" value={report.expectedCount ?? "Unavailable"} /><Metric label="Completed" value={report.satisfiedCount ?? "Unavailable"} /><Metric label="Open" value={report.openCount ?? "Unavailable"} /><Metric label="Requests" value={report.standardRequestCount ?? "Unavailable"} /></dl>
+      <EvidenceSections evidence={report} />
       <p className="mt-4 text-xs text-slate-500">Finalized {new Date(report.finalizedAt).toLocaleString("en-US", { timeZone: report.organizationTimezone })} / revision {report.revision}</p>
     </article>)}</div>}
   </section>;

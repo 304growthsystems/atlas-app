@@ -82,4 +82,41 @@ describe("Client Service Reports page", () => {
     expect(html).toContain("Focused report");
     expect(html).toContain("Other report");
   });
+
+  it("allows provider reporting without Sales or Service Delivery scope so omissions remain visible", async () => {
+    mocks.loadCurrentManagedServiceContext.mockResolvedValue({
+      scopes: ["reporting", "client_core", "client_requests"],
+    });
+    await expect(render({})).resolves.toBeTruthy();
+    expect(mocks.loadReportingOptions).toHaveBeenCalledOnce();
+    expect(mocks.loadFinalizedReports).toHaveBeenCalledOnce();
+  });
+
+  it.each(["reporting", "client_core", "client_requests"])(
+    "fails closed when provider context lacks required %s scope",
+    async (missingScope) => {
+      mocks.loadCurrentManagedServiceContext.mockResolvedValue({
+        scopes: ["reporting", "client_core", "client_requests"]
+          .filter((scope) => scope !== missingScope),
+      });
+      await expect(render({})).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(mocks.loadFinalizedReports).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves direct Client owner and administrator access", async () => {
+    await expect(render({})).resolves.toBeTruthy();
+    mocks.getCurrentContext.mockResolvedValue({
+      membership: { role: "administrator" }, supabase: {},
+    });
+    await expect(render({})).resolves.toBeTruthy();
+  });
+
+  it("fails closed for a direct Client role outside owner and administrator", async () => {
+    mocks.getCurrentContext.mockResolvedValue({
+      membership: { role: "member" }, supabase: {},
+    });
+    await expect(render({})).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.loadFinalizedReports).not.toHaveBeenCalled();
+  });
 });

@@ -15,7 +15,7 @@ export default async function ClientServiceReportsPage({ searchParams }: {
   const context = await getCurrentContext();
   const managed = await loadCurrentManagedServiceContext(context.supabase);
   const providerMode = managed !== null;
-  if (providerMode && !["reporting", "client_core", "service_delivery", "client_requests"]
+  if (providerMode && !["reporting", "client_core", "client_requests"]
     .every((scope) => managed.scopes.includes(scope as never))) notFound();
   if (!providerMode && !["owner", "administrator"].includes(context.membership.role)) notFound();
   const query = await searchParams;
