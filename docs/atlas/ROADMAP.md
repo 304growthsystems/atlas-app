@@ -120,6 +120,8 @@
 - Sales and Onboarding Evidence in Client Reporting V1 with exact Won Client lineage, Client-local
   cohort metrics, immutable constrained snapshots, scope-projected narrative, null unavailable
   evidence, replay/stale/concurrency safety, and no unsupported financial or attribution claims.
+- Complete Chromium Acceptance Stabilization with semantic contextual locators, all 22 accepted
+  journeys in one committed-content run, zero skips, and successful bounded fixture cleanup.
 
 ## Recommended next
 

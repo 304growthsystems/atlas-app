@@ -1,64 +1,45 @@
-# Active Milestone: Sales and Onboarding Evidence in Client Reporting V1
+# Active Milestone: Complete Chromium Acceptance Stabilization
 
-Status: completed by the product commit containing this document.
+Status: completed by the stabilization and documentation commits containing this record.
 
 ## Objective
 
-Extend immutable Client Service Reports with bounded, Client-linked Sales and Won-sale onboarding
-evidence without implying revenue, ROI, attribution, website performance, or conversion impact that
-Atlas cannot prove.
+Prove the complete accepted Atlas Chromium matrix from clean committed content before extending
+Client Home, without weakening workflow, tenancy, redaction, or cleanup assertions.
 
-## Decision
+## Repair
 
-PostgreSQL remains authoritative. A report attributes a Lead only through exact
-`managed_lead -> source_managed_lead Opportunity -> immutable Won Client linkage` evidence. Sales
-Opportunity counts form a Client-linked cohort created in the Client-local report window; the stage
-distribution records the current stage of that exact cohort. Onboarding counts use immutable Won
-linkage, decision, confirmed Service, handoff, and existing-Service linkage evidence in the same
-Client-local window.
-
-Missing delegated Sales scope is non-applicable: every Sales detail is null and finalization may
-continue. Missing Service Delivery scope is applicable but incomplete: legacy delivery, Request,
-Playbook, and onboarding details are null and finalization is denied. Current-scope finalized reads
-also redact unsupported delivery evidence and unstructured operator narrative. Direct Client
-Owner/Administrator reads retain the accepted client-visible immutable report.
-
-## Product Result
-
-The reporting workspace now shows safe Lead, Opportunity, stage, onboarding-decision, confirmed
-Service, pending handoff, completed handoff, and existing-Service linkage aggregates. It labels
-unavailable evidence rather than displaying false zeros, omits raw identifiers and provider-only
-lineage, and preserves the original delivery summary and correction history when authority permits.
-
-Snapshots persist the additive evidence under database constraints that enforce exact nullability,
-count relationships, and stage-object keys. Finalization re-derives all bounded sources after
-locking them, preserves exact replay before stale comparison, and leaves no loser snapshot, event,
-or operation evidence.
+The first complete run reached every journey and exposed two strict-locator ambiguities introduced
+by additive client-facing links and lineage dates. The managed-service journey now selects the
+contextual Service Reports link inside `main`, while the Won-sale lineage journey requires an exact
+first-due-date text match. No assertion, timeout, workflow, fixture, product code, or security
+boundary was weakened.
 
 ## Acceptance
 
-The managed-service Chromium journey passed 1/1 through real Lead intake, two contact attempts,
-conversion, Won Client linkage, sold-Service decision, Service handoff, report preview/finalization,
-missing-Sales projection, missing-Service-Delivery lock, Client Home destination, direct Client
-history, cross-tenant denial, relationship revocation, and bounded cleanup.
+The two affected suites passed together, 4/4 in 2.0 minutes. The complete matrix then passed 22/22
+in one 7.5-minute run from clean committed `c559c64`, with one Chromium worker, zero skips, and
+successful namespaced launcher cleanup. Login synchronization, selected-Organization switching,
+managed-context entry/return, local service-role injection, and stateful test ordering completed.
+
+Transient Next.js development-stream diagnostics remained nonfatal and did not change browser or
+database outcomes. They are a development-server observation, not accepted product failure
+semantics.
 
 ## Validation
 
-Validation passed 168 Vitest files with 3,786 tests, ESLint, TypeScript, production build, a clean
-Supabase reset, all 77 pgTAP files with 6,594 assertions, all 12 committed concurrency commands, and
-the managed-service Chromium journey 1/1. `npm audit` reported zero vulnerabilities,
-`git diff --check` passed, and the final bounded Auth, Organization, Client, won-sale linkage, and
-Storage residue query returned `0|0|0|0|0`.
+Focused Chromium passed 4/4. Scoped ESLint, standalone TypeScript, and `git diff --check` passed
+before the stabilization commit. The complete committed-content Chromium matrix passed 22/22 with
+zero skips and cleanup success.
 
 ## Remaining Risks
 
-Sales metrics are operational counts, not marketing attribution or financial outcomes. Opportunity
-stage distribution is the current state of the report-window creation cohort, not a historical
-stage-as-of reconstruction. Finalized report correction remains the existing superseding-snapshot
-workflow; onboarding decisions themselves still have no correction workflow.
+The development server can emit nonfatal destination-stream diagnostics during rapid Server Action
+navigation. The accepted browser assertions and cleanup remain green, but production-build
+acceptance should continue to be preferred if a later launcher safely supports it.
 
 ## Next
 
-Implement Client Home Sales and Onboarding V1 from the accepted safe report and lineage evidence.
-Keep client-facing language factual and do not expose provider assignments, private notes, values,
-operation evidence, or unsupported performance claims.
+Implement Client Home Sales and Onboarding V1 from authoritative own-Organization projections.
+Keep the experience plain-language, action-oriented, complete-window aware, and free of CRM,
+provider-private, financial, and implementation detail.

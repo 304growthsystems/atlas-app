@@ -599,3 +599,16 @@ Finalization locks the report and every evaluated source family before re-deriva
 one snapshot, event, operation result, and replay payload. Exact replay precedes stale comparison;
 changed replay conflicts; concurrent distinct operations produce one winner and zero loser residue.
 Legacy snapshots remain readable through safe non-applicable defaults and are never rewritten.
+
+## 2026-08-26: Browser acceptance targets semantic context, not globally unique copy
+
+Additive client-facing navigation can legitimately repeat a destination label, and report lineage
+can legitimately repeat one date across Won, decision, and first-delivery evidence. Chromium
+acceptance scopes interactions to the intended semantic region and uses exact text only for the
+specific value being proved. It does not use positional selectors, arbitrary sleeps, weakened
+counts, or hidden implementation identifiers to recover strictness.
+
+The accepted baseline is one clean committed-content run through all 22 Chromium journeys with one
+worker, zero skips, and successful bounded cleanup. Nonfatal development-stream diagnostics do not
+override browser and database outcomes, but any diagnostic that causes a failed assertion remains a
+stabilization defect rather than an accepted warning.

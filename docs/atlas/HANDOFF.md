@@ -12,8 +12,10 @@ transcript or duplicate changelog.
 - Won Opportunity Client Linkage V1: `8cbe86b feat: link won opportunities to clients`.
 - Won Opportunity linkage acceptance: `8620ed8 test: complete won opportunity linkage acceptance`.
 - Won-Sale attention milestone: `1e1a14c feat: surface won-sale onboarding operations`.
-- Current milestone: Sales and Onboarding Evidence in Client Reporting V1, completed by the commit
-  containing this handoff.
+- Sales/reporting milestone: `ce805f1 feat: add sales evidence to client reporting`.
+- Browser stabilization: `c559c64 fix: stabilize complete Atlas browser acceptance`.
+- Current milestone: Complete Chromium Acceptance Stabilization, completed by the documentation
+  commit containing this handoff.
 - Next milestone: Client Home Sales and Onboarding V1.
 - Push status: no push is authorized by this sprint.
 
@@ -26,9 +28,10 @@ history. PostgreSQL constraints, source locks, exact replay, and stale rejection
 
 Validation passed 168 Vitest files with 3,786 tests, ESLint, TypeScript, production build, a clean
 Supabase reset, all 77 pgTAP files with 6,594 assertions, all 12 committed concurrency commands, and
-the managed-service Chromium journey 1/1. `npm audit` reported zero vulnerabilities and
-`git diff --check` passed. Bounded cleanup completed, and the final Auth, Organization, Client,
-won-sale linkage, and Storage residue query returned `0|0|0|0|0`.
+the managed-service Chromium journey 1/1. The complete committed-content Chromium matrix now also
+passes 22/22 in one 7.5-minute run with zero skips and successful bounded cleanup. `npm audit`
+reported zero vulnerabilities and `git diff --check` passed. The preceding bounded Auth,
+Organization, Client, won-sale linkage, and Storage residue query returned `0|0|0|0|0`.
 
 - Active branch: `feature/sales-visibility-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
@@ -93,9 +96,9 @@ onboarding, and finalized narrative evidence and blocks new finalization.
 
 The reporting concurrency harness is now a committed package command and proves one finalization
 winner, stale loser, exact replay, persisted source evidence, zero loser residue, and bounded cleanup.
-Chromium proves the complete Lead-to-report journey and client-visible destination. The next
-milestone is Client Home Sales and Onboarding V1; client-facing language must remain factual and
-role-projected.
+The complete 22-journey Chromium matrix passes from committed `c559c64`; its only required repair
+was semantic scoping for two additive strict locators. The next milestone is Client Home Sales and
+Onboarding V1; client-facing language must remain factual and role-projected.
 
 Managed Lead Detail and Attempt Timeline V1 provides one exact actor-bound detail route from both
 the managed lead queue and provider Portfolio. PostgreSQL revalidates selected Organization and
