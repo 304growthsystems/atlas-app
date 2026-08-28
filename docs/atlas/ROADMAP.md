@@ -148,12 +148,16 @@
 - Controlled Pilot Readiness V1 with nine evidence-derived Organization, access, Service, Sales,
   trusted-intake, and Reporting facts; module-conditional requirements; actor-bound opaque output;
   context-safe repair paths; and distinct fail-closed local, hosted-preview, and production levels.
+- Full Controlled Pilot Acceptance V1 with one uniquely namespaced four-identity browser journey
+  spanning UI provisioning, one-time Client Owner access, signed Website intake, managed Sales,
+  Won-Service Playbook handoff, Client collaboration, recurring delivery, finalized reporting,
+  derived local readiness, immediate revocation, and Organization-scoped zero-residue cleanup.
 
 ## Recommended next
 
-Controlled Pilot Readiness V1 is complete. Next, prove one complete uniquely namespaced fictional
-managed-Client journey across platform provisioning, Client Owner access, delivery, Sales, signed
-Website intake, Reporting, revocation, and Organization-scoped zero-residue cleanup.
+Full Controlled Pilot Acceptance V1 is complete. Next, implement in-application Client Action
+Notifications from exact existing workflow lineage without duplicating Command Center truth or
+claiming email/SMS delivery.
 
 Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
 milestone to implement the committed sending/outbox contract with transactional persistence,

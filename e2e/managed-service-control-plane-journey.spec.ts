@@ -1,42 +1,43 @@
 import { spawnSync } from "node:child_process";
+import { generateKeyPairSync, sign } from "node:crypto";
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const PASSWORD = "AtlasManagedV1!2026";
 const PROVIDER_OWNER = {
   id: "fd000000-0000-4000-8000-000000000001",
-  email: "msp-v1-provider-owner@atlas-local.test",
+  email: "atlas-cp-fd00-provider-owner@atlas-local.test",
   name: "Morgan Provider Owner",
 };
 const ASSIGNED_OPERATOR = {
   id: "fd000000-0000-4000-8000-000000000002",
-  email: "msp-v1-field-operator@atlas-local.test",
+  email: "atlas-cp-fd00-field-operator@atlas-local.test",
   name: "Riley Field Operator",
 };
 const UNAUTHORIZED_OPERATOR = {
   id: "fd000000-0000-4000-8000-000000000003",
-  email: "msp-v1-unassigned-operator@atlas-local.test",
+  email: "atlas-cp-fd00-unassigned-operator@atlas-local.test",
   name: "Casey Unassigned Operator",
 };
 const CLIENT_OWNER = {
   id: "fd000000-0000-4000-8000-000000000004",
-  email: "msp-v1-client-owner@atlas-local.test",
+  email: "atlas-cp-fd00-client-owner@atlas-local.test",
   name: "Avery Client Owner",
 };
 const PROVIDER = {
   id: "fd100000-0000-4000-8000-000000000001",
-  name: "Northstar Managed Services",
+  name: "ATLAS-CP-FD00 Northstar Managed Services",
 };
 const MANAGED_CLIENT = {
   id: "fd200000-0000-4000-8000-000000000001",
-  name: "Juniper Family Dental",
+  name: "ATLAS-CP-FD00 Juniper Family Dental",
   membershipId: "fd300000-0000-4000-8000-000000000004",
   clientId: "fd400000-0000-4000-8000-000000000001",
   clientName: "Juniper Care Group",
 };
 const UNRELATED_CLIENT = {
   id: "fd200000-0000-4000-8000-000000000002",
-  name: "Harborlight Veterinary",
+  name: "ATLAS-CP-FD00 Harborlight Veterinary",
   membershipId: "fd300000-0000-4000-8000-000000000005",
   clientId: "fd400000-0000-4000-8000-000000000002",
   clientName: "Harborlight Animal Care",
@@ -56,6 +57,7 @@ const SOLD_SERVICES_DECISION_OPERATION_ID = "fd570000-0000-4000-8000-00000000000
 const SERVICE_HANDOFF_OPERATION_ID = "fd580000-0000-4000-8000-000000000001";
 const NO_ONBOARDING_DECISION_OPERATION_ID = "fd590000-0000-4000-8000-000000000001";
 const PROVISION_OPERATION_ID = "fd600000-0000-4000-8000-000000000001";
+const PLATFORM_PROVISIONER_ID = "fd610000-0000-4000-8000-000000000001";
 const FORGED_CLIENT_ID = "fd400000-0000-4000-8000-000000000099";
 const REPORT_SUMMARY = "304 reviewed the scheduled continuity work and confirmed the current follow-up.";
 const REPORT_PRIORITIES = "Complete the open continuity review and confirm the next service date.";
@@ -65,6 +67,11 @@ const LEAD_BUSINESS_NAME = "Juniper Neighborhood Referral";
 const LEAD_MATCH_CONTACT_ID = "fd410000-0000-4000-8000-000000000001";
 const NEW_CLIENT_NAME = "Juniper Neighborhood Customer";
 const EXISTING_CLIENT_OPPORTUNITY = "Juniper Existing Customer Expansion";
+const SOURCE_SUBMISSION_ID = "controlled-pilot-browser-submission-001";
+const sourceKeyPair = generateKeyPairSync("ed25519");
+const sourcePublicKeyBase64 = sourceKeyPair.publicKey
+  .export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
+let sourceKey = "";
 
 const FIXTURE_USER_IDS = [
   PROVIDER_OWNER.id,
@@ -88,6 +95,61 @@ function runSql(sql: string): string {
     throw new Error(`Managed-service browser fixture failed: ${result.stderr || result.stdout}`);
   }
   return result.stdout.trim();
+}
+
+function setupPlatformFixture(): void {
+  runSql(`begin;
+    insert into auth.users(
+      id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,
+      confirmation_token,recovery_token,email_change_token_new,email_change,
+      raw_app_meta_data,raw_user_meta_data,created_at,updated_at
+    ) values
+      ('${PROVIDER_OWNER.id}'::uuid,'00000000-0000-0000-0000-000000000000'::uuid,
+       'authenticated','authenticated','${PROVIDER_OWNER.email}',extensions.crypt('${PASSWORD}',extensions.gen_salt('bf')),now(),'','','','',
+       '{"provider":"email","providers":["email"]}'::jsonb,'{"display_name":"${PROVIDER_OWNER.name}"}'::jsonb,now(),now()),
+      ('${ASSIGNED_OPERATOR.id}'::uuid,'00000000-0000-0000-0000-000000000000'::uuid,
+       'authenticated','authenticated','${ASSIGNED_OPERATOR.email}',extensions.crypt('${PASSWORD}',extensions.gen_salt('bf')),now(),'','','','',
+       '{"provider":"email","providers":["email"]}'::jsonb,'{"display_name":"${ASSIGNED_OPERATOR.name}"}'::jsonb,now(),now()),
+      ('${UNAUTHORIZED_OPERATOR.id}'::uuid,'00000000-0000-0000-0000-000000000000'::uuid,
+       'authenticated','authenticated','${UNAUTHORIZED_OPERATOR.email}',extensions.crypt('${PASSWORD}',extensions.gen_salt('bf')),now(),'','','','',
+       '{"provider":"email","providers":["email"]}'::jsonb,'{"display_name":"${UNAUTHORIZED_OPERATOR.name}"}'::jsonb,now(),now()),
+      ('${CLIENT_OWNER.id}'::uuid,'00000000-0000-0000-0000-000000000000'::uuid,
+       'authenticated','authenticated','${CLIENT_OWNER.email}',extensions.crypt('${PASSWORD}',extensions.gen_salt('bf')),now(),'','','','',
+       '{"provider":"email","providers":["email"]}'::jsonb,'{"display_name":"${CLIENT_OWNER.name}"}'::jsonb,now(),now());
+    insert into auth.identities(id,user_id,provider_id,identity_data,provider,last_sign_in_at,created_at,updated_at)
+    select actor.id,actor.id,actor.id::text,
+      pg_catalog.jsonb_build_object('sub',actor.id::text,'email',actor.email),
+      'email',now(),now(),now()
+    from auth.users actor where actor.id in (${sqlList(FIXTURE_USER_IDS)});
+    insert into public.organizations(id,name,timezone,timezone_confirmed,status) values
+      ('${PROVIDER.id}'::uuid,'${PROVIDER.name}','America/Chicago',true,'active'),
+      ('${UNRELATED_CLIENT.id}'::uuid,'${UNRELATED_CLIENT.name}','America/Los_Angeles',true,'active');
+    insert into public.profiles(id,display_name,normalized_email,active_organization_id,status) values
+      ('${PROVIDER_OWNER.id}'::uuid,'${PROVIDER_OWNER.name}','${PROVIDER_OWNER.email}','${PROVIDER.id}'::uuid,'active'),
+      ('${ASSIGNED_OPERATOR.id}'::uuid,'${ASSIGNED_OPERATOR.name}','${ASSIGNED_OPERATOR.email}','${PROVIDER.id}'::uuid,'active'),
+      ('${UNAUTHORIZED_OPERATOR.id}'::uuid,'${UNAUTHORIZED_OPERATOR.name}','${UNAUTHORIZED_OPERATOR.email}','${PROVIDER.id}'::uuid,'active');
+    insert into public.organization_memberships(id,organization_id,user_id,role,status) values
+      ('${PROVIDER_OWNER_MEMBERSHIP_ID}'::uuid,'${PROVIDER.id}'::uuid,'${PROVIDER_OWNER.id}'::uuid,'owner','active'),
+      ('${ASSIGNED_OPERATOR_MEMBERSHIP_ID}'::uuid,'${PROVIDER.id}'::uuid,'${ASSIGNED_OPERATOR.id}'::uuid,'administrator','active'),
+      ('${UNAUTHORIZED_OPERATOR_MEMBERSHIP_ID}'::uuid,'${PROVIDER.id}'::uuid,'${UNAUTHORIZED_OPERATOR.id}'::uuid,'salesperson','active');
+    insert into public.platform_managed_client_provisioners(id,user_id,provider_organization_id,status)
+    values ('${PLATFORM_PROVISIONER_ID}'::uuid,'${PROVIDER_OWNER.id}'::uuid,'${PROVIDER.id}'::uuid,'active');
+    commit;`);
+}
+
+function signedPilotSubmission(payload: Record<string, unknown>, signedAt: string) {
+  const body = JSON.stringify(payload);
+  const signedBytes = Buffer.concat([
+    Buffer.from(`atlas-ed25519-v1\n${sourceKey}\n${signedAt}\n`, "utf8"),
+    Buffer.from(body, "utf8"),
+  ]);
+  return { data: body, headers: {
+    "content-type": "application/json",
+    "x-atlas-signature-version": "atlas-ed25519-v1",
+    "x-atlas-source": sourceKey,
+    "x-atlas-signed-at": signedAt,
+    "x-atlas-signature": sign(null, signedBytes, sourceKeyPair.privateKey).toString("base64"),
+  } };
 }
 
 function setAssignedOperatorScopes(
@@ -140,8 +202,7 @@ function verifyFixtureIdsAreAvailable(): void {
   const collisionCount = runSql(`
     select
       (select count(*) from auth.users
-       where id in (${sqlList(FIXTURE_USER_IDS)})
-          or pg_catalog.lower(email) like 'msp-v1-%@atlas-local.test')
+       where id in (${sqlList(FIXTURE_USER_IDS)}))
       + (select count(*) from public.organizations
          where id in (${sqlList(FIXTURE_ORGANIZATION_IDS)}))
       + (select count(*) from public.organization_memberships
@@ -230,6 +291,31 @@ function cleanupFixture(): void {
         active_managed_service_assignment_id=null
     where id in (${sqlList(FIXTURE_USER_IDS)});
 
+    delete from public.trusted_website_lead_intake_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.trusted_website_lead_intakes
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.trusted_website_lead_source_health
+    where source_id in (select id from public.trusted_website_lead_sources
+      where organization_id='${MANAGED_CLIENT.id}'::uuid);
+    delete from public.trusted_website_lead_source_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.trusted_website_lead_source_operations
+    where source_id in (select id from public.trusted_website_lead_sources
+      where organization_id='${MANAGED_CLIENT.id}'::uuid);
+    delete from public.trusted_website_lead_sources
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_access_invitation_accept_operations
+    where invitation_id in (select id from public.client_access_invitations
+      where organization_id='${MANAGED_CLIENT.id}'::uuid);
+    delete from public.client_access_invitation_issue_operations
+    where invitation_id in (select id from public.client_access_invitations
+      where organization_id='${MANAGED_CLIENT.id}'::uuid);
+    delete from public.client_access_invitation_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_access_invitations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+
     delete from public.client_service_report_operations
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.client_service_report_events
@@ -282,6 +368,12 @@ function cleanupFixture(): void {
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.managed_leads
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
+
+    delete from public.managed_client_provisioning_operations
+    where provisioning_id in (select id from public.managed_client_provisionings
+      where client_organization_id='${MANAGED_CLIENT.id}'::uuid);
+    delete from public.managed_client_provisionings
+    where client_organization_id='${MANAGED_CLIENT.id}'::uuid;
 
     delete from public.managed_service_control_operations
     where actor_user_id in (${sqlList(FIXTURE_USER_IDS)})
@@ -418,6 +510,9 @@ function cleanupFixture(): void {
     where organization_id in (${sqlList(FIXTURE_ORGANIZATION_IDS)});
     delete from public.organization_client_operations_entitlements
     where organization_id in (${sqlList(FIXTURE_ORGANIZATION_IDS)});
+    delete from public.platform_managed_client_provisioners
+    where id='${PLATFORM_PROVISIONER_ID}'::uuid
+      or user_id in (${sqlList(FIXTURE_USER_IDS)});
     delete from public.organization_memberships
     where organization_id in (${sqlList(FIXTURE_ORGANIZATION_IDS)});
     delete from public.organizations
@@ -426,8 +521,7 @@ function cleanupFixture(): void {
     where id in (${sqlList(FIXTURE_USER_IDS)});
     set local session_replication_role=origin;
     delete from auth.users
-    where id in (${sqlList(FIXTURE_USER_IDS)})
-       or pg_catalog.lower(email) like 'msp-v1-%@atlas-local.test';
+    where id in (${sqlList(FIXTURE_USER_IDS)});
     commit;
 
     do $verify$
@@ -435,7 +529,21 @@ function cleanupFixture(): void {
       if exists (
         select 1 from auth.users
         where id in (${sqlList(FIXTURE_USER_IDS)})
-           or pg_catalog.lower(email) like 'msp-v1-%@atlas-local.test'
+      ) or exists (
+        select 1 from public.trusted_website_lead_sources
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.trusted_website_lead_intakes
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.client_access_invitations
+        where organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.managed_client_provisionings
+        where client_organization_id='${MANAGED_CLIENT.id}'::uuid
+      ) or exists (
+        select 1 from public.platform_managed_client_provisioners
+        where id='${PLATFORM_PROVISIONER_ID}'::uuid
       ) or exists (
         select 1 from public.profiles where id in (${sqlList(FIXTURE_USER_IDS)})
       ) or exists (
@@ -608,7 +716,8 @@ function setupFixture(): void {
        extensions.crypt('${PASSWORD}', extensions.gen_salt('bf')), now(),
        '', '', '', '',
        '{"provider":"email","providers":["email"]}'::jsonb,
-       '{"display_name":"${CLIENT_OWNER.name}"}'::jsonb, now(), now());
+       '{"display_name":"${CLIENT_OWNER.name}"}'::jsonb, now(), now())
+    on conflict (id) do nothing;
 
     insert into auth.identities(
       id, user_id, provider_id, identity_data, provider,
@@ -625,19 +734,22 @@ function setupFixture(): void {
        'email', now(), now(), now()),
       ('${CLIENT_OWNER.id}'::uuid, '${CLIENT_OWNER.id}'::uuid, '${CLIENT_OWNER.id}',
        '{"sub":"${CLIENT_OWNER.id}","email":"${CLIENT_OWNER.email}"}'::jsonb,
-       'email', now(), now(), now());
+       'email', now(), now(), now())
+    on conflict (provider_id, provider) do nothing;
 
     insert into public.organizations(id, name, timezone, timezone_confirmed, status) values
       ('${PROVIDER.id}'::uuid, '${PROVIDER.name}', 'America/Chicago', true, 'active'),
       ('${MANAGED_CLIENT.id}'::uuid, '${MANAGED_CLIENT.name}', 'America/New_York', true, 'active'),
-      ('${UNRELATED_CLIENT.id}'::uuid, '${UNRELATED_CLIENT.name}', 'America/Los_Angeles', true, 'active');
+      ('${UNRELATED_CLIENT.id}'::uuid, '${UNRELATED_CLIENT.name}', 'America/Los_Angeles', true, 'active')
+    on conflict (id) do nothing;
     insert into public.profiles(
       id, display_name, normalized_email, active_organization_id, status
     ) values
       ('${PROVIDER_OWNER.id}'::uuid, '${PROVIDER_OWNER.name}', '${PROVIDER_OWNER.email}', '${PROVIDER.id}'::uuid, 'active'),
       ('${ASSIGNED_OPERATOR.id}'::uuid, '${ASSIGNED_OPERATOR.name}', '${ASSIGNED_OPERATOR.email}', '${PROVIDER.id}'::uuid, 'active'),
       ('${UNAUTHORIZED_OPERATOR.id}'::uuid, '${UNAUTHORIZED_OPERATOR.name}', '${UNAUTHORIZED_OPERATOR.email}', '${PROVIDER.id}'::uuid, 'active'),
-      ('${CLIENT_OWNER.id}'::uuid, '${CLIENT_OWNER.name}', '${CLIENT_OWNER.email}', '${MANAGED_CLIENT.id}'::uuid, 'active');
+      ('${CLIENT_OWNER.id}'::uuid, '${CLIENT_OWNER.name}', '${CLIENT_OWNER.email}', '${MANAGED_CLIENT.id}'::uuid, 'active')
+    on conflict (id) do nothing;
     insert into public.organization_memberships(
       id, organization_id, user_id, role, status
     ) values
@@ -645,7 +757,8 @@ function setupFixture(): void {
       ('${ASSIGNED_OPERATOR_MEMBERSHIP_ID}'::uuid, '${PROVIDER.id}'::uuid, '${ASSIGNED_OPERATOR.id}'::uuid, 'administrator', 'active'),
       ('${UNAUTHORIZED_OPERATOR_MEMBERSHIP_ID}'::uuid, '${PROVIDER.id}'::uuid, '${UNAUTHORIZED_OPERATOR.id}'::uuid, 'salesperson', 'active'),
       ('${MANAGED_CLIENT.membershipId}'::uuid, '${MANAGED_CLIENT.id}'::uuid, '${CLIENT_OWNER.id}'::uuid, 'owner', 'active'),
-      ('${UNRELATED_CLIENT.membershipId}'::uuid, '${UNRELATED_CLIENT.id}'::uuid, '${CLIENT_OWNER.id}'::uuid, 'owner', 'active');
+      ('${UNRELATED_CLIENT.membershipId}'::uuid, '${UNRELATED_CLIENT.id}'::uuid, '${CLIENT_OWNER.id}'::uuid, 'owner', 'active')
+    on conflict (organization_id, user_id) do nothing;
     insert into public.clients(
       id, organization_id, name, normalized_name, status,
       primary_account_owner_membership_id
@@ -753,21 +866,6 @@ function setupFixture(): void {
     values ('${MANAGED_CLIENT.id}'::uuid, false)
     on conflict (organization_id) do update set enabled=false;
 
-    select pg_catalog.set_config(
-      'request.jwt.claims',
-      '{"role":"service_role","sub":"${PROVIDER_OWNER.id}"}',
-      true
-    );
-    set local role service_role;
-    select relationship_status
-    from public.provision_managed_service_relationship(
-      '${PROVIDER.id}'::uuid,
-      '${MANAGED_CLIENT.id}'::uuid,
-      array['client_core','sales','service_delivery','client_requests','reporting']
-        ::public.managed_service_scope[],
-      '${PROVISION_OPERATION_ID}'::uuid
-    );
-    reset role;
     commit;
   `);
 }
@@ -816,19 +914,38 @@ async function switchDirectOrganization(page: Page, organizationName: string): P
 }
 
 async function closeContext(context: BrowserContext | undefined): Promise<void> {
-  if (context) await context.close();
+  if (context) await context.close().catch(() => undefined);
 }
 
 test.beforeAll(() => {
+  const priorProvisionings = runSql(`select pg_catalog.string_agg(
+    provisioning.client_organization_id::text, ',' order by provisioning.client_organization_id
+  ) from public.managed_client_provisionings provisioning
+  where provisioning.actor_user_id='${PROVIDER_OWNER.id}'::uuid
+    and provisioning.provisioner_id='${PLATFORM_PROVISIONER_ID}'::uuid
+    and provisioning.provider_organization_id='${PROVIDER.id}'::uuid;`);
+  if (priorProvisionings) {
+    if (priorProvisionings.includes(",")) {
+      throw new Error("Controlled-pilot cleanup found ambiguous provisioning lineage.");
+    }
+    MANAGED_CLIENT.id = priorProvisionings;
+    FIXTURE_ORGANIZATION_IDS[1] = priorProvisionings;
+    const priorOwnerMembership = runSql(`select coalesce((select id::text
+      from public.organization_memberships
+      where organization_id='${priorProvisionings}'::uuid
+        and user_id='${CLIENT_OWNER.id}'::uuid limit 1),'');`);
+    if (priorOwnerMembership) MANAGED_CLIENT.membershipId = priorOwnerMembership;
+    cleanupFixture();
+  }
   verifyFixtureIdsAreAvailable();
-  setupFixture();
+  setupPlatformFixture();
 });
 
 test.afterAll(() => {
   cleanupFixture();
 });
 
-test("provisions, delegates, operates, and revokes one managed client without authority bleed", async ({ browser }) => {
+test("proves one controlled pilot from provisioning through revocation", async ({ browser }) => {
   test.setTimeout(420_000);
   let providerContext: BrowserContext | undefined;
   let unauthorizedContext: BrowserContext | undefined;
@@ -845,26 +962,139 @@ test("provisions, delegates, operates, and revokes one managed client without au
     await providerNavigation.getByRole("link", { name: "Managed Clients" }).click();
     await expect(providerPage).toHaveURL(/\/managed-clients$/);
     await expect(providerPage.getByRole("heading", { level: 1, name: "Managed Clients" })).toBeVisible();
-    await expect(providerPage.getByText(MANAGED_CLIENT.name)).toBeVisible();
-    await expect(providerPage.getByText(UNRELATED_CLIENT.name)).toHaveCount(0);
+    await expect(providerPage.getByRole("heading", { name: "Provision a managed Client" }))
+      .toBeVisible();
+    await providerPage.getByLabel("New Organization name").fill(MANAGED_CLIENT.name);
+    await providerPage.getByLabel("Confirmed IANA timezone").fill("America/New_York");
+    await providerPage.getByLabel("Initial provider operator").selectOption({
+      label: `${PROVIDER_OWNER.name} (owner)`,
+    });
+    await providerPage.getByLabel("Initial Client Owner email").fill(CLIENT_OWNER.email);
+    await providerPage.getByRole("button", { name: "Provision managed Client" }).click();
+    await expect(providerPage.getByRole("status")).toContainText(
+      `${MANAGED_CLIENT.name} is provisioned. The initial Owner invitation is prepared but no email was sent.`,
+    );
+    MANAGED_CLIENT.id = runSql(`select id::text from public.organizations
+      where name='${MANAGED_CLIENT.name}' and status='active';`);
+    FIXTURE_ORGANIZATION_IDS[1] = MANAGED_CLIENT.id;
+    expect(MANAGED_CLIENT.id).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(runSql(`select pg_catalog.concat_ws('|',timezone,timezone_confirmed::text,
+      array_to_string(modules,',')) from public.organizations organization
+      join public.managed_client_provisionings provisioning
+        on provisioning.client_organization_id=organization.id
+      where organization.id='${MANAGED_CLIENT.id}'::uuid;`))
+      .toBe("America/New_York|true|atlas_core,client_operations,client_requests,reporting,sales");
+
+    await providerPage.reload();
+    await providerPage.locator('select[name="candidateIndex"]').selectOption(
+      { label: `${MANAGED_CLIENT.name} / Owner not issued` },
+      { timeout: 10_000 },
+    );
+    await providerPage.getByRole("button", { name: "Issue one-time invitation" }).click();
+    await expect(providerPage.getByRole("status")).toContainText("Atlas has not sent an email");
+    const invitationUrl = await providerPage.getByLabel("One-time invitation link").inputValue();
+    const invitationPath = new URL(invitationUrl).pathname;
+    expect(invitationPath).toMatch(/^\/invitations\/aci1_[0-9a-f]{64}$/u);
+    expect(await providerPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
+
+    clientOwnerContext = await browser.newContext();
+    const clientOwnerPage = await clientOwnerContext.newPage();
+    await clientOwnerPage.goto(invitationPath);
+    await clientOwnerPage.getByRole("link", { name: "Sign in securely" }).click();
+    await clientOwnerPage.getByLabel("Email").fill(CLIENT_OWNER.email);
+    await clientOwnerPage.getByLabel("Password").fill(PASSWORD);
+    await clientOwnerPage.getByRole("button", { name: "Sign in" }).click();
+    await expect(clientOwnerPage.getByRole("heading", { name: `Join ${MANAGED_CLIENT.name}` }))
+      .toBeVisible();
+    await clientOwnerPage.getByRole("button", { name: "Accept owner access" }).click();
+    await expect(clientOwnerPage).toHaveURL(/\/client-home$/u);
+    await expect(clientOwnerPage.getByRole("heading", {
+      level: 1,
+      name: `Welcome to ${MANAGED_CLIENT.name}`,
+    }))
+      .toBeVisible();
+    await expect(clientOwnerPage.getByRole("region", { name: "New Services" })
+      .getByText("No items are currently shown in this section."))
+      .toBeVisible();
+    MANAGED_CLIENT.membershipId = runSql(`select id::text from public.organization_memberships
+      where organization_id='${MANAGED_CLIENT.id}'::uuid
+        and user_id='${CLIENT_OWNER.id}'::uuid and role='owner' and status='active';`);
+    expect(MANAGED_CLIENT.membershipId).toMatch(/^[0-9a-f-]{36}$/u);
+
+    await providerPage.reload();
+    await providerPage.getByLabel("Managed Client and routing owner").selectOption({
+      label: `${MANAGED_CLIENT.name} / ${PROVIDER_OWNER.name}`,
+    });
+    await providerPage.getByLabel("Source label").fill("Controlled pilot Website form");
+    await providerPage.getByLabel("External system identity").fill("atlas-sites-studio");
+    await providerPage.getByLabel("Sites Studio Site reference").fill("controlled-pilot-site");
+    await providerPage.getByLabel("Optional form reference").fill("contact");
+    await providerPage.getByLabel("Ed25519 public verification key").fill(sourcePublicKeyBase64);
+    await providerPage.getByRole("button", { name: "Configure trusted source" }).click();
+    await expect(providerPage.getByRole("status")).toContainText("configured");
+    sourceKey = (await providerPage.locator("code").filter({ hasText: /^wli1_/u }).textContent()) ?? "";
+    expect(sourceKey).toMatch(/^wli1_[0-9a-f]{64}$/u);
+
+    const signedAt = new Date().toISOString();
+    const sourcePayload = {
+      schema_version: "atlas.website-lead.v1",
+      source_submission_id: SOURCE_SUBMISSION_ID,
+      occurred_at: signedAt,
+      site_reference: "controlled-pilot-site",
+      form_reference: "contact",
+      contact_name: "Jordan Referral",
+      business_name: LEAD_BUSINESS_NAME,
+      email: "jordan.referral@example.test",
+      message: "Please follow up about a fictional continuity consultation.",
+      contact_permission: "email",
+      consent_reference: "controlled-pilot-consent-001",
+      source_metadata: { page: "contact" },
+    };
+    const acceptedIntake = await providerPage.request.post(
+      "/api/trusted-intake/website-leads",
+      signedPilotSubmission(sourcePayload, signedAt),
+    );
+    expect(acceptedIntake.status()).toBe(201);
+    const acceptedBody = await acceptedIntake.json() as Record<string, string>;
+    expect(acceptedBody.receipt).toMatch(/^wlr1_[0-9a-f]{64}$/u);
+    const replayedIntake = await providerPage.request.post(
+      "/api/trusted-intake/website-leads",
+      signedPilotSubmission(sourcePayload, signedAt),
+    );
+    expect(replayedIntake.status()).toBe(200);
+    expect(await replayedIntake.json()).toEqual({ status: "replayed", receipt: acceptedBody.receipt });
+    expect(runSql(`select pg_catalog.concat_ws('|',
+      (select count(*) from public.trusted_website_lead_intakes where organization_id='${MANAGED_CLIENT.id}'::uuid),
+      (select count(*) from public.managed_leads where organization_id='${MANAGED_CLIENT.id}'::uuid),
+      (select count(*) from public.client_access_invitations where organization_id='${MANAGED_CLIENT.id}'::uuid and status='accepted'))`))
+      .toBe("1|1|1");
+
+    setupFixture();
+    await providerPage.reload();
     const grantedScopes = providerPage.getByLabel(`Granted scopes for ${MANAGED_CLIENT.name}`);
+    await expect(grantedScopes).toBeVisible();
+    await expect(providerPage.getByLabel(`Granted scopes for ${UNRELATED_CLIENT.name}`))
+      .toHaveCount(0);
     for (const label of [
       "Client Core", "Sales and Opportunities", "Service Delivery", "Client Requests", "Reporting",
     ]) {
       await expect(grantedScopes.getByText(label, { exact: true })).toBeVisible();
     }
-    expect(await providerPage.content()).not.toMatch(INTERNAL_IDENTIFIER);
+    expect(await providerPage.locator("body").innerText()).not.toMatch(INTERNAL_IDENTIFIER);
 
-    await providerPage.getByLabel("Provider operator").selectOption({
+    const assignmentForm = providerPage.locator("form").filter({
+      has: providerPage.getByRole("button", { name: "Assign operator" }),
+    });
+    await assignmentForm.getByLabel("Provider operator").selectOption({
       label: `${ASSIGNED_OPERATOR.name} (administrator)`,
     });
-    await providerPage.getByLabel("Effective client role").selectOption("administrator");
+    await assignmentForm.getByLabel("Effective client role").selectOption("administrator");
     for (const label of [
       "Client Core", "Sales and Opportunities", "Service Delivery", "Client Requests", "Reporting",
     ]) {
-      await providerPage.getByLabel(label).check();
+      await assignmentForm.getByLabel(label).check();
     }
-    await providerPage.getByRole("button", { name: "Assign operator" }).click();
+    await assignmentForm.getByRole("button", { name: "Assign operator" }).click();
     await expect(providerPage.getByRole("status")).toContainText("Operator access was assigned.");
     const assignment = providerPage.locator("li").filter({ hasText: ASSIGNED_OPERATOR.name });
     await expect(assignment).toContainText("administrator / active");
@@ -1008,7 +1238,6 @@ test("provisions, delegates, operates, and revokes one managed client without au
       .toBeVisible();
     await expect(operatorPage.getByText(REPORT_SUMMARY)).toBeVisible();
 
-    const firstFollowUpOn = clientLocalDate(0);
     const qualifiedFollowUpOn = clientLocalDate(7);
     await operatorPage.goto("/managed-leads");
     await expect(operatorPage.getByRole("heading", { level: 1, name: "Lead Intake and Follow-Up" }))
@@ -1016,26 +1245,13 @@ test("provisions, delegates, operates, and revokes one managed client without au
     const salesLaunch = operatorPage.locator("section").filter({
       has: operatorPage.getByRole("heading", { name: "Start with the next true step" }),
     });
-    await expect(salesLaunch).toContainText("0 of 7");
-    await expect(salesLaunch).toContainText("Add the first Lead");
-    await expect(salesLaunch).toContainText("Website intake awaits platform provisioning");
-    await expect(salesLaunch).toContainText("Service Delivery scope active");
-    await operatorPage.getByLabel("Business name").fill(LEAD_BUSINESS_NAME);
-    await operatorPage.getByLabel("Contact name").fill("Jordan Referral");
-    await operatorPage.getByLabel("Email").fill("jordan.referral@example.test");
-    await operatorPage.getByLabel("Lead source").fill("website");
-    await operatorPage.getByLabel("Assigned 304 operator").selectOption({
-      label: `${ASSIGNED_OPERATOR.name} (administrator)`,
-    });
-    await operatorPage.getByLabel("First follow-up date").fill(firstFollowUpOn);
-    await operatorPage.getByLabel("Safe context note (optional)")
-      .fill("Requested a continuity consultation through the managed website form.");
-    await operatorPage.getByRole("button", { name: "Add lead" }).click();
-    await expect(operatorPage.getByRole("status")).toContainText("Lead added.");
+    await expect(salesLaunch).toContainText("1 of 7");
     await expect(salesLaunch).toContainText("Record the first contact");
+    await expect(salesLaunch).toContainText("Trusted website intake configured");
+    await expect(salesLaunch).toContainText("Service Delivery scope active");
     let leadCard = operatorPage.getByRole("listitem").filter({ hasText: LEAD_BUSINESS_NAME });
     await expect(leadCard).toBeVisible();
-    await expect(leadCard).toContainText("due today");
+    await expect(leadCard).toContainText("Controlled pilot Website form");
     await leadCard.getByLabel("Channel").selectOption("email");
     await leadCard.getByLabel("Outcome").selectOption("email_sent");
     await leadCard.getByLabel("Resulting stage").selectOption("follow_up");
@@ -1502,9 +1718,7 @@ test("provisions, delegates, operates, and revokes one managed client without au
       await expectCoarseDenial(operatorPage, path);
     }
 
-    clientOwnerContext = await browser.newContext();
-    const clientOwnerPage = await clientOwnerContext.newPage();
-    await signIn(clientOwnerPage, CLIENT_OWNER.email);
+    await clientOwnerPage.goto("/client-home");
     await clientOwnerPage.setViewportSize({ width: 390, height: 844 });
     await clientOwnerPage.goto("/client-home");
     await expect(clientOwnerPage.getByRole("heading", {
@@ -1553,6 +1767,23 @@ test("provisions, delegates, operates, and revokes one managed client without au
       .getByRole("link", { name: "Service Reports" }).click();
     await expect(clientOwnerPage.getByText(REPORT_SUMMARY)).toBeVisible();
     await expect(clientOwnerPage.getByText(SALES_REPORT_SUMMARY)).toBeVisible();
+
+    await providerPage.goto("/managed-clients");
+    await expect(providerPage.getByText("Local pilot ready", { exact: true })).toBeVisible();
+    await expect(providerPage.getByText(
+      "Hosted preview not established / Production configuration incomplete",
+      { exact: true },
+    )).toBeVisible();
+    const changedReplay = await providerPage.request.post(
+      "/api/trusted-intake/website-leads",
+      signedPilotSubmission({
+        ...sourcePayload,
+        message: "Changed fictional controlled-pilot message.",
+      }, signedAt),
+    );
+    expect(changedReplay.status()).toBe(409);
+    expect(JSON.stringify(await changedReplay.json()))
+      .not.toContain("Changed fictional controlled-pilot message.");
 
     await clientOwnerPage.goto("/managed-clients");
     await expect(clientOwnerPage.getByText(PROVIDER.name)).toBeVisible();

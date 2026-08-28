@@ -11,22 +11,24 @@ transcript or duplicate changelog.
 - Managed Client Provisioning V1: `0d3782f feat: add managed client provisioning`.
 - Initial Client Access Invitations V1: `93d6f8a feat: add initial client access invitations`.
 - Trusted Website Source Provisioning V1: `237d7ee feat: add trusted website source provisioning`.
-- Current milestone: Controlled Pilot Readiness V1, completed by the implementation and
+- Controlled Pilot Readiness V1: `3a3cc45 feat: add controlled pilot readiness`.
+- Current milestone: Full Controlled Pilot Acceptance V1, completed by the acceptance and
   documentation commit containing this handoff.
-- Next milestone: Full Controlled Pilot Acceptance V1.
+- Next milestone: Client Action Notifications V1.
 - Push status: no push is authorized by this sprint.
 
-Controlled Pilot Readiness derives nine fixed facts for each latest provisioned managed Client from
-current authoritative evidence and stores no checklist state. Local readiness requires zero blocked
-facts; hosted preview remains not established and production configuration remains incomplete.
-Opaque output, exact parsing, module-conditional applicability, safe blockers, named resolvers, and
-context-preserving Managed Clients/Portfolio destinations prevent authority or environment claims
-from leaking through presentation.
+One uniquely namespaced local Chromium fixture now proves the complete pilot across four separate
+identities: UI provisioning, truthful one-time Owner invitation, Client Home entry, UI Website-source
+configuration, signed intake plus replay safety, managed Sales, Won-Service Playbook handoff, Client
+Request collaboration, recurring delivery, finalized reporting, readiness, and immediate managed-
+access revocation. The journey retains selected-Organization, scope, role, financial, restricted-
+Request, Direct Mail, and safe-error boundaries and performs exact Organization-scoped cleanup.
 
-Validation passed ESLint, standalone TypeScript, all 183 Vitest files with 3,899 tests, production
-build, zero-vulnerability audit, a clean reset, all 84 pgTAP files with 6,870 assertions, focused
-readiness at 21 assertions, and Chromium 23/23 in 6.0 minutes. Final acceptance Auth, Organization,
-and all Artwork Storage residue was independently verified as `0|0|0`.
+Validation passes ESLint, standalone TypeScript, all 183 Vitest files with 3,899 tests, production
+build, zero-vulnerability audit, a clean reset, all 84 pgTAP files with 6,870 assertions, all 15
+concurrency commands, and complete Chromium 23/23. The focused pilot journey passes independently;
+Auth, Organization, operation, and Storage residue is `0|0|0|0`. Hosted preview remains not
+established and production configuration remains incomplete.
 
 - Active branch: `feature/controlled-pilot-operations` in the dedicated
   `atlas-controlled-pilot` worktree.

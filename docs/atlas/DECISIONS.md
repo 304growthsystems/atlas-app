@@ -762,3 +762,26 @@ blocked facts. Repair destinations preserve authority context: platform setup re
 Clients, while Client operational work begins in the provider Portfolio before delegated entry.
 No readiness fact grants authority, mutates business state, or changes replay, stale-version,
 pending-lock, or error-redaction behavior.
+
+## 2026-08-28: The controlled pilot is one bounded multi-identity acceptance fixture
+
+Controlled-pilot acceptance extends the existing managed-service control-plane journey instead of
+creating a parallel synthetic workflow. The fixture begins with four fixed fictional Auth identities,
+one provider Organization, one unrelated Organization, and one explicit platform provisioner. Every
+pilot boundary that an operator or Client must perform uses the real browser UI or signed public
+intake endpoint; bounded database setup is limited to deterministic local catalog prerequisites and
+verification.
+
+The provisioned Client Organization is discovered only through immutable provisioning lineage.
+Interrupted-run recovery and teardown use that exact lineage plus fixed actor/provisioner IDs, then
+delete only records owned by the discovered Organization and exact fictional users. Ambiguous
+lineage stops cleanup. Name wildcards and broad deletion are forbidden, and teardown fails unless
+Auth, Organization, source, invitation, provisioning, and related operation evidence is absent.
+
+Local acceptance requires separate provider, operator, unauthorized operator, and Client Owner
+sessions; truthful manual invitation delivery; signed Website intake with exact replay and changed-
+replay conflict; full Lead-to-Service and Client collaboration evidence; finalized reporting;
+derived local readiness; no raw identifiers rendered in page text or safe errors; and immediate
+revocation with preserved history. Previously accepted
+two-session invitation and source harnesses remain the concurrency authority. Local readiness does
+not establish hosted-preview or production readiness.

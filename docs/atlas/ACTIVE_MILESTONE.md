@@ -1,55 +1,52 @@
-# Active Milestone: Controlled Pilot Readiness V1
+# Active Milestone: Full Controlled Pilot Acceptance V1
 
-Status: completed by the implementation and documentation commit containing this record.
+Status: completed by the acceptance and documentation commit containing this record.
 
 ## Objective
 
-Give an explicitly authorized platform operator one factual launch view for each provisioned
-managed Client without creating a parallel checklist or overstating environment readiness.
+Prove one uniquely namespaced fictional managed Client through the complete controlled Atlas pilot
+without shared credentials, direct SQL for pilot-boundary provisioning, rendered raw identifiers,
+Direct Mail enablement, false delivery claims, production claims, or fixture residue.
 
 ## Capability
 
-PostgreSQL derives nine ordered facts from current Organization state, confirmed IANA timezone,
-immutable provisioned modules, conflict-free managed relationship scopes, eligible individual
-operator authority, issued and accepted Owner access, Client Home eligibility, active Service and
-applied Playbook evidence, Sales routing, accepted signed Website intake, and exact Reporting
-finalization capability. Optional Service, Sales, trusted-intake, and Reporting facts are
-`not_required` only when their module was not selected at provisioning.
-
-The projection is read-only, platform-capability-bound, and uses actor-bound opaque readiness
-keys. Local readiness requires zero blocked facts. Hosted preview is always `not_established` and
-production is always `configuration_incomplete` until separate authoritative environment evidence
-exists. The UI shows complete, blocked, and not-required facts with safe reasons, named resolvers,
-and destinations that preserve provider/client context: platform configuration stays in Managed
-Clients and operational repair enters through the provider Portfolio.
+The existing managed-service control-plane Chromium journey now begins from only four separate Auth
+identities, a provider Organization, an unrelated Organization, and one explicit platform
+provisioner. Through the real UI it creates the Client Organization, confirms its timezone and
+general modules, establishes provider authority, issues and accepts one-time Owner access, enters
+truthful empty Client Home, configures an Ed25519 Website source, and sends a signed request through
+the real trusted-intake endpoint. The same accepted Lead is contacted, qualified, converted, Won,
+and handed to a selected Playbook, assignee, due date, active Service, obligation, and Request before
+Client response, provider resolution, recurring work, finalized reports, Client Home evidence, and
+focused managed-access revocation are proven.
 
 ## Acceptance
 
-Focused application coverage proves exact-shape parsing, fixed fact cardinality, destination
-allowlisting, UUID and unsafe-text rejection, state consistency, explicit-capability hiding, honest
-empty and environment states, and no internal-key rendering. Twenty-one pgTAP assertions prove
-authenticated-only execution, private key derivation, no checklist table, ordinary Owner denial,
-module-conditional facts, Owner-access transition, immediate timezone regression, opaque output,
-safe blockers, and conservative hosted/production states.
+One browser journey proves separate provider, operator, unauthorized operator, and Client Owner
+sessions; selected-Organization isolation; Client/provider scope projection; financial and
+restricted-Request redaction; no Direct Mail entitlement; truthful manual invitation delivery;
+exact and changed source replay; derived `Local pilot ready` with hosted preview still not
+established and production still incomplete; immediate delegated-access revocation; retained
+historical evidence; and exact Organization-scoped teardown. The previously accepted invitation and
+source two-session harnesses remain the authoritative concurrency proof.
 
 ## Validation
 
-Validation passed ESLint, standalone TypeScript, all 183 Vitest files with 3,899 tests, production
+Validation passes ESLint, standalone TypeScript, all 183 Vitest files with 3,899 tests, production
 build, zero-vulnerability audit, a clean local Supabase reset, all 84 pgTAP files with 6,870
-assertions, focused readiness pgTAP with 21 assertions, and full Chromium 23/23 in 6.0 minutes.
-The final fixture-scoped Auth, Organization, and all Artwork Storage residue query was `0|0|0`;
-`git diff --check` also passed.
+assertions, all 15 concurrency commands, and complete Chromium 23/23. The focused pilot journey
+passes in one session and independent Auth, Organization, operation, and Storage residue is
+`0|0|0|0`; `git diff --check` also passes.
 
 ## Remaining Risks
 
-No authoritative hosted-preview deployment/configuration evidence exists, and production secrets,
-scheduler, monitoring, domain, hosting, source sender, and operational ownership remain external
-and human-gated. The readiness projection intentionally cannot promote either environment. V1
-evaluates the latest provisioning per managed Client and does not provide a historical readiness
-timeline or notification delivery.
+Hosted-preview deployment evidence and production secrets, sender configuration, scheduler,
+monitoring, domain, hosting, incident ownership, and real invitation delivery remain external and
+human-gated. The acceptance fixture proves local capability only. It intentionally uses fixed
+fictional local Auth identities and bounded test setup for catalog prerequisites; no fixture data or
+secret material is committed.
 
 ## Next
 
-Complete Full Controlled Pilot Acceptance V1 with one uniquely namespaced fictional Organization
-journey spanning platform provisioning, Owner invitation acceptance, Client Home, Service delivery,
-Sales, trusted signed intake, Reporting, revocation, and proven zero residue.
+Implement Client Action Notifications V1 as in-application awareness derived from authoritative
+workflow evidence. Do not claim email or SMS delivery and do not duplicate Command Center truth.
