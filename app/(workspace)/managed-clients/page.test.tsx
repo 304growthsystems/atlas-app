@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   loadInitialAccess: vi.fn(),
   loadProvisioning: vi.fn(),
   loadRelationships: vi.fn(),
+  loadTrustedSources: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
   revokeOperator: vi.fn(),
   revokeRelationship: vi.fn(),
@@ -41,6 +42,9 @@ vi.mock("@/lib/managed-client-provisioning", () => ({
 vi.mock("@/lib/initial-client-access", () => ({
   loadInitialClientAccessWorkspace: mocks.loadInitialAccess,
 }));
+vi.mock("@/lib/trusted-website-source-provisioning", () => ({
+  loadTrustedWebsiteSourceWorkspace: mocks.loadTrustedSources,
+}));
 vi.mock("@/components/managed-client-provisioning-form", () => ({
   ManagedClientProvisioningForm: ({ workspace }: { workspace: { providerName: string } }) => (
     <div>Provisioning for {workspace.providerName}</div>
@@ -49,6 +53,11 @@ vi.mock("@/components/managed-client-provisioning-form", () => ({
 vi.mock("@/components/initial-client-access-panel", () => ({
   InitialClientAccessPanel: ({ workspace }: { workspace: { candidates: unknown[] } }) => (
     <div>Initial access for {workspace.candidates.length} Clients</div>
+  ),
+}));
+vi.mock("@/components/trusted-website-source-panel", () => ({
+  TrustedWebsiteSourcePanel: ({ workspace }: { workspace: { targets: unknown[] } }) => (
+    <div>Trusted sources for {workspace.targets.length} targets</div>
   ),
 }));
 vi.mock("@/app/managed-service-actions", () => ({
@@ -82,6 +91,7 @@ beforeEach(() => {
   mocks.loadManagedContext.mockResolvedValue(null);
   mocks.loadProvisioning.mockResolvedValue(null);
   mocks.loadInitialAccess.mockResolvedValue(null);
+  mocks.loadTrustedSources.mockResolvedValue(null);
   mocks.loadRelationships.mockResolvedValue([relationship]);
   mocks.loadAssignments.mockResolvedValue([{
     assignmentKey,
@@ -187,6 +197,12 @@ describe("Managed Clients control plane", () => {
     mocks.loadInitialAccess.mockResolvedValueOnce({ candidates: [{}], invitations: [] });
     const html = renderToStaticMarkup(await ManagedClientsPage());
     expect(html).toContain("Initial access for 1 Clients");
+  });
+
+  it("renders trusted source provisioning only for explicit platform capability context", async () => {
+    mocks.loadTrustedSources.mockResolvedValueOnce({ targets: [{}], clients: [], sources: [] });
+    const html = renderToStaticMarkup(await ManagedClientsPage());
+    expect(html).toContain("Trusted sources for 1 targets");
   });
 
   it("locks every managed mutation control while an action is pending", async () => {

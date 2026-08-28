@@ -51,6 +51,7 @@ function dependencies(overrides: Partial<TrustedWebsiteLeadIntakeDependencies> =
       maxBodyBytes: 1024,
     })),
     ingest,
+    recordFailure: vi.fn(async () => undefined),
     ...overrides,
   };
   return { value, ingest };
@@ -156,6 +157,7 @@ describe("trusted website Lead HTTP intake", () => {
     expect(response.status).toBe(401);
     expect(await body(response)).toEqual({ error: "The submission could not be verified." });
     expect(ingest).not.toHaveBeenCalled();
+    expect(value.recordFailure).not.toHaveBeenCalled();
   });
 
   it("does not distinguish inactive and unknown sources", async () => {
@@ -183,6 +185,7 @@ describe("trusted website Lead HTTP intake", () => {
     expect(response.status).toBe(400);
     expect(JSON.stringify(await body(response))).not.toContain("Private payload");
     expect(ingest).not.toHaveBeenCalled();
+    expect(value.recordFailure).toHaveBeenCalledWith(SOURCE_KEY, "invalid_payload");
   });
 
   it("rejects unsupported schema after successful verification", async () => {
@@ -192,6 +195,7 @@ describe("trusted website Lead HTTP intake", () => {
     }), value);
     expect(response.status).toBe(422);
     expect(ingest).not.toHaveBeenCalled();
+    expect(value.recordFailure).toHaveBeenCalledWith(SOURCE_KEY, "unsupported_schema");
   });
 
   it("streams and rejects bodies above the source policy limit", async () => {

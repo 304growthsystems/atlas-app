@@ -83,8 +83,16 @@ export type TrustedWebsiteLeadIntakeDependencies = {
     payload: TrustedWebsiteLeadPayload;
     signedAt: string;
   }) => Promise<TrustedWebsiteLeadIntakeResult>;
+  recordFailure?: (sourceKey: string, category: TrustedWebsiteLeadFailureCategory) => Promise<void>;
   now?: () => Date;
 };
+
+export type TrustedWebsiteLeadFailureCategory =
+  | "invalid_payload"
+  | "unsupported_schema"
+  | "replay_conflict"
+  | "routing_unavailable"
+  | "temporary_failure";
 
 class ProtocolFailure extends Error {
   constructor(public readonly status: number, public readonly publicMessage: string) {
@@ -249,6 +257,7 @@ export async function handleTrustedWebsiteLeadIntake(
   request: Request,
   dependencies: TrustedWebsiteLeadIntakeDependencies,
 ): Promise<Response> {
+  let verifiedSourceKey: string | null = null;
   try {
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { allow: "POST", "cache-control": "no-store" } });
@@ -285,6 +294,7 @@ export async function handleTrustedWebsiteLeadIntake(
     const rawBody = await readBoundedBody(request, source.maxBodyBytes);
     verifySignature({ sourceKey, signedAt: signedAtHeader, rawBody, signature,
       publicKey: source.verificationPublicKey });
+    verifiedSourceKey = sourceKey;
     let rawPayload: unknown;
     try {
       rawPayload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBody));
@@ -311,6 +321,18 @@ export async function handleTrustedWebsiteLeadIntake(
       receipt: result.receiptKey,
     });
   } catch (error) {
+    if (verifiedSourceKey && dependencies.recordFailure) {
+      let category: TrustedWebsiteLeadFailureCategory = "temporary_failure";
+      if (error instanceof ProtocolFailure && error.status === 400) category = "invalid_payload";
+      if (error instanceof ProtocolFailure && error.status === 422) category = "unsupported_schema";
+      if (error instanceof TrustedWebsiteLeadMutationError && error.kind === "conflict") {
+        category = "replay_conflict";
+      }
+      if (error instanceof TrustedWebsiteLeadMutationError && error.kind === "configuration") {
+        category = "routing_unavailable";
+      }
+      await dependencies.recordFailure(verifiedSourceKey, category).catch(() => undefined);
+    }
     if (error instanceof ProtocolFailure) {
       return safeJson(error.status, { error: error.publicMessage });
     }

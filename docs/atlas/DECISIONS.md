@@ -4,6 +4,19 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-28: Trusted Website sources are platform-owned public-key configuration
+
+Trusted Website source provisioning reuses the individual managed-Client platform capability;
+Owner, Administrator, and delegated provider roles alone never grant it. The database resolves
+actor-bound managed Client and Sales routing candidates, stores only a canonical raw Ed25519 public
+verification key, and makes Organization targeting immutable for the lifetime of a source. The
+public source identifier is initial-delivery configuration, not tenant authority: it is returned
+once, omitted from replay/readiness, and every signed intake derives target and routing from the
+private registry. Key rotation and bounded policy changes append immutable version evidence. Safe
+failure health is recorded only after signature verification and contains no body, signature,
+contact data, source identifier, or key material. Local readiness never implies Sites Studio hosted
+or production configuration.
+
 ## 2026-08-28: Initial Client access is a one-time identity-bound grant
 
 Initial Owner and optional initial Administrator access is issued only by the individual managed-

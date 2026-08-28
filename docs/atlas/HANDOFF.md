@@ -9,6 +9,31 @@ transcript or duplicate changelog.
   `atlas-controlled-pilot` worktree.
 - Sprint baseline: `525d1df417dc51dc050237a49cfc9d1cd4b7ae7e`.
 - Managed Client Provisioning V1: `0d3782f feat: add managed client provisioning`.
+- Initial Client Access Invitations V1: `93d6f8a feat: add initial client access invitations`.
+- Current milestone: Trusted Website Source Provisioning V1, completed by the implementation and
+  documentation commit containing this handoff.
+- Next milestone: Controlled Pilot Readiness V1.
+- Push status: no push is authorized by this sprint.
+
+Trusted Website Source Provisioning now reuses the individual platform capability and projects only
+opaque eligible managed-Client, optional Client, and Sales routing choices. PostgreSQL validates and
+stores only the raw Ed25519 public verification key, fixes tenant/routing authority in private source
+configuration, returns the generated public source identifier once, preserves exact replay even
+after later routing revocation, rejects changed replay and cross-Organization retargeting, and keeps
+immutable operation/version events. Readiness exposes only a short public-key fingerprint and
+factual active, routing, accepted-submission, safe-failure, bounded-policy, and external production
+configuration states.
+
+Validation passed ESLint, standalone TypeScript, all 181 Vitest files with 3,886 tests, production
+build, zero-vulnerability audit, a clean reset, all 83 pgTAP files with 6,849 assertions, focused
+source provisioning at 58 assertions, both affected concurrency harnesses, and Chromium 23/23 in
+5.9 minutes. The source race produced one creator and one exact replay with zero fixture residue;
+final acceptance Auth, Organization, and Artwork Storage residue was `0|0|0`.
+
+- Active branch: `feature/controlled-pilot-operations` in the dedicated
+  `atlas-controlled-pilot` worktree.
+- Sprint baseline: `525d1df417dc51dc050237a49cfc9d1cd4b7ae7e`.
+- Managed Client Provisioning V1: `0d3782f feat: add managed client provisioning`.
 - Current milestone: Initial Client Access Invitations V1, completed by the implementation and
   documentation commit containing this handoff.
 - Next milestone: Trusted Website Source Provisioning V1.

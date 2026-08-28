@@ -98,4 +98,11 @@ export const trustedWebsiteLeadIntakeDependencies: TrustedWebsiteLeadIntakeDepen
     }
     return parseResult(data);
   },
+  async recordFailure(sourceKey, category) {
+    const { error } = await adminClient().rpc("record_trusted_website_lead_source_failure", {
+      p_source_key: sourceKey,
+      p_category: category,
+    });
+    if (error) throw new TrustedWebsiteLeadMutationError("configuration");
+  },
 };

@@ -141,12 +141,16 @@
   secrets, truthful manual delivery, immutable issue/revoke/accept evidence, identity and expiration
   revalidation, atomic Profile/Membership creation, exact replay/concurrency, and direct Client Home
   entry.
+- Trusted Website Source Provisioning V1 with explicit platform authority, opaque managed-Client
+  and routing candidates, canonical Ed25519 public-key validation, source-derived immutable tenant
+  targeting, one-time source identifier output, safe fingerprint/readiness projection, bounded
+  policy, exact replay/concurrency, key rotation, and verified-only coarse failure health.
 
 ## Recommended next
 
-Initial Client Access Invitations V1 is complete. Next, add platform-controlled Trusted Website
-Source Provisioning V1 with public-key validation, source-derived target authority, eligible routing
-owner revalidation, safe readiness, exact replay, and no private signing-key storage.
+Trusted Website Source Provisioning V1 is complete. Next, derive Controlled Pilot Readiness V1 from
+authoritative Organization, module, managed-access, Client-access, Service, Sales, trusted-intake,
+and Reporting evidence while keeping local, hosted-preview, and production states distinct.
 
 Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
 milestone to implement the committed sending/outbox contract with transactional persistence,

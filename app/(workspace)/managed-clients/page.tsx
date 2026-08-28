@@ -13,9 +13,11 @@ import { PageContainer } from "@/components/application-shell/page-container";
 import { ActionForm } from "@/components/forms/action-form";
 import { ManagedClientProvisioningForm } from "@/components/managed-client-provisioning-form";
 import { InitialClientAccessPanel } from "@/components/initial-client-access-panel";
+import { TrustedWebsiteSourcePanel } from "@/components/trusted-website-source-panel";
 import { getCurrentContext } from "@/lib/auth";
 import { loadInitialClientAccessWorkspace } from "@/lib/initial-client-access";
 import { loadManagedClientProvisioningWorkspace } from "@/lib/managed-client-provisioning";
+import { loadTrustedWebsiteSourceWorkspace } from "@/lib/trusted-website-source-provisioning";
 import {
   MANAGED_EFFECTIVE_ROLES,
   loadCurrentManagedServiceContext,
@@ -44,6 +46,8 @@ export default async function ManagedClientsPage() {
     .catch(() => null);
   const initialAccessWorkspacePromise = loadInitialClientAccessWorkspace(supabase)
     .catch(() => null);
+  const trustedSourceWorkspacePromise = loadTrustedWebsiteSourceWorkspace(supabase)
+    .catch(() => null);
   try {
     relationships = await loadManagedRelationships(supabase);
   } catch {
@@ -64,6 +68,7 @@ export default async function ManagedClientsPage() {
   }));
   const provisioningWorkspace = await provisioningWorkspacePromise;
   const initialAccessWorkspace = await initialAccessWorkspacePromise;
+  const trustedSourceWorkspace = await trustedSourceWorkspacePromise;
 
   return (
     <>
@@ -89,6 +94,10 @@ export default async function ManagedClientsPage() {
 
         {initialAccessWorkspace ? (
           <InitialClientAccessPanel workspace={initialAccessWorkspace} />
+        ) : null}
+
+        {trustedSourceWorkspace ? (
+          <TrustedWebsiteSourcePanel workspace={trustedSourceWorkspace} />
         ) : null}
 
         {details.length === 0 ? (
