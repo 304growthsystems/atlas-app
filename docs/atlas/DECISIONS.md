@@ -785,3 +785,36 @@ derived local readiness; no raw identifiers rendered in page text or safe errors
 revocation with preserved history. Previously accepted
 two-session invitation and source harnesses remain the concurrency authority. Local readiness does
 not establish hosted-preview or production readiness.
+
+## 2026-08-28: Client action notifications are event-derived awareness, not workflow truth
+
+Client Action Notifications V1 derives current awareness from exact immutable Client Request and
+Client Service Report events. It does not persist a notification aggregate, copy Command Center
+urgency, or alter Request and Report lifecycle authority. Request notices exist only while their
+source aggregate remains in the corresponding current action state. Report notices use only the
+event matching the latest report revision. Exact source event, family, recipient, and actor-bound
+opaque keys provide deterministic correlation and prevent duplicate notices.
+
+Recipients are direct active Client Owners/Administrators or the exact currently authorized
+provider operator assignment for a received Request. Selected Organization, Profile, Membership,
+relationship, assignment, delegated scope, effective role, source state, and source event are
+revalidated and locked before transition or entry. Provider entry changes managed context only
+inside the guarded server command. The browser cannot select tenant, recipient, role, source, or
+destination authority, and receives no destination metadata until the server resolves entry.
+
+Only recipient awareness persists: a monotonic read receipt, terminal dismissal, immutable receipt
+events, and exact operation replay evidence. Exact replay returns the established result, changed
+replay conflicts, stale versions fail, and competing transitions produce one winner without loser
+residue. Read and dismissal never complete work. Current source-state locking linearizes receipt
+changes with terminal Request or Report changes and rejects stale awareness without evidence.
+
+Issued time is immutable UTC event evidence. V1 assigns no urgency because Client-local due and
+overdue truth already belongs to authoritative Command Center projections. Fixed copy omits Request
+titles, notes, contacts, financials, source identifiers, correlation keys, and provider internals.
+Restricted Request sensitivity therefore cannot leak through notification presentation. Empty or
+dismissed awareness is not a healthy/all-clear claim.
+
+Atlas has not sent email or SMS. Any future external channel requires a separately approved durable
+provider contract covering consent, addressing, outbox attempts, idempotency, provider correlation,
+suppression, safe payloads, receipt semantics, retry/failure visibility, and truthful delivery
+claims. In-app read/dismiss evidence must not be reused as provider delivery evidence.

@@ -28,6 +28,18 @@ select has_trigger('public', 'client_request_events',
   'client_request_events_reject_mutation', 'event evidence is immutable');
 select has_trigger('public', 'client_request_operations',
   'client_request_operations_reject_mutation', 'operation evidence is immutable');
+select has_table('public', 'client_action_notification_receipts',
+  'notification receipt state exists outside workflow truth');
+select has_table('public', 'client_action_notification_receipt_events',
+  'notification receipt transitions retain immutable evidence');
+select has_table('public', 'client_action_notification_operations',
+  'notification commands retain replay evidence');
+select has_trigger('public', 'client_action_notification_receipts',
+  'client_action_notification_receipts_guard',
+  'notification receipt state requires the command boundary');
+select has_trigger('public', 'client_action_notification_receipt_events',
+  'client_action_notification_receipt_events_reject_mutation',
+  'notification receipt events are immutable');
 select fk_ok('public', 'client_requests', array['organization_id','client_id'],
   'public', 'clients', array['organization_id','id'],
   'Request Client lineage is tenant-safe');
@@ -45,13 +57,17 @@ select fk_ok('public', 'client_request_operations',
 select table_privs_are('public', private_table, application_role, array[]::text[],
   application_role || ' has no direct ' || private_table || ' privileges')
 from (values ('client_requests'), ('client_request_events'),
-  ('client_request_operations')) as private_tables(private_table)
+  ('client_request_operations'), ('client_action_notification_receipts'),
+  ('client_action_notification_receipt_events'),
+  ('client_action_notification_operations')) as private_tables(private_table)
 cross join (values ('anon'), ('authenticated'), ('service_role'))
   as application_roles(application_role);
 select policies_are('public', private_table, array[]::text[],
   private_table || ' has no permissive RLS policy')
 from (values ('client_requests'), ('client_request_events'),
-  ('client_request_operations')) as private_tables(private_table);
+  ('client_request_operations'), ('client_action_notification_receipts'),
+  ('client_action_notification_receipt_events'),
+  ('client_action_notification_operations')) as private_tables(private_table);
 select function_privs_are('public', public_function, argument_types,
   'authenticated', array['EXECUTE'], public_function || ' is an RPC boundary')
 from (values
@@ -65,6 +81,11 @@ from (values
   ('get_client_request_attention', array['uuid','integer']::text[]),
   ('get_managed_client_request_portfolio', array['integer']::text[]),
   ('enter_managed_client_request_portfolio_item', array['text']::text[])
+  ,('get_client_action_notifications', array['uuid','integer']::text[])
+  ,('transition_client_action_notification',
+    array['uuid','text','text','uuid','bigint']::text[])
+  ,('enter_client_action_notification_destination',
+    array['uuid','text']::text[])
 ) as functions(public_function, argument_types);
 select ok(not pg_catalog.has_function_privilege('authenticated', private_function,
   'EXECUTE'), private_function || ' remains private')
@@ -73,6 +94,11 @@ from (values
   ('public.client_request_key(uuid,uuid,uuid)'),
   ('public.client_request_command_fingerprint(jsonb)'),
   ('public.guard_client_request_mutation()')
+  ,('public.client_action_notification_candidates(uuid)')
+  ,('public.client_action_notification_key(uuid,uuid,uuid,text)')
+  ,('public.client_action_notification_command_fingerprint(jsonb)')
+  ,('public.lock_client_action_notification_authority(uuid,uuid,text,uuid,uuid)')
+  ,('public.lock_client_action_notification_source(uuid,uuid,uuid,text,uuid)')
 ) as private_functions(private_function);
 select throws_ok($$select public.canonical_client_request_text(
   U&'Approve\200Bnow',200,true)$$,
@@ -143,6 +169,10 @@ where id in ('d7100000-0000-4000-8000-000000000001','d7100000-0000-4000-8000-000
 
 create temporary table request_test_keys(label text primary key, request_key text);
 grant select, insert, update on request_test_keys to authenticated;
+create temporary table notification_test_keys(
+  label text primary key, notification_key text
+);
+grant select, insert, update on notification_test_keys to authenticated;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','d7100000-0000-4000-8000-000000000001',true);
@@ -265,6 +295,70 @@ select results_eq(format($sql$select request_state::text,request_version,
   (select request_key from request_test_keys where label='approval')),
   $$values ('requested'::text,1::bigint,true,false,false)$$,
   'opaque focus projects only Client-side response capability');
+select is((select count(*) from public.get_client_action_notifications(
+  'd7200000-0000-4000-8000-000000000002',100)
+  where notification_key is not null),3::bigint,
+  'Client Owner receives one exact Request notification per immutable requested event');
+select ok((select bool_and(
+    family='client_request_awaiting_response'
+    and notification_state='unread' and notification_version=1
+    and title='Client Request needs your response'
+    and destination_kind='client_request'
+    and destination_key ~ '^msp1_[0-9a-f]{64}$'
+    and notification_key ~ '^msp1_[0-9a-f]{64}$'
+    and correlation_key ~ '^msp1_[0-9a-f]{64}$'
+    and evaluation_complete and not is_truncated)
+  from public.get_client_action_notifications(
+    'd7200000-0000-4000-8000-000000000002',100)
+  where notification_key is not null),
+  'Client Request notifications expose only fixed safe copy and opaque destinations');
+select is((select count(distinct notification_key) from
+  public.get_client_action_notifications(
+    'd7200000-0000-4000-8000-000000000002',100)),3::bigint,
+  'exact source event lineage cannot duplicate a notification');
+insert into notification_test_keys
+select 'client_request',notification_key
+from public.get_client_action_notifications(
+  'd7200000-0000-4000-8000-000000000002',100)
+where notification_key is not null order by notification_key limit 1;
+select results_eq(format($sql$select notification_state,notification_version,replayed
+  from public.transition_client_action_notification(
+    'd7200000-0000-4000-8000-000000000002',%L,'read',
+    'd7800000-0000-4000-8000-000000000001',1)$sql$,
+  (select notification_key from notification_test_keys where label='client_request')),
+  $$values ('read'::text,2::bigint,false)$$,
+  'Client Owner records terminal read evidence');
+select results_eq(format($sql$select notification_state,notification_version,replayed
+  from public.transition_client_action_notification(
+    'd7200000-0000-4000-8000-000000000002',%L,'read',
+    'd7800000-0000-4000-8000-000000000001',1)$sql$,
+  (select notification_key from notification_test_keys where label='client_request')),
+  $$values ('read'::text,2::bigint,true)$$,
+  'exact notification command replay returns established evidence');
+select throws_ok(format($sql$select * from public.transition_client_action_notification(
+  'd7200000-0000-4000-8000-000000000002',%L,'dismiss',
+  'd7800000-0000-4000-8000-000000000001',1)$sql$,
+  (select notification_key from notification_test_keys where label='client_request')),
+  '23505','CLIENT_ACTION_NOTIFICATION_OPERATION_CONFLICT',
+  'changed notification replay conflicts');
+select throws_ok(format($sql$select * from public.transition_client_action_notification(
+  'd7200000-0000-4000-8000-000000000002',%L,'dismiss',
+  'd7800000-0000-4000-8000-000000000002',1)$sql$,
+  (select notification_key from notification_test_keys where label='client_request')),
+  '40001','CLIENT_ACTION_NOTIFICATION_STALE_VERSION',
+  'stale notification version fails without evidence');
+select results_eq(format($sql$select notification_state,notification_version,replayed
+  from public.transition_client_action_notification(
+    'd7200000-0000-4000-8000-000000000002',%L,'dismiss',
+    'd7800000-0000-4000-8000-000000000003',2)$sql$,
+  (select notification_key from notification_test_keys where label='client_request')),
+  $$values ('dismissed'::text,3::bigint,false)$$,
+  'read awareness may be terminally dismissed');
+select is((select count(*) from public.get_client_action_notifications(
+    'd7200000-0000-4000-8000-000000000002',100)
+    where notification_key=(select notification_key from notification_test_keys
+      where label='client_request')),0::bigint,
+  'dismissal removes only awareness and not the underlying Request');
 select results_eq(format($sql$select request_state::text,replayed from public.transition_client_request(
   'd7200000-0000-4000-8000-000000000002',%L,'record_response','approved',
   'Approved after review.','d7700000-0000-4000-8000-000000000007',1)$sql$,
@@ -290,6 +384,21 @@ select throws_ok($$select * from public.get_client_request_360(
 
 -- Provider review resolves the aggregate; active attention disappears but history remains.
 select set_config('request.jwt.claim.sub','d7100000-0000-4000-8000-000000000001',true);
+select results_eq($$select family,title,destination_kind,notification_state
+  from public.get_client_action_notifications(
+    'd7200000-0000-4000-8000-000000000002',100)$$,
+  $$values ('client_response_received'::text,'Client response received'::text,
+    'client_request'::text,'unread'::text)$$,
+  'exact assigned provider operator receives the Client response notification');
+insert into notification_test_keys
+select 'provider_response',notification_key
+from public.get_client_action_notifications(
+  'd7200000-0000-4000-8000-000000000002',100)
+where family='client_response_received';
+select throws_ok($$select * from public.get_client_action_notifications(
+  'd7200000-0000-4000-8000-000000000001',100)$$,
+  '42501','NOT_AUTHORIZED',
+  'provider cannot substitute an unselected Organization parameter');
 update request_test_keys set request_key=(select request_key
   from public.get_client_request_360('d7200000-0000-4000-8000-000000000002',
     'd7400000-0000-4000-8000-000000000001',100)
@@ -300,6 +409,12 @@ select results_eq(format($sql$select request_state::text,replayed from public.tr
   (select request_key from request_test_keys where label='approval')),
   $$values ('resolved'::text,false)$$,
   'provider operator resolves a reviewed response');
+select throws_ok(format($sql$select * from public.transition_client_action_notification(
+  'd7200000-0000-4000-8000-000000000002',%L,'read',
+  'd7800000-0000-4000-8000-000000000004',1)$sql$,
+  (select notification_key from notification_test_keys where label='provider_response')),
+  '42501','NOT_AUTHORIZED',
+  'terminal Request state rejects stale awareness without receipt evidence');
 select results_eq(format($sql$select request_state::text,replayed from public.transition_client_request(
   'd7200000-0000-4000-8000-000000000002',%L,'resolve_request',null,null,
   'd7700000-0000-4000-8000-000000000009',2)$sql$,
@@ -403,6 +518,13 @@ select throws_ok($$update public.client_request_events set event_type='canceled'
   '55000','CLIENT_REQUEST_EVIDENCE_IMMUTABLE','event evidence cannot be rewritten');
 select throws_ok($$delete from public.client_request_operations$$,
   '55000','CLIENT_REQUEST_EVIDENCE_IMMUTABLE','operation evidence cannot be deleted');
+select throws_ok($$update public.client_action_notification_receipt_events
+  set event_type='dismissed'$$,
+  '55000','CLIENT_ACTION_NOTIFICATION_EVIDENCE_IMMUTABLE',
+  'notification receipt history cannot be rewritten');
+select is((select count(*) from public.client_action_notification_operations),
+  2::bigint,
+  'conflict and stale notification attempts leave no loser operation evidence');
 select throws_ok($$update public.client_requests set title='Rewritten' where state='resolved'$$,
   '55000','CLIENT_REQUEST_MUTATION_REQUIRES_COMMAND','aggregate cannot bypass commands');
 select is((select count(*) from public.client_requests

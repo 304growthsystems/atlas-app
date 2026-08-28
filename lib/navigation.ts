@@ -8,6 +8,7 @@ export interface NavigationItem {
 
 export const navigationItems = [
   { label: "Dashboard", href: "/dashboard" },
+  { label: "Notifications", href: "/notifications" },
   { label: "Home", href: "/client-home" },
   { label: "Service Reports", href: "/client-service-reports" },
   { label: "Managed Leads", href: "/managed-leads" },
@@ -37,6 +38,9 @@ export function navigationItemsForRole(
 ): readonly NavigationItem[] {
   return navigationItems.filter((item) => {
     if (managedContext) {
+      if (item.href === "/notifications") {
+        return ["administrator", "sales_manager", "salesperson"].includes(role);
+      }
       if (item.href === "/client-service-reports") {
         return ["reporting", "client_core", "service_delivery", "client_requests"]
           .every((scope) => managedContext.scopes.includes(scope as never))
@@ -65,6 +69,7 @@ export function navigationItemsForRole(
     if (item.href === "/client-home") {
       return role === "owner" || role === "administrator";
     }
+    if (item.href === "/notifications") return role !== "advertiser";
     if (item.href === "/client-service-reports") {
       return moduleAccess.clientOperations
         && (role === "owner" || role === "administrator");

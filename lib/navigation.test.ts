@@ -67,7 +67,7 @@ describe("role-aware workspace navigation", () => {
     }).map((item) => item.href);
 
     expect(visibleHrefs).toEqual([
-      "/dashboard", "/client-home", "/client-service-reports", "/sales-opportunities",
+      "/dashboard", "/notifications", "/client-home", "/client-service-reports", "/sales-opportunities",
       "/clients", "/services", "/tasks", "/managed-portfolio", "/managed-clients",
       "/organizations/settings",
     ]);
@@ -160,6 +160,7 @@ describe("role-aware workspace navigation", () => {
     };
     expect(navigationItemsForRole("administrator", enabled, managedContext)).toEqual([
       { label: "Dashboard", href: "/dashboard" },
+      { label: "Notifications", href: "/notifications" },
       { label: "Managed Leads", href: "/managed-leads" },
       { label: "Sales Opportunities", href: "/sales-opportunities" },
       { label: "Clients", href: "/clients" },

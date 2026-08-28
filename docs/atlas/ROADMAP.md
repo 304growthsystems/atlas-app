@@ -152,12 +152,16 @@
   spanning UI provisioning, one-time Client Owner access, signed Website intake, managed Sales,
   Won-Service Playbook handoff, Client collaboration, recurring delivery, finalized reporting,
   derived local readiness, immediate revocation, and Organization-scoped zero-residue cleanup.
+- Client Action Notifications V1 with exact Request and Report event lineage, current recipient and
+  source revalidation, immutable read/dismiss evidence, opaque server-resolved destinations,
+  provider-context entry, exact replay/concurrency, and truthful in-app-only delivery semantics.
 
 ## Recommended next
 
-Full Controlled Pilot Acceptance V1 is complete. Next, implement in-application Client Action
-Notifications from exact existing workflow lineage without duplicating Command Center truth or
-claiming email/SMS delivery.
+Client Action Notifications V1 is complete. Next, provision and authorize hosted preview, then
+rerun the accepted controlled-pilot journey there before inviting a real Client. Production
+secrets, external delivery providers, scheduler, monitoring, domain, and incident ownership remain
+separately human-gated.
 
 Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
 milestone to implement the committed sending/outbox contract with transactional persistence,

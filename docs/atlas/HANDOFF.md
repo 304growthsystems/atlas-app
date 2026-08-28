@@ -12,23 +12,26 @@ transcript or duplicate changelog.
 - Initial Client Access Invitations V1: `93d6f8a feat: add initial client access invitations`.
 - Trusted Website Source Provisioning V1: `237d7ee feat: add trusted website source provisioning`.
 - Controlled Pilot Readiness V1: `3a3cc45 feat: add controlled pilot readiness`.
-- Current milestone: Full Controlled Pilot Acceptance V1, completed by the acceptance and
+- Full Controlled Pilot Acceptance V1: `1401557 test: prove controlled Atlas pilot`.
+- Current milestone: Client Action Notifications V1, completed by the implementation and
   documentation commit containing this handoff.
-- Next milestone: Client Action Notifications V1.
+- Next operational step: provision and authorize hosted preview, then rerun the accepted pilot
+  before inviting a real Client.
 - Push status: no push is authorized by this sprint.
 
-One uniquely namespaced local Chromium fixture now proves the complete pilot across four separate
-identities: UI provisioning, truthful one-time Owner invitation, Client Home entry, UI Website-source
-configuration, signed intake plus replay safety, managed Sales, Won-Service Playbook handoff, Client
-Request collaboration, recurring delivery, finalized reporting, readiness, and immediate managed-
-access revocation. The journey retains selected-Organization, scope, role, financial, restricted-
-Request, Direct Mail, and safe-error boundaries and performs exact Organization-scoped cleanup.
+Client Action Notifications V1 derives three current recipient-safe awareness families from exact
+immutable Request and Report events. It persists only read/dismiss receipts, immutable receipt
+events, and exact-operation evidence; Command Center and source aggregates remain authoritative.
+Recipient authority, source currency, task sensitivity, and managed context are revalidated and
+locked before transitions or server-resolved destination entry. Copy and client payloads exclude
+restricted details, internal identifiers, and destination metadata. Empty means no visible
+awareness, not workflow health. Atlas sends no email or SMS and claims none.
 
-Validation passes ESLint, standalone TypeScript, all 183 Vitest files with 3,899 tests, production
-build, zero-vulnerability audit, a clean reset, all 84 pgTAP files with 6,870 assertions, all 15
-concurrency commands, and complete Chromium 23/23. The focused pilot journey passes independently;
-Auth, Organization, operation, and Storage residue is `0|0|0|0`. Hosted preview remains not
-established and production configuration remains incomplete.
+Validation passes ESLint, standalone TypeScript, all 187 Vitest files with 3,928 tests, production
+build, zero-vulnerability audit, a clean reset, all 84 pgTAP files with 6,911 assertions, all 18
+concurrency harnesses, and Chromium 23/23 in 4.8 minutes. Focused coverage is 83 application tests
+plus 167 database assertions. Independent Auth, Organization, receipt, receipt-event, operation,
+and Storage residue is `0|0|0|0|0|0`. Hosted preview and production remain human-gated.
 
 - Active branch: `feature/controlled-pilot-operations` in the dedicated
   `atlas-controlled-pilot` worktree.

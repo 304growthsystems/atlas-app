@@ -181,7 +181,9 @@ select ok(
 );
 select is(
   (
-    select pg_catalog.count(*)
+    select pg_catalog.array_agg(
+      relation.relname order by relation.relname::text collate "C"
+    )
     from pg_catalog.pg_class as relation
     join pg_catalog.pg_namespace as namespace
       on namespace.oid = relation.relnamespace
@@ -189,8 +191,12 @@ select is(
       and relation.relkind in ('r', 'p', 'v', 'm')
       and relation.relname ~* '(attention|alert|notification)'
   ),
-  0::bigint,
-  'F1 persists no attention, alert, or notification relation; Human Tasks are a separate durable domain'
+  array[
+    'client_action_notification_operations'::name,
+    'client_action_notification_receipt_events'::name,
+    'client_action_notification_receipts'::name
+  ],
+  'attention remains derived; only bounded notification receipt and operation evidence persists'
 );
 select policies_are(
   'storage', 'objects', array['artwork_asset_intakes_exact_insert'],

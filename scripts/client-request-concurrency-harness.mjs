@@ -9,6 +9,7 @@ const safeErrorTokens = [
   "CLIENT_REQUEST_STALE_VERSION",
   "CLIENT_REQUEST_INVALID_TRANSITION",
   "CLIENT_REQUEST_OPERATION_CONFLICT",
+  "CLIENT_ACTION_NOTIFICATION_STALE_VERSION",
   "NOT_AUTHORIZED",
 ];
 
@@ -36,6 +37,8 @@ const fixture = {
   resolveLoserOperationId: randomUUID(),
   revokedCreateOperationId: randomUUID(),
   revocationOperationId: randomUUID(),
+  notificationReadOperationId: randomUUID(),
+  notificationDismissOperationId: randomUUID(),
 };
 
 const userIds = [fixture.providerUserId, fixture.clientOwnerUserId];
@@ -190,6 +193,17 @@ function transitionCall(
   `;
 }
 
+function notificationTransitionCall(notificationKey, action, operationId, expectedVersion) {
+  return `
+    select pg_catalog.concat_ws('|', notification_key, notification_state,
+      notification_version::text, replayed::text)
+    from public.transition_client_action_notification(
+      ${quote(fixture.clientOrganizationId)}::uuid, ${quote(notificationKey)},
+      ${quote(action)}, ${quote(operationId)}::uuid, ${expectedVersion}
+    );
+  `;
+}
+
 const setup = `
   begin;
   insert into auth.users(
@@ -270,6 +284,12 @@ const setup = `
 const cleanup = `
   begin;
   set local session_replication_role=replica;
+  delete from public.client_action_notification_operations
+  where organization_id=${quote(fixture.clientOrganizationId)}::uuid;
+  delete from public.client_action_notification_receipt_events
+  where organization_id=${quote(fixture.clientOrganizationId)}::uuid;
+  delete from public.client_action_notification_receipts
+  where organization_id=${quote(fixture.clientOrganizationId)}::uuid;
   delete from public.client_request_operations
   where organization_id=${quote(fixture.clientOrganizationId)}::uuid;
   delete from public.client_request_events
@@ -528,6 +548,75 @@ try {
   });
   console.log("PASS: resolve versus cancel serializes with zero cancellation residue");
 
+  const notificationKey = await must("notification race locator", authenticated(
+    fixture.clientOwnerUserId,
+    `select notification_key
+     from public.get_client_action_notifications(
+       ${quote(fixture.clientOrganizationId)}::uuid, 100
+     ) where notification_key is not null
+     order by notification_key limit 1;`,
+  ));
+  if (!notificationKey.startsWith("msp1_")) {
+    throw new Error("notification race locator: no opaque notification available");
+  }
+  const notificationMarker = "CLIENT_ACTION_NOTIFICATION_LOCKED";
+  const notificationLeader = startPsql(authenticated(
+    fixture.clientOwnerUserId,
+    `${notificationTransitionCall(
+      notificationKey, "read", fixture.notificationReadOperationId, 1,
+    )}
+     select ${quote(notificationMarker)};
+     select pg_catalog.pg_sleep(4);`,
+  ), notificationMarker);
+  await requireReady(notificationLeader, "notification race leader");
+  const notificationFollower = startPsql(authenticated(
+    fixture.clientOwnerUserId,
+    `${notificationTransitionCall(
+      notificationKey, "dismiss", fixture.notificationDismissOperationId, 1,
+    )}`,
+    "atlas_client_action_notification_follower",
+  ));
+  await requireLockWait(
+    "atlas_client_action_notification_follower",
+    "notification read versus dismiss",
+  );
+  const [notificationLeaderResult, notificationFollowerResult] = await Promise.all([
+    notificationLeader.result,
+    notificationFollower.result,
+  ]);
+  if (!notificationLeaderResult.ok
+    || !notificationLeaderResult.stdout.includes("|read|2|false")) {
+    throw new Error("notification read versus dismiss: leader failed");
+  }
+  expectSafeFailure(
+    "notification read versus dismiss loser",
+    notificationFollowerResult,
+    "CLIENT_ACTION_NOTIFICATION_STALE_VERSION",
+  );
+  const notificationReplay = await must("notification exact replay", authenticated(
+    fixture.clientOwnerUserId,
+    notificationTransitionCall(
+      notificationKey, "read", fixture.notificationReadOperationId, 1,
+    ),
+  ));
+  if (!notificationReplay.endsWith("|read|2|true")) {
+    throw new Error("notification exact replay: established result was not returned");
+  }
+  const notificationEvidence = await must("notification race evidence", `
+    select pg_catalog.concat_ws('|',
+      (select count(*) from public.client_action_notification_receipts
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+      (select count(*) from public.client_action_notification_receipt_events
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+      (select count(*) from public.client_action_notification_operations
+       where organization_id=${quote(fixture.clientOrganizationId)}::uuid)
+    );
+  `);
+  if (notificationEvidence !== "1|1|1") {
+    throw new Error("notification read versus dismiss: loser left receipt evidence");
+  }
+  console.log("PASS: notification read versus dismiss has one winner, exact replay, and zero loser residue");
+
   const relationshipKey = await must("client relationship key", authenticated(
     fixture.clientOwnerUserId,
     "select relationship_key from public.get_client_managed_relationships();",
@@ -615,10 +704,16 @@ try {
         (select count(*) from public.client_request_events
          where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
         (select count(*) from public.client_request_operations
-         where operation_id in (${uuidSql(operationIds)}))
+         where operation_id in (${uuidSql(operationIds)})),
+        (select count(*) from public.client_action_notification_receipts
+         where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+        (select count(*) from public.client_action_notification_receipt_events
+         where organization_id=${quote(fixture.clientOrganizationId)}::uuid),
+        (select count(*) from public.client_action_notification_operations
+         where organization_id=${quote(fixture.clientOrganizationId)}::uuid)
       );
     `);
-    if (residue !== "0|0|0|0|0|0|0|0|0|0|0|0") {
+    if (residue !== "0|0|0|0|0|0|0|0|0|0|0|0|0|0|0") {
       throw new Error("Client Request concurrency cleanup left fixture residue");
     }
     console.log("PASS: Client Request concurrency fixture cleanup verified");

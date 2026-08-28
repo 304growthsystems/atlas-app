@@ -468,6 +468,21 @@ select ok(not exists(select 1 from public.get_finalized_client_service_reports(
   'd9200000-0000-4000-8000-000000000001',50) as report
   where pg_catalog.row_to_json(report)::text ~* 'd9[0-9a-f]{6}-|da[0-9a-f]{6}-|operation_id|membership_id'),
   'finalized DTO exposes no raw identifiers or operation evidence');
+select results_eq($$select family,title,destination_kind,notification_state,
+    notification_version,evaluated_notification_count
+  from public.get_client_action_notifications(
+    'd9200000-0000-4000-8000-000000000001',50)$$,
+  $$values ('finalized_report_available'::text,
+    'Client Service Report is ready'::text,
+    'client_service_report'::text,'unread'::text,1::bigint,1::integer)$$,
+  'direct Owner receives only the latest finalized Report event as awareness');
+select ok((select destination_key ~ '^msp1_[0-9a-f]{64}$'
+    and notification_key ~ '^msp1_[0-9a-f]{64}$'
+    and correlation_key ~ '^msp1_[0-9a-f]{64}$'
+    and evaluation_complete and not is_truncated
+  from public.get_client_action_notifications(
+    'd9200000-0000-4000-8000-000000000001',50)),
+  'Report notification exposes a focused opaque destination and safe completeness');
 
 select set_config('request.jwt.claim.sub','d9100000-0000-4000-8000-000000000003',true);
 select throws_ok($$select * from public.get_client_service_reporting_options(

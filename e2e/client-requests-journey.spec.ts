@@ -237,6 +237,12 @@ function cleanupFixture(): string {
     set local session_replication_role=replica;
     update public.profiles set active_managed_service_assignment_id=null
     where id in (${sqlList(USER_IDS)});
+    delete from public.client_action_notification_operations
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_action_notification_receipt_events
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
+    delete from public.client_action_notification_receipts
+    where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.client_request_operations
     where organization_id='${MANAGED_CLIENT.id}'::uuid;
     delete from public.client_request_events
@@ -278,6 +284,12 @@ function cleanupFixture(): string {
       + (select count(*) from public.managed_service_operator_assignments
          where id in (${sqlList(ASSIGNMENT_IDS)}))
       + (select count(*) from public.client_requests
+         where organization_id='${MANAGED_CLIENT.id}'::uuid)
+      + (select count(*) from public.client_action_notification_receipts
+         where organization_id='${MANAGED_CLIENT.id}'::uuid)
+      + (select count(*) from public.client_action_notification_receipt_events
+         where organization_id='${MANAGED_CLIENT.id}'::uuid)
+      + (select count(*) from public.client_action_notification_operations
          where organization_id='${MANAGED_CLIENT.id}'::uuid);
   `);
 }
@@ -414,7 +426,20 @@ test("moves one restricted Client Request through Client response and provider r
       scrollWidth: document.documentElement.scrollWidth,
     }));
     expect(clientHomeViewport.scrollWidth).toBeLessThanOrEqual(clientHomeViewport.clientWidth);
-    await clientRequestLink.click();
+    await clientPage.goto("/notifications");
+    await expect(clientPage.getByRole("heading", { level: 1, name: "Notifications" }))
+      .toBeVisible();
+    await expect(clientPage.getByRole("heading", {
+      name: "Client Request needs your response",
+    })).toBeVisible();
+    await expect(clientPage.getByText("Atlas has not sent email or SMS", { exact: false }))
+      .toBeVisible();
+    await expect(clientPage.getByText(REQUEST_TITLE, { exact: true })).toHaveCount(0);
+    await expect(clientPage.getByText(REQUEST_INSTRUCTIONS, { exact: true })).toHaveCount(0);
+    await clientPage.getByRole("button", { name: "Mark read" }).click();
+    await expect(clientPage.getByText("Read", { exact: true })).toBeVisible();
+    await clientPage.getByRole("button", { name: "Open source" }).click();
+    await expect(clientPage).toHaveURL(clientRequestPath!);
     await expect(clientPage.getByRole("heading", { level: 1, name: "Client Request" })).toBeVisible();
     await expect(clientPage.getByText(REQUEST_INSTRUCTIONS, { exact: true })).toBeVisible();
     await clientPage.getByLabel("Response outcome").selectOption("approved");
@@ -431,6 +456,9 @@ test("moves one restricted Client Request through Client response and provider r
       .toBeVisible();
     await expect(clientPage.getByRole("link", { name: "Open Request history" }))
       .toHaveAttribute("href", clientRequestPath!);
+    await clientPage.goto("/notifications");
+    await expect(clientPage.getByRole("heading", { name: "No current notifications" }))
+      .toBeVisible();
 
     await providerPage.goto("/managed-portfolio");
     const reviewSection = providerPage.locator("section").filter({
@@ -440,7 +468,12 @@ test("moves one restricted Client Request through Client response and provider r
     await expect(reviewRequest).toBeVisible();
     await expect(reviewRequest).toContainText("304 responsible");
     await expect(waitingSection.getByText(REQUEST_TITLE, { exact: true })).toHaveCount(0);
-    await reviewRequest.getByRole("button", { name: "Open Client Request" }).click();
+    await providerPage.goto("/notifications");
+    await expect(providerPage.getByRole("heading", { name: "Client response received" }))
+      .toBeVisible();
+    await expect(providerPage.getByText(REQUEST_TITLE, { exact: true })).toHaveCount(0);
+    await expect(providerPage.getByText(RESPONSE_NOTE, { exact: true })).toHaveCount(0);
+    await providerPage.getByRole("button", { name: "Open source" }).click();
     await expect(providerPage).toHaveURL(/\/client-requests\/msp1_[0-9a-f]{64}$/u);
     const providerResolvedPath = new URL(providerPage.url()).pathname;
     await expect(providerPage.getByText(RESPONSE_NOTE, { exact: true })).toBeVisible();
@@ -450,6 +483,9 @@ test("moves one restricted Client Request through Client response and provider r
     expect((await resolvePost).ok()).toBe(true);
     await expect(providerPage.getByText("resolved", { exact: true }).first()).toBeVisible();
     await expect(providerPage.getByText("This Client Request is complete. Its recorded evidence is read-only."))
+      .toBeVisible();
+    await providerPage.goto("/notifications");
+    await expect(providerPage.getByRole("heading", { name: "No current notifications" }))
       .toBeVisible();
     await clientPage.goto("/client-home");
     const completedRequest = clientPage.locator("article").filter({

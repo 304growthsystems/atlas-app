@@ -1203,7 +1203,8 @@ test("proves one controlled pilot from provisioning through revocation", async (
 
     const managedNavigation = operatorPage.getByRole("navigation", { name: "Primary navigation" });
     await expect(managedNavigation.getByRole("link")).toHaveText([
-      "Dashboard", "Service Reports", "Managed Leads", "Sales Opportunities", "Clients", "Services",
+      "Dashboard", "Notifications", "Service Reports", "Managed Leads", "Sales Opportunities",
+      "Clients", "Services",
     ]);
     for (const label of [
       "Home", "Campaigns", "Advertisers", "Sales Pipeline", "Artwork", "Payments", "Tasks",
