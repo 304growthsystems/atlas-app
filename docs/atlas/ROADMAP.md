@@ -145,12 +145,15 @@
   and routing candidates, canonical Ed25519 public-key validation, source-derived immutable tenant
   targeting, one-time source identifier output, safe fingerprint/readiness projection, bounded
   policy, exact replay/concurrency, key rotation, and verified-only coarse failure health.
+- Controlled Pilot Readiness V1 with nine evidence-derived Organization, access, Service, Sales,
+  trusted-intake, and Reporting facts; module-conditional requirements; actor-bound opaque output;
+  context-safe repair paths; and distinct fail-closed local, hosted-preview, and production levels.
 
 ## Recommended next
 
-Trusted Website Source Provisioning V1 is complete. Next, derive Controlled Pilot Readiness V1 from
-authoritative Organization, module, managed-access, Client-access, Service, Sales, trusted-intake,
-and Reporting evidence while keeping local, hosted-preview, and production states distinct.
+Controlled Pilot Readiness V1 is complete. Next, prove one complete uniquely namespaced fictional
+managed-Client journey across platform provisioning, Client Owner access, delivery, Sales, signed
+Website intake, Reporting, revocation, and Organization-scoped zero-residue cleanup.
 
 Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
 milestone to implement the committed sending/outbox contract with transactional persistence,

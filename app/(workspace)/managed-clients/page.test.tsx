@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   context: vi.fn(),
   loadAssignments: vi.fn(),
   loadCandidates: vi.fn(),
+  loadPilotReadiness: vi.fn(),
   loadManagedContext: vi.fn(),
   loadInitialAccess: vi.fn(),
   loadProvisioning: vi.fn(),
@@ -45,6 +46,9 @@ vi.mock("@/lib/initial-client-access", () => ({
 vi.mock("@/lib/trusted-website-source-provisioning", () => ({
   loadTrustedWebsiteSourceWorkspace: mocks.loadTrustedSources,
 }));
+vi.mock("@/lib/controlled-pilot-readiness", () => ({
+  loadControlledPilotReadiness: mocks.loadPilotReadiness,
+}));
 vi.mock("@/components/managed-client-provisioning-form", () => ({
   ManagedClientProvisioningForm: ({ workspace }: { workspace: { providerName: string } }) => (
     <div>Provisioning for {workspace.providerName}</div>
@@ -58,6 +62,11 @@ vi.mock("@/components/initial-client-access-panel", () => ({
 vi.mock("@/components/trusted-website-source-panel", () => ({
   TrustedWebsiteSourcePanel: ({ workspace }: { workspace: { targets: unknown[] } }) => (
     <div>Trusted sources for {workspace.targets.length} targets</div>
+  ),
+}));
+vi.mock("@/components/controlled-pilot-readiness-panel", () => ({
+  ControlledPilotReadinessPanel: ({ readiness }: { readiness: unknown[] }) => (
+    <div>Pilot readiness for {readiness.length} Clients</div>
   ),
 }));
 vi.mock("@/app/managed-service-actions", () => ({
@@ -92,6 +101,7 @@ beforeEach(() => {
   mocks.loadProvisioning.mockResolvedValue(null);
   mocks.loadInitialAccess.mockResolvedValue(null);
   mocks.loadTrustedSources.mockResolvedValue(null);
+  mocks.loadPilotReadiness.mockResolvedValue(null);
   mocks.loadRelationships.mockResolvedValue([relationship]);
   mocks.loadAssignments.mockResolvedValue([{
     assignmentKey,
@@ -203,6 +213,12 @@ describe("Managed Clients control plane", () => {
     mocks.loadTrustedSources.mockResolvedValueOnce({ targets: [{}], clients: [], sources: [] });
     const html = renderToStaticMarkup(await ManagedClientsPage());
     expect(html).toContain("Trusted sources for 1 targets");
+  });
+
+  it("renders pilot readiness only for explicit platform capability context", async () => {
+    mocks.loadPilotReadiness.mockResolvedValueOnce([{}]);
+    const html = renderToStaticMarkup(await ManagedClientsPage());
+    expect(html).toContain("Pilot readiness for 1 Clients");
   });
 
   it("locks every managed mutation control while an action is pending", async () => {

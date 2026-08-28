@@ -1,66 +1,55 @@
-# Active Milestone: Trusted Website Source Provisioning V1
+# Active Milestone: Controlled Pilot Readiness V1
 
 Status: completed by the implementation and documentation commit containing this record.
 
 ## Objective
 
-Allow an explicitly authorized platform operator to configure the accepted signed Website Lead
-intake contract without direct SQL, ordinary Organization authority, a Sites Studio code change, or
-storage of any private signing key.
+Give an explicitly authorized platform operator one factual launch view for each provisioned
+managed Client without creating a parallel checklist or overstating environment readiness.
 
 ## Capability
 
-The existing individual managed-Client provisioner capability now gates source configuration and
-readiness. PostgreSQL projects actor-bound opaque target candidates only for active provisioned
-managed Clients with an eligible Sales routing assignment. One atomic command creates or
-reconfigures a source, validates canonical raw 32-byte Ed25519 public-key Base64, fixes the schema,
-derives Organization and optional Client from source configuration, bounds replay/body/follow-up
-policy, and records immutable operation and version events. Existing sources may rotate keys,
-change routing within the same managed relationship, or change active state, but cannot move to
-another Organization.
+PostgreSQL derives nine ordered facts from current Organization state, confirmed IANA timezone,
+immutable provisioned modules, conflict-free managed relationship scopes, eligible individual
+operator authority, issued and accepted Owner access, Client Home eligibility, active Service and
+applied Playbook evidence, Sales routing, accepted signed Website intake, and exact Reporting
+finalization capability. Optional Service, Sales, trusted-intake, and Reporting facts are
+`not_required` only when their module was not selected at provisioning.
 
-The generated public source identifier is returned once on creation and absent from exact replay
-and later projections. Readiness shows safe names, an abbreviated SHA-256 public-key fingerprint,
-active state, current routing eligibility, last accepted submission, last verified-source safe
-failure category, bounded policy, and the factual external/human-gated Sites Studio production
-step. It exposes no UUID, full source identifier, verification key, signature, request body, or
-private key.
+The projection is read-only, platform-capability-bound, and uses actor-bound opaque readiness
+keys. Local readiness requires zero blocked facts. Hosted preview is always `not_established` and
+production is always `configuration_incomplete` until separate authoritative environment evidence
+exists. The UI shows complete, blocked, and not-required facts with safe reasons, named resolvers,
+and destinations that preserve provider/client context: platform configuration stays in Managed
+Clients and operational repair enters through the provider Portfolio.
 
 ## Acceptance
 
-Focused application coverage proves strict exact-shape parsing, explicit-capability hiding,
-canonical key validation, normalized bounded inputs, one-time source identifier handling,
-reconfiguration/version binding, pending locks, readiness presentation, and safe error redaction.
-Fifty-eight pgTAP assertions prove private tables and helpers, ordinary Owner denial, actor-bound
-targets, public-key-only storage, immutable operation/events, exact and changed replay, replay after
-later routing revocation, key rotation, inactive fail-closed verification, immutable Organization
-targeting, safe failure health, stale-owner denial, and no partial source. A real two-session harness
-proves one creator and one exact replay with one source/event/operation and zero fixture residue.
-
-The accepted signed-intake endpoint remains source-derived: payloads cannot choose Organization,
-Client, relationship, or routing assignment. Verified-source failures are recorded only as one of
-five coarse categories after signature verification; unknown identifiers and invalid signatures
-cannot manufacture readiness status, and health persistence never changes the redacted HTTP result.
+Focused application coverage proves exact-shape parsing, fixed fact cardinality, destination
+allowlisting, UUID and unsafe-text rejection, state consistency, explicit-capability hiding, honest
+empty and environment states, and no internal-key rendering. Twenty-one pgTAP assertions prove
+authenticated-only execution, private key derivation, no checklist table, ordinary Owner denial,
+module-conditional facts, Owner-access transition, immediate timezone regression, opaque output,
+safe blockers, and conservative hosted/production states.
 
 ## Validation
 
-Validation passed ESLint, standalone TypeScript, all 181 Vitest files with 3,886 tests, production
-build, zero-vulnerability audit, a clean local Supabase reset, all 83 pgTAP files with 6,849
-assertions, the new source-provisioning and existing signed-intake concurrency harnesses, and full
-Chromium 23/23 in 5.9 minutes. Post-build-repair focused coverage passed 49 tests. The final
-fixture-scoped Auth, Organization, and all Artwork Storage residue query was `0|0|0`; `git diff
---check` also passed.
+Validation passed ESLint, standalone TypeScript, all 183 Vitest files with 3,899 tests, production
+build, zero-vulnerability audit, a clean local Supabase reset, all 84 pgTAP files with 6,870
+assertions, focused readiness pgTAP with 21 assertions, and full Chromium 23/23 in 6.0 minutes.
+The final fixture-scoped Auth, Organization, and all Artwork Storage residue query was `0|0|0`;
+`git diff --check` also passed.
 
 ## Remaining Risks
 
-Sites Studio production environment configuration, hosted-preview validation, domain/hosting,
-secret placement, monitoring, and operational delivery are still external and human-gated. Atlas
-does not store or generate the private signing key, does not configure Sites Studio, and does not
-claim hosted-preview or production readiness. V1 retains the existing platform capability as
-private administrative setup and has no generic trusted-source administration for ordinary Client
-or provider roles.
+No authoritative hosted-preview deployment/configuration evidence exists, and production secrets,
+scheduler, monitoring, domain, hosting, source sender, and operational ownership remain external
+and human-gated. The readiness projection intentionally cannot promote either environment. V1
+evaluates the latest provisioning per managed Client and does not provide a historical readiness
+timeline or notification delivery.
 
 ## Next
 
-Implement Controlled Pilot Readiness V1 as one authoritative evidence-derived view that clearly
-separates local pilot readiness, hosted-preview readiness, and incomplete production configuration.
+Complete Full Controlled Pilot Acceptance V1 with one uniquely namespaced fictional Organization
+journey spanning platform provisioning, Owner invitation acceptance, Client Home, Service delivery,
+Sales, trusted signed intake, Reporting, revocation, and proven zero residue.

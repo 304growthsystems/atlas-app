@@ -739,3 +739,26 @@ Opportunity keys. The application validates the exact response shape, monotonic 
 step-to-destination consistency, handoff/decision consistency, and complete-state null destinations.
 Any rejected, malformed, stale-authority, or unavailable projection fails closed at the existing
 coarsened not-found route boundary.
+
+## 2026-08-28: Controlled pilot readiness is derived and environment-specific
+
+Controlled pilot readiness is a stable PostgreSQL projection, never a maintained checklist.
+Platform capability is resolved from the authenticated actor before any row is returned. Each
+latest managed-Client provisioning produces nine fixed facts from current Organization, module,
+relationship, operator, invitation, Membership, Profile, entitlement, Service, Playbook, Sales,
+trusted-source, accepted-intake, source-health, and Reporting evidence. Selected modules determine
+which optional facts are required; Atlas Core, managed authority, and accepted Owner access are
+always required.
+
+Local readiness means every required fact is currently satisfied. A local signed Website intake is
+current only when it follows any latest recorded safe source failure. Hosted preview remains
+`not_established`, and production remains `configuration_incomplete`, because no authoritative
+deployment, secret, scheduler, monitoring, domain, hosting, or sender evidence exists in Atlas.
+Local success cannot promote either environment.
+
+Output contains only safe text and actor-bound `cpr1_` keys. The application requires an exact row
+and fact shape, rejects UUIDs and unexpected destinations, and checks that a ready aggregate has no
+blocked facts. Repair destinations preserve authority context: platform setup remains in Managed
+Clients, while Client operational work begins in the provider Portfolio before delegated entry.
+No readiness fact grants authority, mutates business state, or changes replay, stale-version,
+pending-lock, or error-redaction behavior.

@@ -13,8 +13,10 @@ import { PageContainer } from "@/components/application-shell/page-container";
 import { ActionForm } from "@/components/forms/action-form";
 import { ManagedClientProvisioningForm } from "@/components/managed-client-provisioning-form";
 import { InitialClientAccessPanel } from "@/components/initial-client-access-panel";
+import { ControlledPilotReadinessPanel } from "@/components/controlled-pilot-readiness-panel";
 import { TrustedWebsiteSourcePanel } from "@/components/trusted-website-source-panel";
 import { getCurrentContext } from "@/lib/auth";
+import { loadControlledPilotReadiness } from "@/lib/controlled-pilot-readiness";
 import { loadInitialClientAccessWorkspace } from "@/lib/initial-client-access";
 import { loadManagedClientProvisioningWorkspace } from "@/lib/managed-client-provisioning";
 import { loadTrustedWebsiteSourceWorkspace } from "@/lib/trusted-website-source-provisioning";
@@ -48,6 +50,8 @@ export default async function ManagedClientsPage() {
     .catch(() => null);
   const trustedSourceWorkspacePromise = loadTrustedWebsiteSourceWorkspace(supabase)
     .catch(() => null);
+  const pilotReadinessPromise = loadControlledPilotReadiness(supabase)
+    .catch(() => null);
   try {
     relationships = await loadManagedRelationships(supabase);
   } catch {
@@ -69,6 +73,7 @@ export default async function ManagedClientsPage() {
   const provisioningWorkspace = await provisioningWorkspacePromise;
   const initialAccessWorkspace = await initialAccessWorkspacePromise;
   const trustedSourceWorkspace = await trustedSourceWorkspacePromise;
+  const pilotReadiness = await pilotReadinessPromise;
 
   return (
     <>
@@ -98,6 +103,10 @@ export default async function ManagedClientsPage() {
 
         {trustedSourceWorkspace ? (
           <TrustedWebsiteSourcePanel workspace={trustedSourceWorkspace} />
+        ) : null}
+
+        {pilotReadiness ? (
+          <ControlledPilotReadinessPanel readiness={pilotReadiness} />
         ) : null}
 
         {details.length === 0 ? (
