@@ -4,6 +4,17 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-28: Initial Client access is a one-time identity-bound grant
+
+Initial Owner and optional initial Administrator access is issued only by the individual managed-
+Client platform capability and is fixed to one provisioned Organization, exact role, and normalized
+email. PostgreSQL generates the opaque acceptance secret and stores only its SHA-256 checksum; the
+manual-delivery link is returned only by the first issuance execution and is absent from replay
+evidence and later projections. Acceptance requires an authenticated matching identity and
+atomically creates the Profile/Membership, selects the Organization, and records immutable evidence.
+Invitation acceptance is not general Membership administration, ownership transfer, provider
+delegation, module selection, Direct Mail entitlement, or email delivery.
+
 ## 2026-08-27: Managed Client provisioning is an individual platform capability
 
 Managed Client creation is not Organization onboarding and is never implied by Owner or

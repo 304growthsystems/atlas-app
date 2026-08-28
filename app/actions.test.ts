@@ -30,7 +30,7 @@ vi.mock("@/lib/production-package", () => {
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
-import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, createOrganization, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reserveSlot, reviewCurrentArtworkVersion, setActiveOrganization, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
+import { abandonArtworkAssetUpload, allocatePaymentReceiptToPlacement, clearPaymentReceipt, completeCampaignCloseout, confirmReservedPlacement, consumeArtworkAssetIntakesIntoVersion, createAdvertiser, createArtworkAssetAccess, createCampaign, createCampaignProductionPackage, createCampaignRenewalOpportunity, createOrganization, ensurePlacementPaymentRequirement, finalizeArtworkAssetUpload, login, recordCampaignFulfillment, recordPaymentAllocationReversal, recordPaymentReceipt, releaseCampaignToReadyForPrint, releaseCurrentArtworkVersionForPrint, requestPlacementArtwork, reserveArtworkAssetUpload, reserveSlot, reviewCurrentArtworkVersion, setActiveOrganization, submitCampaignToPrinter, transitionArtwork, waivePlacementPaymentRequirement } from "./actions";
 import { ProductionPackageError } from "@/lib/production-package";
 import {
   ARTWORK_ASSET_ACCESS_EXPIRES_IN_SECONDS,
@@ -62,6 +62,37 @@ function organizationForm(name = "Atlas Local", timezone = "America/New_York") {
   form.set("role", "owner");
   return form;
 }
+
+describe("login invitation continuation", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("returns only to a canonical opaque invitation path", async () => {
+    const signInWithPassword = vi.fn().mockResolvedValue({ error: null });
+    mocks.createClient.mockResolvedValue({ auth: { signInWithPassword } });
+    const secret = `aci1_${"a".repeat(64)}`;
+    const form = new FormData();
+    form.set("email", "owner@example.test");
+    form.set("password", "safe-password");
+    form.set("next", `/invitations/${secret}`);
+    await login({}, form);
+    expect(mocks.redirect).toHaveBeenCalledWith(`/invitations/${secret}`);
+    expect(signInWithPassword).toHaveBeenCalledWith({
+      email: "owner@example.test", password: "safe-password",
+    });
+  });
+
+  it("falls back to Dashboard for external or malformed continuations", async () => {
+    mocks.createClient.mockResolvedValue({
+      auth: { signInWithPassword: vi.fn().mockResolvedValue({ error: null }) },
+    });
+    const form = new FormData();
+    form.set("email", "owner@example.test");
+    form.set("password", "safe-password");
+    form.set("next", "https://attacker.example/steal");
+    await login({}, form);
+    expect(mocks.redirect).toHaveBeenCalledWith("/dashboard");
+  });
+});
 
 describe("createOrganization", () => {
   beforeEach(() => vi.clearAllMocks());

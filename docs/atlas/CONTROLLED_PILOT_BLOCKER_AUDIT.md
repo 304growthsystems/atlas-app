@@ -55,10 +55,19 @@ Direct Mail is absent from the module contract and remains disabled. No Campaign
 Artwork, production, Client, Lead, Opportunity, Service, Task, or Request record is created. The
 browser receives only safe names, enums, booleans, and actor-bound opaque keys. No email is claimed.
 
+## Priority 2 resolution
+
+Initial Client Access Invitations V1 closes the second gap. The prepared Owner, or one optional
+initial Administrator, receives fixed authority through a one-time opaque secret whose plaintext is
+never stored and whose manual-delivery link is returned only once. Authenticated acceptance matches
+normalized email, revalidates current Organization and invitation state, creates one active
+Profile/Membership transactionally, and enters Client Home. Revocation, expiration, wrong identity,
+existing Membership conflict, exact replay, concurrent acceptance, and zero residue are proven.
+Atlas truthfully performs no automated email delivery.
+
 ## Remaining sequence
 
-1. Initial Client Owner invitation and one-time acceptance.
-2. Platform trusted website source provisioning and factual source readiness.
-3. Evidence-derived local/preview/production readiness.
-4. Complete controlled-pilot browser and concurrency acceptance with zero residue.
-5. In-application action notifications only after the full pilot journey is green.
+1. Platform trusted website source provisioning and factual source readiness.
+2. Evidence-derived local/preview/production readiness.
+3. Complete controlled-pilot browser and concurrency acceptance with zero residue.
+4. In-application action notifications only after the full pilot journey is green.

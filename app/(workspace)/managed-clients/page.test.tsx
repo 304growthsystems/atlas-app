@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadAssignments: vi.fn(),
   loadCandidates: vi.fn(),
   loadManagedContext: vi.fn(),
+  loadInitialAccess: vi.fn(),
   loadProvisioning: vi.fn(),
   loadRelationships: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
@@ -37,9 +38,17 @@ vi.mock("@/lib/managed-service", async (importOriginal) => {
 vi.mock("@/lib/managed-client-provisioning", () => ({
   loadManagedClientProvisioningWorkspace: mocks.loadProvisioning,
 }));
+vi.mock("@/lib/initial-client-access", () => ({
+  loadInitialClientAccessWorkspace: mocks.loadInitialAccess,
+}));
 vi.mock("@/components/managed-client-provisioning-form", () => ({
   ManagedClientProvisioningForm: ({ workspace }: { workspace: { providerName: string } }) => (
     <div>Provisioning for {workspace.providerName}</div>
+  ),
+}));
+vi.mock("@/components/initial-client-access-panel", () => ({
+  InitialClientAccessPanel: ({ workspace }: { workspace: { candidates: unknown[] } }) => (
+    <div>Initial access for {workspace.candidates.length} Clients</div>
   ),
 }));
 vi.mock("@/app/managed-service-actions", () => ({
@@ -72,6 +81,7 @@ beforeEach(() => {
   mocks.context.mockResolvedValue({ supabase, membership: { role: "owner" } });
   mocks.loadManagedContext.mockResolvedValue(null);
   mocks.loadProvisioning.mockResolvedValue(null);
+  mocks.loadInitialAccess.mockResolvedValue(null);
   mocks.loadRelationships.mockResolvedValue([relationship]);
   mocks.loadAssignments.mockResolvedValue([{
     assignmentKey,
@@ -171,6 +181,12 @@ describe("Managed Clients control plane", () => {
     });
     const html = renderToStaticMarkup(await ManagedClientsPage());
     expect(html).toContain("Provisioning for 304 Growth Systems");
+  });
+
+  it("renders initial access only when the database returns explicit platform capability context", async () => {
+    mocks.loadInitialAccess.mockResolvedValueOnce({ candidates: [{}], invitations: [] });
+    const html = renderToStaticMarkup(await ManagedClientsPage());
+    expect(html).toContain("Initial access for 1 Clients");
   });
 
   it("locks every managed mutation control while an action is pending", async () => {

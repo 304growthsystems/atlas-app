@@ -16,6 +16,7 @@
     "test:concurrency:service-catalog": "node scripts/service-catalog-concurrency-harness.mjs",
     "test:concurrency:managed-service": "node scripts/managed-service-control-plane-concurrency-harness.mjs",
     "test:concurrency:managed-client-provisioning": "node scripts/managed-client-provisioning-concurrency-harness.mjs",
+    "test:concurrency:initial-client-access": "node scripts/initial-client-access-concurrency-harness.mjs",
     "test:concurrency:managed-lead-conversion": "node scripts/managed-lead-conversion-concurrency-harness.mjs",
     "test:concurrency:client-request": "node scripts/client-request-concurrency-harness.mjs",
     "test:concurrency:general-sales": "node scripts/general-sales-opportunity-concurrency-harness.mjs",

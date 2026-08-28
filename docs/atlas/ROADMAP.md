@@ -137,12 +137,16 @@
 - Managed Client Provisioning V1 with individual platform capability, atomic create-or-select,
   explicit IANA confirmation, general-module evidence, bounded provider relationship and first
   operator assignment, initial Owner preparation, exact replay/concurrency, and no Direct Mail.
+- Initial Client Access Invitations V1 with fixed Owner/Administrator authority, hash-only one-time
+  secrets, truthful manual delivery, immutable issue/revoke/accept evidence, identity and expiration
+  revalidation, atomic Profile/Membership creation, exact replay/concurrency, and direct Client Home
+  entry.
 
 ## Recommended next
 
-Managed Client Provisioning V1 is complete. Next, issue and accept the prepared initial Client Owner
-invitation through a one-time opaque secret with server-side hashing, exact identity match, immutable
-evidence, replay/concurrency safety, truthful manual delivery, and no broad Membership administration.
+Initial Client Access Invitations V1 is complete. Next, add platform-controlled Trusted Website
+Source Provisioning V1 with public-key validation, source-derived target authority, eligible routing
+owner revalidation, safe readiness, exact replay, and no private signing-key storage.
 
 Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
 milestone to implement the committed sending/outbox contract with transactional persistence,

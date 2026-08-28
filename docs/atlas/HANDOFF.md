@@ -8,6 +8,28 @@ transcript or duplicate changelog.
 - Active branch: `feature/controlled-pilot-operations` in the dedicated
   `atlas-controlled-pilot` worktree.
 - Sprint baseline: `525d1df417dc51dc050237a49cfc9d1cd4b7ae7e`.
+- Managed Client Provisioning V1: `0d3782f feat: add managed client provisioning`.
+- Current milestone: Initial Client Access Invitations V1, completed by the implementation and
+  documentation commit containing this handoff.
+- Next milestone: Trusted Website Source Provisioning V1.
+- Push status: no push is authorized by this sprint.
+
+Initial Client access now issues the prepared Owner or optional initial Administrator through a
+fixed Organization/role/email contract. The database generates the one-time secret, stores only its
+checksum, returns the manual-delivery path once, and retains immutable issue/revoke/accept and exact-
+operation evidence. Acceptance revalidates authenticated email, active Organization, role, expiry,
+version, and Membership/Profile conflicts before atomically entering Client Home. Atlas sends no
+email and claims none.
+
+Validation passed ESLint, standalone TypeScript, all 178 Vitest files with 3,872 tests, production
+build, zero-vulnerability audit, a clean local Supabase reset, all 82 pgTAP files with 6,791
+assertions, all 15 concurrency commands, and Chromium 23/23 in 6.1 minutes. The invitation-focused
+database suite has 70 assertions; its two-session harness produced one winner and one exact replay.
+Final acceptance Auth, Organization, and Artwork Storage residue was `0|0|0`.
+
+- Active branch: `feature/controlled-pilot-operations` in the dedicated
+  `atlas-controlled-pilot` worktree.
+- Sprint baseline: `525d1df417dc51dc050237a49cfc9d1cd4b7ae7e`.
 - Current milestone: Managed Client Provisioning V1, completed by the implementation and
   documentation commit containing this handoff.
 - Next milestone: Initial Client Owner Invitation and Acceptance V1.

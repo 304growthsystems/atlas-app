@@ -79,6 +79,11 @@ export function safeErrorMessage(error: unknown): string {
 export function getAuthCallbackUrl(appUrl = process.env.APP_URL): string {
   return getTrustedAppUrl("/auth/callback", appUrl);
 }
+export function getTrustedAuthContinuation(value: unknown): string {
+  return typeof value === "string" && /^\/invitations\/aci1_[0-9a-f]{64}$/u.test(value)
+    ? value
+    : "/dashboard";
+}
 export function getTrustedAppUrl(path: string, appUrl = process.env.APP_URL): string {
   if (!appUrl) throw new Error("APP_URL is not configured.");
   let url: URL;
