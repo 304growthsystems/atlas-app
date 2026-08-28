@@ -4,6 +4,17 @@ Use this log for cross-cutting engineering/product direction not already governe
 [Founder Decisions](../FOUNDER_DECISIONS.md). Add dated entries; never rewrite historical
 decisions silently. Domain policy still belongs in the founder decision log.
 
+## 2026-08-27: Managed Client provisioning is an individual platform capability
+
+Managed Client creation is not Organization onboarding and is never implied by Owner or
+Administrator role. A private platform record grants one active provider operator the capability
+while PostgreSQL revalidates their direct provider context. One transaction owns Organization
+creation or stale-safe selection, IANA confirmation, general modules, managed relationship, first
+individual assignment, invitation preparation, immutable evidence, and operation replay. Assignment
+scope must remain within relationship scope and selected modules. Direct Mail is structurally absent,
+and capability revocation is terminal. Browser candidates are actor-bound opaque locators, not
+capabilities; the database revalidates every authority and eligibility fact at mutation time.
+
 ## 2026-08-24: Managed Lead history is one role-projected immutable timeline
 
 Managed Lead Detail resolves one actor-bound key in PostgreSQL and derives history solely from the

@@ -5,6 +5,27 @@ transcript or duplicate changelog.
 
 ## Current state
 
+- Active branch: `feature/controlled-pilot-operations` in the dedicated
+  `atlas-controlled-pilot` worktree.
+- Sprint baseline: `525d1df417dc51dc050237a49cfc9d1cd4b7ae7e`.
+- Current milestone: Managed Client Provisioning V1, completed by the implementation and
+  documentation commit containing this handoff.
+- Next milestone: Initial Client Owner Invitation and Acceptance V1.
+- Push status: no push is authorized by this sprint.
+
+Managed Client Provisioning V1 adds an individual platform capability distinct from Organization
+role and one atomic PostgreSQL command for create-or-select, explicit IANA timezone confirmation,
+general module evidence, bounded managed relationship, first individual assignment, and normalized
+initial Owner preparation. Direct Mail remains disabled and structurally absent. Exact replay,
+changed replay, stale selection, scope escalation, terminal capability revocation, concurrency, safe
+presentation, and exact cleanup are covered. See `CONTROLLED_PILOT_BLOCKER_AUDIT.md` for the starting
+path, work found complete, and remaining sequence.
+
+Validation passed ESLint, TypeScript, all 174 Vitest files with 3,852 tests, production build,
+zero-vulnerability audit, a clean reset, all 81 pgTAP files with 6,721 assertions, all 14 concurrency
+commands, and Chromium 23/23 in 6.7 minutes. Focused coverage includes 34 Vitest tests and 53 pgTAP
+assertions. Final Auth, Organization, and Artwork Storage fixture residue was `0|0|0`.
+
 - Active branch: `feature/sales-visibility-and-web-intake` in the dedicated
   `atlas-managed-service-platform` worktree.
 - Sprint baseline: `c6dccea75df816b71d3df6eb0f7414621242f339`.

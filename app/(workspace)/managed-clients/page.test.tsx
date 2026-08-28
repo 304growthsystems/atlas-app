@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadAssignments: vi.fn(),
   loadCandidates: vi.fn(),
   loadManagedContext: vi.fn(),
+  loadProvisioning: vi.fn(),
   loadRelationships: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
   revokeOperator: vi.fn(),
@@ -33,6 +34,14 @@ vi.mock("@/lib/managed-service", async (importOriginal) => {
     loadManagedRelationships: mocks.loadRelationships,
   };
 });
+vi.mock("@/lib/managed-client-provisioning", () => ({
+  loadManagedClientProvisioningWorkspace: mocks.loadProvisioning,
+}));
+vi.mock("@/components/managed-client-provisioning-form", () => ({
+  ManagedClientProvisioningForm: ({ workspace }: { workspace: { providerName: string } }) => (
+    <div>Provisioning for {workspace.providerName}</div>
+  ),
+}));
 vi.mock("@/app/managed-service-actions", () => ({
   assignManagedServiceOperator: mocks.assign,
   revokeManagedServiceOperator: mocks.revokeOperator,
@@ -62,6 +71,7 @@ beforeEach(() => {
   mocks.useActionState.mockReturnValue([{}, vi.fn(), false]);
   mocks.context.mockResolvedValue({ supabase, membership: { role: "owner" } });
   mocks.loadManagedContext.mockResolvedValue(null);
+  mocks.loadProvisioning.mockResolvedValue(null);
   mocks.loadRelationships.mockResolvedValue([relationship]);
   mocks.loadAssignments.mockResolvedValue([{
     assignmentKey,
@@ -153,6 +163,14 @@ describe("Managed Clients control plane", () => {
     expect(html).toContain("No managed-service relationships");
     expect(html).toContain("Provisioning is controlled by the Atlas platform.");
     expect(html).not.toContain("0 relationships");
+  });
+
+  it("renders provisioning only when the database returns explicit platform capability context", async () => {
+    mocks.loadProvisioning.mockResolvedValueOnce({
+      providerName: "304 Growth Systems", organizations: [], operators: [],
+    });
+    const html = renderToStaticMarkup(await ManagedClientsPage());
+    expect(html).toContain("Provisioning for 304 Growth Systems");
   });
 
   it("locks every managed mutation control while an action is pending", async () => {

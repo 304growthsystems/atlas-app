@@ -134,8 +134,15 @@
 - Managed Sales First-Use V1 with selected-managed-Client authority, coarse configuration readiness,
   seven evidence-derived launch milestones, actor-bound focused destinations, explicit later-scope
   blockers, truthful not-applicable outcomes, and no persisted checklist or synthetic business state.
+- Managed Client Provisioning V1 with individual platform capability, atomic create-or-select,
+  explicit IANA confirmation, general-module evidence, bounded provider relationship and first
+  operator assignment, initial Owner preparation, exact replay/concurrency, and no Direct Mail.
 
 ## Recommended next
+
+Managed Client Provisioning V1 is complete. Next, issue and accept the prepared initial Client Owner
+invitation through a one-time opaque secret with server-side hashing, exact identity match, immutable
+evidence, replay/concurrency safety, truthful manual delivery, and no broad Membership administration.
 
 Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
 milestone to implement the committed sending/outbox contract with transactional persistence,

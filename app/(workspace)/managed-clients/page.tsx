@@ -11,7 +11,9 @@ import {
 import { ApplicationHeader } from "@/components/application-shell/application-header";
 import { PageContainer } from "@/components/application-shell/page-container";
 import { ActionForm } from "@/components/forms/action-form";
+import { ManagedClientProvisioningForm } from "@/components/managed-client-provisioning-form";
 import { getCurrentContext } from "@/lib/auth";
+import { loadManagedClientProvisioningWorkspace } from "@/lib/managed-client-provisioning";
 import {
   MANAGED_EFFECTIVE_ROLES,
   loadCurrentManagedServiceContext,
@@ -36,6 +38,8 @@ export default async function ManagedClientsPage() {
   if (await loadCurrentManagedServiceContext(supabase)) notFound();
 
   let relationships: ManagedRelationship[];
+  const provisioningWorkspacePromise = loadManagedClientProvisioningWorkspace(supabase)
+    .catch(() => null);
   try {
     relationships = await loadManagedRelationships(supabase);
   } catch {
@@ -54,6 +58,7 @@ export default async function ManagedClientsPage() {
     ]);
     return { relationship, assignments, candidates };
   }));
+  const provisioningWorkspace = await provisioningWorkspacePromise;
 
   return (
     <>
@@ -72,6 +77,10 @@ export default async function ManagedClientsPage() {
             Open provider Portfolio
           </Link>
         </section>
+
+        {provisioningWorkspace ? (
+          <ManagedClientProvisioningForm workspace={provisioningWorkspace} />
+        ) : null}
 
         {details.length === 0 ? (
           <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
