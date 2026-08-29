@@ -30,6 +30,30 @@ export const VERCEL_PREVIEW_PULL_ARGS = Object.freeze([
 ]);
 export const VERCEL_PREVIEW_BUILD_ARGS = Object.freeze(["vercel", "build"]);
 export const VERCEL_PREVIEW_INSTALL_ARGS = Object.freeze(["ci"]);
+export const VERCEL_RUNTIME_ENV_NAMES = Object.freeze([
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "APP_URL",
+  "ATLAS_RELEASE_ENVIRONMENT",
+  "ATLAS_AUTH_REDIRECT_URLS",
+  "ATLAS_AUTH_REDIRECTS_VERIFIED",
+  "ATLAS_TRUSTED_INTAKE_ENABLED",
+  "ATLAS_TRUSTED_INTAKE_PUBLIC_URL",
+  "ATLAS_NOTIFICATION_DELIVERY_MODE",
+  "ATLAS_PRODUCTION_READY_CLAIM",
+  "ATLAS_PREVIEW_ACCESS_MODE",
+  "ATLAS_PREVIEW_TLS_VERIFIED",
+  "ATLAS_PREVIEW_MONITORING_MODE",
+  "ATLAS_PREVIEW_RESET_POLICY",
+  "ATLAS_PREVIEW_INCIDENT_OWNER",
+  "ATLAS_RELEASE_REVISION",
+  "ATLAS_PROVIDER_DEPLOYMENT_REVISION",
+]);
+export const VERCEL_BUILD_ENV_NAMES = Object.freeze([
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+]);
 export const TEMPORARY_CLEANUP_OPTIONS = Object.freeze({
   recursive: true,
   force: true,
@@ -39,6 +63,33 @@ export const TEMPORARY_CLEANUP_OPTIONS = Object.freeze({
 
 export function includeInDeploymentSource(source) {
   return basename(source) !== ".git";
+}
+
+export function parsePulledEnvironment(contents) {
+  const environment = {};
+  for (const line of contents.split(/\r?\n/gu)) {
+    const match = /^([A-Z][A-Z0-9_]*)=(.*)$/u.exec(line);
+    if (!match) continue;
+    const [, name, rawValue] = match;
+    let value = rawValue;
+    if (rawValue.startsWith('"') && rawValue.endsWith('"')) {
+      try { value = JSON.parse(rawValue); } catch { value = ""; }
+    }
+    environment[name] = value;
+  }
+  return environment;
+}
+
+export function deploymentEnvironmentArguments(environment) {
+  for (const name of VERCEL_RUNTIME_ENV_NAMES) {
+    if (typeof environment[name] !== "string" || environment[name].trim() === "") {
+      throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
+    }
+  }
+  return [
+    ...VERCEL_RUNTIME_ENV_NAMES.flatMap((name) => ["--env", name]),
+    ...VERCEL_BUILD_ENV_NAMES.flatMap((name) => ["--build-env", name]),
+  ];
 }
 
 const WINDOWS = process.platform === "win32";
@@ -325,11 +376,22 @@ function deployCommitAsPreview(commit) {
   const temporaryParent = mkdtempSync(resolve(tmpdir(), "atlas-preview-release-"));
   const worktree = resolve(temporaryParent, "release");
   const deploymentSource = resolve(temporaryParent, "source");
+  const environmentFile = resolve(temporaryParent, "preview.env");
   let added = false;
   try {
     git(["worktree", "add", "--detach", worktree, commit]);
     added = true;
     cpSync(resolve(linkPath, ".."), resolve(worktree, ".vercel"), { recursive: true });
+    execute(NPX, [
+      "vercel", "env", "pull", environmentFile,
+      "--environment=preview", "--git-branch", RELEASE_BRANCH, "--yes",
+    ], {
+      cwd: worktree,
+      failure: "Vercel Preview environment pull failed.",
+    });
+    const deploymentEnvironment = parsePulledEnvironment(readFileSync(environmentFile, "utf8"));
+    rmSync(environmentFile, { force: true });
+    const environmentArgs = deploymentEnvironmentArguments(deploymentEnvironment);
     if (WINDOWS) {
       cpSync(worktree, deploymentSource, {
         recursive: true,
@@ -351,8 +413,9 @@ function deployCommitAsPreview(commit) {
     }
     const deployArgs = WINDOWS
       ? VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS : VERCEL_PREVIEW_DEPLOY_ARGS;
-    const output = execute(NPX, deployArgs, {
+    const output = execute(NPX, [...deployArgs, ...environmentArgs], {
       cwd: WINDOWS ? deploymentSource : worktree,
+      env: { ...process.env, ...deploymentEnvironment },
       failure: "Vercel Preview deployment failed.",
     });
     const urls = output.match(/https:\/\/[a-z0-9.-]+/gu) ?? [];

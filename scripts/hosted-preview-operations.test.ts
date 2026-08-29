@@ -7,14 +7,18 @@ import {
   RELEASE_BRANCH,
   RELEASE_COMMIT,
   TEMPORARY_CLEANUP_OPTIONS,
+  VERCEL_BUILD_ENV_NAMES,
   VERCEL_GIT_METADATA_ARGS,
   VERCEL_PREVIEW_BUILD_ARGS,
   VERCEL_PREVIEW_DEPLOY_ARGS,
   VERCEL_PREVIEW_INSTALL_ARGS,
   VERCEL_PREVIEW_PULL_ARGS,
   VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS,
+  VERCEL_RUNTIME_ENV_NAMES,
   assertSafeCommand,
+  deploymentEnvironmentArguments,
   includeInDeploymentSource,
+  parsePulledEnvironment,
   parseSupabaseProjectInventory,
   redactProviderText,
   resolveCommandInvocation,
@@ -91,6 +95,30 @@ describe("hosted preview operations", () => {
       force: true,
       maxRetries: 10,
       retryDelay: 100,
+    });
+  });
+
+  it("injects the narrow release environment by name without putting values in arguments", () => {
+    const environment = Object.fromEntries(
+      VERCEL_RUNTIME_ENV_NAMES.map((name) => [name, `${name}-value`]),
+    );
+    const args = deploymentEnvironmentArguments(environment);
+
+    expect(args.filter((arg) => arg === "--env")).toHaveLength(VERCEL_RUNTIME_ENV_NAMES.length);
+    expect(args.filter((arg) => arg === "--build-env")).toHaveLength(VERCEL_BUILD_ENV_NAMES.length);
+    expect(args.some((arg) => arg.endsWith("-value"))).toBe(false);
+    expect(() => deploymentEnvironmentArguments({})).toThrow(
+      "Hosted Preview environment is incomplete.",
+    );
+  });
+
+  it("parses quoted provider values and fails closed on malformed quotes", () => {
+    expect(parsePulledEnvironment('APP_URL="https://pilot.example"\nFLAG=true\n')).toEqual({
+      APP_URL: "https://pilot.example",
+      FLAG: "true",
+    });
+    expect(parsePulledEnvironment('APP_URL="unterminated"extra\n')).toEqual({
+      APP_URL: '"unterminated"extra',
     });
   });
 
