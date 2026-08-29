@@ -1,0 +1,105 @@
+# Controlled Pilot Hosted-Preview Operations
+
+This is the operator runbook and deployment package for the private Atlas Controlled Pilot V1
+release. It contains no credentials and authorizes no production or remote action.
+
+## Environment Contract
+
+| Requirement | Preview contract | Current classification |
+| --- | --- | --- |
+| Application host | Private nonproduction deployment of the exact release commit | Human credential/access gate |
+| Supabase | Dedicated nonproduction project with migration `202609120001` | Human credential/access gate |
+| Application origin | Canonical private `https://` origin in `APP_URL` | Human DNS/TLS/access gate |
+| Public Supabase connection | Preview project HTTPS URL and publishable key | Human credential/access gate |
+| Server database access | Service-role key available only to server runtime | Human secret/access gate |
+| Auth redirects | Exact `<APP_URL>/auth/callback` allow-listed and verified | Human project-console gate |
+| Trusted intake | Exact `<APP_URL>/api/trusted-intake/website-leads` when enabled | Repository configurable; source data is pilot setup |
+| Sites Studio | Fictional source identity and Ed25519 private key held outside Atlas | Human cross-product configuration gate |
+| Notifications | `in_app_only`; no email or SMS provider | Already implemented and required |
+| Scheduler/workers | None for Controlled Pilot V1 | Intentionally not required |
+| Logging | Provider application logs with Atlas redaction invariants | Human provider configuration gate |
+| Monitoring | Provider or external check of `/api/health/preview` | Human provider configuration gate |
+| Recovery | Disposable reset or provider backup/restore selected before rehearsal | Human policy/access gate |
+| Domain/TLS | Private preview domain with verified TLS | Human DNS/provider gate |
+| Incident owner | Named pilot incident lead | Human operational gate |
+| Production readiness | Must remain explicitly false | Production-only and incomplete |
+
+Set every variable in `.env.example` through the deployment provider's secret/configuration system.
+Never commit values. Hosted preview requires `ATLAS_RELEASE_ENVIRONMENT=hosted-preview`, an exact
+40-character `ATLAS_RELEASE_REVISION`, private access, verified TLS and Auth redirects, a supported
+monitoring mode (`provider_healthcheck` or `external_healthcheck`), and a recovery policy
+(`disposable_reset` or `provider_backup`). Map immutable provider revision metadata into
+`ATLAS_PROVIDER_DEPLOYMENT_REVISION`; do not manually copy the configured release value into both.
+
+## Deployment Package
+
+Run only after the preview application and Supabase credentials are explicitly authorized:
+
+```powershell
+git checkout <approved-release-commit>
+npm.cmd ci
+npm.cmd run lint
+npx.cmd tsc --noEmit --incremental false
+npm.cmd test
+npm.cmd run build
+npx.cmd supabase link --project-ref <preview-project-ref>
+npx.cmd supabase db push --linked --dry-run
+npx.cmd supabase db push --linked
+```
+
+Then deploy that same commit through the selected private preview provider. Do not reuse a production
+project, domain, Auth allow-list, service-role secret, or Sites Studio private key. Record the
+provider deployment revision and confirm it exactly matches `ATLAS_RELEASE_REVISION`.
+
+Verify, from inside the private access boundary:
+
+```text
+GET https://<private-preview-host>/api/health/preview
+```
+
+An accepted response is HTTP 200 with only `status=ready`, the fixed release identifier,
+`environment=hosted_preview`, `notificationDelivery=in_app_only`, and `productionReady=false`.
+HTTP 503 is a release block. The endpoint intentionally withholds individual check failures and
+configuration values.
+
+## Pilot Rehearsal
+
+Use only uniquely namespaced fictional identities and records. Run the accepted 29-step pilot from
+managed-Client provisioning through trusted intake, Sales, Won onboarding, Request collaboration,
+recurring delivery, reporting, notifications, and delegated-access revocation. Preserve immutable
+history and prove bounded Auth, database, operation, and Storage cleanup. Do not grant Direct Mail,
+claim email/SMS delivery, or substitute direct SQL for operator steps.
+
+Rehearse these failures before any real Client: expired/reused/wrong-identity invitation; revoked
+assignment; disabled source; stale routing owner; exact and changed intake replay; invalid signature;
+wrong selected Organization; stale and concurrent Opportunity transitions; Request replay/conflict;
+stale onboarding; notification read/dismiss; report finalization replay; and health endpoint 503
+during safely simulated service unavailability. A failure is accepted only when it is coarsened,
+creates no partial or duplicate business evidence, and exposes no identifier, SQLSTATE, provider
+detail, key, signature, or secret.
+
+## Health And Incidents
+
+1. Check the provider deployment revision and private-access status.
+2. Check `/api/health/preview`; HTTP 503 blocks pilot operations.
+3. Check the Supabase migration inventory includes `202609120001` and rerun the service-role release
+   contract through the server readiness probe. Do not paste keys into a browser or ticket.
+4. Inspect trusted-intake failures by safe category and source fingerprint only. Never log request
+   bodies, contact content, signatures, public/private key material, integration headers, UUIDs,
+   operation IDs, SQL errors, or service-role failures.
+5. Repair a stale routing owner through trusted-source provisioning. Disable a compromised source
+   through its authoritative platform command before investigating delivery.
+6. Revoke a managed assignment or relationship through Atlas and verify delegated access fails
+   immediately. Revoke an active invitation through its authoritative command.
+7. The named `ATLAS_PREVIEW_INCIDENT_OWNER` owns triage, fixture containment, operator communication,
+   evidence capture, and the go/no-go decision during the pilot.
+
+## Rollback
+
+Stop new pilot activity and disable the fictional trusted source first. Roll the application back
+to the last recorded private-preview revision through the hosting provider. Atlas migrations are
+forward-only; do not improvise down migrations. For `disposable_reset`, delete only the uniquely
+namespaced fictional fixture and recreate the dedicated preview database from the approved prior
+migration set. For `provider_backup`, restore the recorded preview backup after confirming the
+target is nonproduction. Never run a reset against a linked project without explicit target
+verification and authorization.
