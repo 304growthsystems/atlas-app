@@ -15,12 +15,14 @@ import {
   VERCEL_PREVIEW_PULL_ARGS,
   VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS,
   VERCEL_RUNTIME_ENV_NAMES,
+  VERCEL_SENSITIVE_ENV_NAMES,
   assertSafeCommand,
   deploymentEnvironmentArguments,
   includeInDeploymentSource,
   parsePulledEnvironment,
   parseSupabaseProjectInventory,
   redactProviderText,
+  resolveSensitiveDeploymentEnvironment,
   resolveCommandInvocation,
   validateHealthResult,
   validateRepositorySnapshot,
@@ -120,6 +122,34 @@ describe("hosted preview operations", () => {
     expect(parsePulledEnvironment('APP_URL="unterminated"extra\n')).toEqual({
       APP_URL: '"unterminated"extra',
     });
+  });
+
+  it("replaces only the approved provider placeholder from runtime memory", () => {
+    const pulled = {
+      APP_URL: "https://pilot.example",
+      SUPABASE_SERVICE_ROLE_KEY: "[SENSITIVE]",
+    };
+    const resolved = resolveSensitiveDeploymentEnvironment(pulled, {
+      SUPABASE_SERVICE_ROLE_KEY: "runtime-only-service-role-value",
+    });
+
+    expect(VERCEL_SENSITIVE_ENV_NAMES).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
+    expect(resolved).toEqual({
+      APP_URL: "https://pilot.example",
+      SUPABASE_SERVICE_ROLE_KEY: "runtime-only-service-role-value",
+    });
+    expect(pulled.SUPABASE_SERVICE_ROLE_KEY).toBe("[SENSITIVE]");
+  });
+
+  it("fails closed for absent or unexpected Sensitive values", () => {
+    expect(() => resolveSensitiveDeploymentEnvironment({
+      SUPABASE_SERVICE_ROLE_KEY: "[SENSITIVE]",
+    }, {})).toThrow("Hosted Preview environment is incomplete.");
+    expect(() => resolveSensitiveDeploymentEnvironment({
+      UNEXPECTED_SECRET: "[SENSITIVE]",
+    }, { UNEXPECTED_SECRET: "runtime-secret" })).toThrow(
+      "Hosted Preview environment is incomplete.",
+    );
   });
 
   it("requires the release worktree, branch, origin, ancestor, and clean state", () => {
