@@ -30,6 +30,12 @@ export const VERCEL_PREVIEW_PULL_ARGS = Object.freeze([
 ]);
 export const VERCEL_PREVIEW_BUILD_ARGS = Object.freeze(["vercel", "build"]);
 export const VERCEL_PREVIEW_INSTALL_ARGS = Object.freeze(["ci"]);
+export const TEMPORARY_CLEANUP_OPTIONS = Object.freeze({
+  recursive: true,
+  force: true,
+  maxRetries: 10,
+  retryDelay: 100,
+});
 
 export function includeInDeploymentSource(source) {
   return basename(source) !== ".git";
@@ -359,7 +365,7 @@ function deployCommitAsPreview(commit) {
     if (added) {
       try { git(["worktree", "remove", "--force", worktree]); } catch { /* bounded temp cleanup */ }
     }
-    rmSync(temporaryParent, { recursive: true, force: true });
+    try { rmSync(temporaryParent, TEMPORARY_CLEANUP_OPTIONS); } catch { /* bounded temp cleanup */ }
   }
 }
 

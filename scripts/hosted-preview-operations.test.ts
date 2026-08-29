@@ -6,6 +6,7 @@ import {
   PREVIEW_PROJECT_NAME,
   RELEASE_BRANCH,
   RELEASE_COMMIT,
+  TEMPORARY_CLEANUP_OPTIONS,
   VERCEL_GIT_METADATA_ARGS,
   VERCEL_PREVIEW_BUILD_ARGS,
   VERCEL_PREVIEW_DEPLOY_ARGS,
@@ -85,6 +86,12 @@ describe("hosted preview operations", () => {
     expect(includeInDeploymentSource("C:/release/app/.git")).toBe(false);
     expect(includeInDeploymentSource("C:/release/.gitignore")).toBe(true);
     expect(includeInDeploymentSource("C:/release/app/page.tsx")).toBe(true);
+    expect(TEMPORARY_CLEANUP_OPTIONS).toEqual({
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    });
   });
 
   it("requires the release worktree, branch, origin, ancestor, and clean state", () => {
