@@ -10,6 +10,7 @@ import {
   VERCEL_PREVIEW_DEPLOY_ARGS,
   VERCEL_PREVIEW_INSTALL_ARGS,
   VERCEL_PREVIEW_PULL_ARGS,
+  VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS,
   assertSafeCommand,
   parseSupabaseProjectInventory,
   redactProviderText,
@@ -57,10 +58,14 @@ describe("hosted preview operations", () => {
     expect(VERCEL_PREVIEW_DEPLOY_ARGS).toEqual([
       "vercel", "deploy", "--yes", "--prebuilt", "--archive=tgz",
     ]);
+    expect(VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS).toEqual([
+      "vercel", "deploy", "--yes", "--target=preview", "--archive=tgz",
+    ]);
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_PULL_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_BUILD_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npm", VERCEL_PREVIEW_INSTALL_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_DEPLOY_ARGS)).not.toThrow();
+    expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS)).not.toThrow();
   });
 
   it("requires the release worktree, branch, origin, ancestor, and clean state", () => {

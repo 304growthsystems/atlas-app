@@ -12,6 +12,9 @@ export const SCHEMA_VERSION = "202609120001";
 export const VERCEL_PREVIEW_DEPLOY_ARGS = Object.freeze([
   "vercel", "deploy", "--yes", "--prebuilt", "--archive=tgz",
 ]);
+export const VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS = Object.freeze([
+  "vercel", "deploy", "--yes", "--target=preview", "--archive=tgz",
+]);
 export const VERCEL_PREVIEW_PULL_ARGS = Object.freeze([
   "vercel", "pull", "--yes", "--environment=preview",
 ]);
@@ -306,19 +309,23 @@ function deployCommitAsPreview(commit) {
     git(["worktree", "add", "--detach", worktree, commit]);
     added = true;
     cpSync(resolve(linkPath, ".."), resolve(worktree, ".vercel"), { recursive: true });
-    execute(NPM, VERCEL_PREVIEW_INSTALL_ARGS, {
-      cwd: worktree,
-      failure: "Vercel Preview dependency installation failed.",
-    });
-    execute(NPX, VERCEL_PREVIEW_PULL_ARGS, {
-      cwd: worktree,
-      failure: "Vercel Preview configuration pull failed.",
-    });
-    execute(NPX, VERCEL_PREVIEW_BUILD_ARGS, {
-      cwd: worktree,
-      failure: "Vercel Preview local build failed.",
-    });
-    const output = execute(NPX, VERCEL_PREVIEW_DEPLOY_ARGS, {
+    if (!WINDOWS) {
+      execute(NPM, VERCEL_PREVIEW_INSTALL_ARGS, {
+        cwd: worktree,
+        failure: "Vercel Preview dependency installation failed.",
+      });
+      execute(NPX, VERCEL_PREVIEW_PULL_ARGS, {
+        cwd: worktree,
+        failure: "Vercel Preview configuration pull failed.",
+      });
+      execute(NPX, VERCEL_PREVIEW_BUILD_ARGS, {
+        cwd: worktree,
+        failure: "Vercel Preview local build failed.",
+      });
+    }
+    const deployArgs = WINDOWS
+      ? VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS : VERCEL_PREVIEW_DEPLOY_ARGS;
+    const output = execute(NPX, deployArgs, {
       cwd: worktree,
       failure: "Vercel Preview deployment failed.",
     });
