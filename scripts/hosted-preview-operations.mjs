@@ -16,6 +16,7 @@ export const VERCEL_PREVIEW_PULL_ARGS = Object.freeze([
   "vercel", "pull", "--yes", "--environment=preview",
 ]);
 export const VERCEL_PREVIEW_BUILD_ARGS = Object.freeze(["vercel", "build"]);
+export const VERCEL_PREVIEW_INSTALL_ARGS = Object.freeze(["ci"]);
 
 const WINDOWS = process.platform === "win32";
 const NPM = WINDOWS ? "npm.cmd" : "npm";
@@ -305,6 +306,10 @@ function deployCommitAsPreview(commit) {
     git(["worktree", "add", "--detach", worktree, commit]);
     added = true;
     cpSync(resolve(linkPath, ".."), resolve(worktree, ".vercel"), { recursive: true });
+    execute(NPM, VERCEL_PREVIEW_INSTALL_ARGS, {
+      cwd: worktree,
+      failure: "Vercel Preview dependency installation failed.",
+    });
     execute(NPX, VERCEL_PREVIEW_PULL_ARGS, {
       cwd: worktree,
       failure: "Vercel Preview configuration pull failed.",

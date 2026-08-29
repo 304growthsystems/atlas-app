@@ -8,6 +8,7 @@ import {
   RELEASE_COMMIT,
   VERCEL_PREVIEW_BUILD_ARGS,
   VERCEL_PREVIEW_DEPLOY_ARGS,
+  VERCEL_PREVIEW_INSTALL_ARGS,
   VERCEL_PREVIEW_PULL_ARGS,
   assertSafeCommand,
   parseSupabaseProjectInventory,
@@ -52,11 +53,13 @@ describe("hosted preview operations", () => {
       "vercel", "pull", "--yes", "--environment=preview",
     ]);
     expect(VERCEL_PREVIEW_BUILD_ARGS).toEqual(["vercel", "build"]);
+    expect(VERCEL_PREVIEW_INSTALL_ARGS).toEqual(["ci"]);
     expect(VERCEL_PREVIEW_DEPLOY_ARGS).toEqual([
       "vercel", "deploy", "--yes", "--prebuilt", "--archive=tgz",
     ]);
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_PULL_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_BUILD_ARGS)).not.toThrow();
+    expect(() => assertSafeCommand("npm", VERCEL_PREVIEW_INSTALL_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_DEPLOY_ARGS)).not.toThrow();
   });
 
