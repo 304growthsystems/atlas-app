@@ -76,6 +76,7 @@ describe("hosted preview browser acceptance", () => {
       .toBe("1");
 
     const [, args, options] = spawn.mock.calls[0];
+    expect(args).toContain("--linked");
     expect(args).toContain("--project-ref");
     expect(args).toContain("abcdefghijklmnopqrst");
     expect(args).not.toContain("select 1 as count;");

@@ -100,7 +100,7 @@ export function runHostedPreviewSql(
     );
   }
   const result = runNpx(
-    ["supabase", "db", "query", "--project-ref", projectRef],
+    ["supabase", "db", "query", "--linked", "--project-ref", projectRef],
     { environment, input: sql },
     spawn,
   );
