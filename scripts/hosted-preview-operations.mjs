@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const RELEASE_COMMIT = "9f5d593f6172e13e58b16e1dc7d36494d5beb4de";
@@ -96,9 +96,32 @@ export function redactProviderText(value, secrets = []) {
   return redacted;
 }
 
+export function resolveCommandInvocation(command, args, options = {}) {
+  const platform = options.platform ?? process.platform;
+  const execPath = options.execPath ?? process.execPath;
+  const npmExecPath = options.npmExecPath ?? process.env.npm_execpath;
+  const fileExists = options.fileExists ?? existsSync;
+  if (platform !== "win32" || !["npm.cmd", "npx.cmd"].includes(command)) {
+    return { command, args };
+  }
+  const npmCli = npmExecPath
+    ?? resolve(dirname(execPath), "node_modules", "npm", "bin", "npm-cli.js");
+  const cli = command === "npm.cmd" ? npmCli : resolve(dirname(npmCli), "npx-cli.js");
+  if (!fileExists(cli)) {
+    throw new HostedPreviewOperationError("Provider command launcher is unavailable.");
+  }
+  return { command: execPath, args: [cli, ...args] };
+}
+
 function execute(command, args, options = {}) {
   assertSafeCommand(command, args);
-  const result = spawnSync(command, args, {
+  let invocation;
+  try {
+    invocation = resolveCommandInvocation(command, args);
+  } catch {
+    throw new HostedPreviewOperationError(options.failure ?? "Hosted-preview command failed.");
+  }
+  const result = spawnSync(invocation.command, invocation.args, {
     cwd: options.cwd ?? process.cwd(),
     env: options.env ?? process.env,
     encoding: "utf8",

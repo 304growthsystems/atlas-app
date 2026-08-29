@@ -8,6 +8,7 @@ import {
   RELEASE_COMMIT,
   assertSafeCommand,
   redactProviderText,
+  resolveCommandInvocation,
   validateHealthResult,
   validateRepositorySnapshot,
   validateSupabaseProject,
@@ -109,5 +110,21 @@ describe("hosted preview operations", () => {
 
   it("uses one safe public error type", () => {
     expect(new HostedPreviewOperationError("safe").message).toBe("safe");
+  });
+
+  it("invokes npm entrypoints directly on Windows without a command shell", () => {
+    expect(resolveCommandInvocation("npx.cmd", ["vercel", "whoami"], {
+      platform: "win32",
+      execPath: "C:/Program Files/nodejs/node.exe",
+      npmExecPath: "C:/Program Files/nodejs/node_modules/npm/bin/npm-cli.js",
+      fileExists: () => true,
+    })).toEqual({
+      command: "C:/Program Files/nodejs/node.exe",
+      args: [
+        "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npx-cli.js",
+        "vercel",
+        "whoami",
+      ],
+    });
   });
 });

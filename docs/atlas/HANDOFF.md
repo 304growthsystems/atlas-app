@@ -12,6 +12,8 @@ transcript or duplicate changelog.
 - Hosted-preview execution automation: completed by the operator-automation commit containing this
   handoff. It adds fail-closed preflight, environment inventory, exact-commit Preview deployment,
   remote migration, coarse health, redacted evidence, and prior-commit Preview rollback commands.
+- The subsequent Windows CLI-launch repair invokes npm/npx JavaScript entrypoints directly so Node
+  24 never shells provider arguments through `.cmd` shims.
 - Local release baseline is green: ESLint, TypeScript, 189 Vitest files with 3,947 tests, production
   build, zero-vulnerability audit, clean reset, 85 pgTAP files with 6,918 assertions, all 18
   concurrency harnesses, and Chromium 23/23 with disposable cleanup.
