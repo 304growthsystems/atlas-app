@@ -1,15 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
-import {
-  PREVIEW_PROJECT_NAME,
-  parseSupabaseProjectInventory,
-  resolveCommandInvocation,
-  validateSupabaseProject,
-} from "./hosted-preview-operations.mjs";
-
+const PREVIEW_PROJECT_NAME = "atlas-controlled-pilot-preview";
 const HOSTED_PREVIEW_ORIGIN = "https://atlas-controlled-pilot-preview-pilot.vercel.app";
 const HOSTED_DATABASE_TARGET = "linked-preview";
 const SAFE_PROJECT_REF = /^[a-z0-9]{20}$/u;
@@ -73,10 +66,18 @@ export function parseLinkedQueryOutput(output) {
 }
 
 function runNpx(args, options = {}, spawn = spawnSync) {
-  const invocation = resolveCommandInvocation(
-    process.platform === "win32" ? "npx.cmd" : "npx",
-    args,
-  );
+  let invocation = { command: "npx", args };
+  if (process.platform === "win32") {
+    const npmCli = process.env.npm_execpath
+      ?? resolve(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+    const npxCli = resolve(dirname(npmCli), "npx-cli.js");
+    if (!existsSync(npxCli)) {
+      throw new HostedPreviewAcceptanceError(
+        "Hosted Preview command launcher is unavailable.",
+      );
+    }
+    invocation = { command: process.execPath, args: [npxCli, ...args] };
+  }
   return spawn(invocation.command, invocation.args, {
     cwd: options.cwd ?? process.cwd(),
     env: options.environment ?? process.env,
@@ -131,7 +132,23 @@ function verifyHostedPreviewProject(environment) {
       "Hosted Preview acceptance target verification failed.",
     );
   }
-  validateSupabaseProject(parseSupabaseProjectInventory(result.stdout ?? ""), projectRef);
+  let projects;
+  try {
+    projects = JSON.parse((result.stdout ?? "").trim());
+  } catch {
+    throw new HostedPreviewAcceptanceError(
+      "Hosted Preview acceptance target verification failed.",
+    );
+  }
+  const project = Array.isArray(projects)
+    ? projects.find((item) => item && typeof item === "object"
+      && (item.id === projectRef || item.ref === projectRef))
+    : undefined;
+  if (!project || project.name !== PREVIEW_PROJECT_NAME) {
+    throw new HostedPreviewAcceptanceError(
+      "Hosted Preview acceptance target verification failed.",
+    );
+  }
 }
 
 function runHostedAcceptance() {
@@ -162,5 +179,9 @@ function runHostedAcceptance() {
 }
 
 const isMain = process.argv[1]
-  && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+  && resolve(process.argv[1]) === resolve(
+    process.cwd(),
+    "scripts",
+    "hosted-preview-browser-acceptance.mjs",
+  );
 if (isMain) runHostedAcceptance();
