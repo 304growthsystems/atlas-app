@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { runHostedPreviewSql } from "../scripts/hosted-preview-browser-acceptance.mjs";
 
 const PASSWORD = "AtlasManagedV1!2026";
 const PROVIDER_OWNER = {
@@ -87,6 +88,9 @@ function sqlList(values: readonly string[]): string {
 }
 
 function runSql(sql: string): string {
+  if (process.env.ATLAS_ACCEPTANCE_DATABASE_TARGET === "linked-preview") {
+    return runHostedPreviewSql(sql);
+  }
   const result = spawnSync("docker", [
     "exec", "-i", "supabase_db_atlas-app", "psql", "-U", "postgres",
     "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atq",

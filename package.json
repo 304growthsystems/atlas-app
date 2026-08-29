@@ -26,6 +26,7 @@
     "test:concurrency:client-service-report": "node scripts/client-service-report-concurrency-harness.mjs",
     "test:concurrency:trusted-website-intake": "node scripts/trusted-website-lead-intake-concurrency-harness.mjs",
     "test:acceptance": "node scripts/local-browser-acceptance.mjs",
+    "test:acceptance:hosted-preview": "node scripts/hosted-preview-browser-acceptance.mjs",
     "test:smoke": "playwright test --project=chromium e2e/atlas-runtime-smoke.spec.ts",
     "preview:preflight": "node scripts/hosted-preview-operations.mjs preflight",
     "preview:env": "node scripts/hosted-preview-operations.mjs inventory",
