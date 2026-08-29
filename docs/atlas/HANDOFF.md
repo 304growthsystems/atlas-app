@@ -5,6 +5,30 @@ transcript or duplicate changelog.
 
 ## Current state
 
+- Active branch: `release/controlled-pilot-preview-v1` in the dedicated
+  `atlas-controlled-pilot-preview` worktree.
+- Starting baseline: `38695f357ed278fd58366369cf4daf96f462b97a`.
+- Hosted-preview release package: `20d69b6 chore: prepare controlled pilot preview release`.
+- Acceptance cleanup repair: `09a3215 test: enforce complete linkage fixture cleanup`.
+- Current milestone: Controlled Pilot Hosted-Preview Release Preparation V1, completed by the
+  documentation commit containing this handoff.
+- Release recommendation: `NO-GO UNTIL SPECIFIC BLOCKERS ARE RESOLVED`.
+- Next operational step: authorize a dedicated private host and nonproduction Supabase project,
+  configure the redacted environment contract, and rerun the complete fictional pilot there.
+- Push and deployment status: neither is authorized or performed.
+
+The repository now provides server-only readiness evaluation, a service-role-only fixed schema
+contract, a coarse no-store health route, exact deployment-revision binding, and a concise operator
+runbook and release packet. Hosted preview and production remain explicitly incomplete. No host,
+remote project, credentials, domain/TLS, Auth allow-list, monitoring, recovery policy, incident
+owner, or deployment authorization was available, so no remote action or hosted pilot was claimed.
+
+Committed-content validation passes ESLint, standalone TypeScript, 189 Vitest files with 3,947
+tests, production build, zero-vulnerability audit, clean reset, 85 pgTAP files with 6,918 assertions,
+all 18 concurrency harnesses, and Chromium 23/23 in 5.6 minutes. Runtime health is proven as exact
+HTTP 200/503 under live and safely unavailable local schema access. Independent Auth, Organization,
+notification receipt/event/operation, and Storage residue is `0|0|0|0|0|0`.
+
 - Active branch: `feature/controlled-pilot-operations` in the dedicated
   `atlas-controlled-pilot` worktree.
 - Sprint baseline: `525d1df417dc51dc050237a49cfc9d1cd4b7ae7e`.

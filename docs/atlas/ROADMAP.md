@@ -155,13 +155,17 @@
 - Client Action Notifications V1 with exact Request and Report event lineage, current recipient and
   source revalidation, immutable read/dismiss evidence, opaque server-resolved destinations,
   provider-context entry, exact replay/concurrency, and truthful in-app-only delivery semantics.
+- Controlled Pilot Hosted-Preview Release Preparation V1 with a server-only environment validator,
+  service-role-only fixed schema evidence, exact provider revision binding, coarse no-store health,
+  redacted operating and rollback instructions, and a factual no-go result at the external-access
+  gate.
 
 ## Recommended next
 
-Client Action Notifications V1 is complete. Next, provision and authorize hosted preview, then
-rerun the accepted controlled-pilot journey there before inviting a real Client. Production
-secrets, external delivery providers, scheduler, monitoring, domain, and incident ownership remain
-separately human-gated.
+Controlled Pilot Hosted-Preview Release Preparation V1 is complete. Next, authorize a dedicated
+private nonproduction host and Supabase project, configure the redacted environment contract, apply
+migrations through `202609120001`, and rerun the complete fictional pilot, failure matrix, rollback,
+and zero-residue checks there. Production and any real Client remain separately human-gated.
 
 Managed Sales First-Use V1 is complete. Next, use a separately authorized Sites Studio repository
 milestone to implement the committed sending/outbox contract with transactional persistence,

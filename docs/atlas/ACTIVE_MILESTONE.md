@@ -1,68 +1,63 @@
-# Active Milestone: Client Action Notifications V1
+# Active Milestone: Controlled Pilot Hosted-Preview Release Preparation V1
 
-Status: completed by the implementation and documentation commit containing this record.
+Status: completed by the documentation commit containing this record.
 
 ## Objective
 
-Reduce reliance on memory for the first high-value Client and 304 actions without creating a second
-workflow aggregate or claiming an external delivery channel.
+Turn the accepted local Controlled Pilot V1 into an exact, secret-safe private-preview deployment
+package without broadening the product or claiming a hosted or production release.
 
 ## Capability
 
-Atlas now provides an in-application Notifications workspace for Client Requests awaiting a Client
-response, Client responses awaiting the exact assigned provider operator, and the latest finalized
-or corrected Client Service Report. Notification issuance is derived from immutable Request and
-Report events and current aggregate state. The only persisted notification state is recipient read
-or terminal dismissal awareness, its immutable transition events, and exact operation replay
-evidence.
+Atlas now evaluates release readiness only on the server. The fixed environment contract proves
+canonical application and Supabase origins, distinct configured keys, exact verified Auth callback,
+trusted-intake configuration or explicit non-applicability, in-app-only notifications, withheld
+production readiness, and service-role database connectivity. Hosted preview additionally requires
+private access, verified TLS, supported monitoring and recovery policies, a safe incident-owner
+label, and exact equality between the configured release revision and immutable provider deployment
+revision.
 
-Recipients are resolved from the authenticated actor's selected Organization, current active
-Owner/Administrator membership, or exact active provider relationship and individual assignment
-with `client_requests` scope. Every transition and destination entry revalidates and locks current
-recipient authority and source state. Provider entry switches to only the exact managed Client on
-the server. Browser input supplies no Organization, role, assignment, source record, or destination
-authority, and the client payload omits destination metadata.
-
-## Semantics
-
-Unread becomes read monotonically and read or unread may be terminally dismissed. Dismissal removes
-awareness only; it never completes underlying work. Exact replay returns established evidence,
-changed replay conflicts, stale versions fail, and concurrent read/dismiss permits one winner with
-zero loser residue. Current-state filtering removes Request notifications after response or
-resolution and suppresses obsolete Report revisions.
-
-Issued timestamps are immutable UTC event evidence. V1 makes no urgency claim; Client-local due and
-overdue truth remains in the existing Command Center. Restricted Request titles, notes, contact
-data, financial data, raw identifiers, and correlation/source keys are not presented. An empty
-inbox means only that no current notification awareness is visible; it is not workflow-health or
-all-clear evidence. Atlas has not sent email or SMS.
+The public no-store health route exposes only ready or unavailable, the fixed release identifier,
+the environment class, in-app-only notification semantics, and `productionReady=false`. Individual
+checks, URLs, keys, provider failures, SQLSTATE, tenant facts, and internal identifiers remain
+server-only. Missing, malformed, unavailable, or extra database evidence fails closed.
 
 ## Database
 
-Migration `202609110001_client_action_notifications_v1.sql` adds three private RLS-enabled tables:
-recipient receipts, immutable receipt events, and immutable operation evidence. Public tables have
-no direct application-role privileges or permissive policies. Authenticated access is limited to
-three security-definer RPCs for the bounded projection, receipt transition, and server-resolved
-destination. Existing Request and Report aggregates and Command Center projections remain
-authoritative and unchanged.
+Migration `202609120001_hosted_preview_release_contract.sql` adds one stable security-definer
+function returning fixed schema capability evidence. Execute is granted only to `service_role`;
+anonymous and authenticated users have no access. The function returns no tenant, credential,
+provider, URL, operation, or production-readiness data and changes no business aggregate.
+
+## Environment Result
+
+No authorized application host, preview Supabase project, deployment credentials, private domain,
+TLS configuration, Auth allow-list, monitor, reset/backup policy, incident owner, or deployment
+authorization exists in this environment. No remote migration, hosted fictional pilot, hosted
+deployment, production deployment, DNS change, or Sites Studio modification was attempted. The
+release recommendation is `NO-GO UNTIL SPECIFIC BLOCKERS ARE RESOLVED`.
 
 ## Validation
 
-Validation passes ESLint, standalone TypeScript, all 187 Vitest files with 3,928 tests, production
-build, zero-vulnerability audit, a clean local Supabase reset, all 84 pgTAP files with 6,911
-assertions, all 18 concurrency harnesses, and complete Chromium 23/23 in 4.8 minutes. Focused
-notification coverage passes 83 application tests and 167 Request/Report database assertions. The
-independent Auth, Organization, notification receipt, notification event, notification operation,
-and Storage residue query is `0|0|0|0|0|0`; `git diff --check` passes.
+From committed release content, validation passes ESLint, standalone TypeScript, all 189 Vitest
+files with 3,947 tests, production build, zero-vulnerability audit, a clean local Supabase reset,
+all 85 pgTAP files with 6,918 assertions, all 18 concurrency harnesses, and Chromium 23/23 in 5.6
+minutes. Focused preview coverage passes 19 application tests and 7 database assertions. Real local
+runtime probes return the exact coarse contract with HTTP 200 for live schema connectivity and HTTP
+503 for safely simulated server-credential failure. Independent Auth, Organization, notification
+receipt, notification event, notification operation, and Storage residue is `0|0|0|0|0|0`;
+`git diff --check` passes.
 
 ## Remaining Risks
 
-V1 has no badge count outside the workspace, push channel, email, SMS, retry queue, provider receipt,
-or delivery-failure monitoring. An external provider contract must be separately designed around
-consent, recipient addressing, durable outbox attempts, idempotency, provider correlation,
-suppression, redaction, and truthful delivery states before Atlas may claim any external send.
+Hosted environment, access, migration, TLS, Auth, monitoring, recovery, rollback, incident-response,
+and complete hosted-pilot behavior remain unproven. Provider privacy controls and deployment-revision
+mapping cannot be self-attested by repository code. Local evidence must not be promoted to hosted or
+production evidence.
 
 ## Next
 
-Provision and authorize a hosted-preview environment, then rerun the accepted controlled-pilot
-journey there before inviting a real Client. Production remains separately human-gated.
+Authorize a dedicated private nonproduction application host and Supabase project, configure the
+redacted contract and exact Auth redirects, apply migrations through `202609120001`, then run the
+complete fictional hosted pilot, failure rehearsal, rollback test, and zero-residue verification.
+Do not invite a real Client until those gates change the factual no-go recommendation.

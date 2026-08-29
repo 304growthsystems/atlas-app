@@ -818,3 +818,24 @@ Atlas has not sent email or SMS. Any future external channel requires a separate
 provider contract covering consent, addressing, outbox attempts, idempotency, provider correlation,
 suppression, safe payloads, receipt semantics, retry/failure visibility, and truthful delivery
 claims. In-app read/dismiss evidence must not be reused as provider delivery evidence.
+
+## 2026-08-28: Hosted-preview readiness is server-derived and cannot establish production
+
+Hosted-preview readiness is evaluated only in server runtime from an explicit environment class,
+canonical origins, configured key presence and separation, exact verified Auth callback, trusted
+intake mode, in-app-only notification mode, private access, TLS, monitoring, recovery policy,
+incident ownership, and immutable deployment revision metadata. The configured release revision
+must exactly match the provider deployment revision. Repository configuration alone cannot
+self-attest provider state.
+
+Database compatibility is one fixed service-role-only security-definer projection. It proves exact
+release and schema identifiers and required capability presence without tenant rows, credentials,
+URLs, internal identifiers, or a production claim. Missing, malformed, unavailable, overstated, or
+unexpected evidence fails closed. Anonymous and authenticated callers cannot execute the function.
+
+The public health boundary is deliberately coarse and no-store. It reports only ready or
+unavailable, fixed release and environment classes, in-app-only delivery, and
+`productionReady=false`; check-level detail and provider/database errors never cross the boundary.
+Local readiness, local pilot acceptance, and a successful build do not establish hosted preview.
+Hosted preview requires independent provider access and a complete fictional hosted rehearsal;
+production is a separate decision and remains incomplete.

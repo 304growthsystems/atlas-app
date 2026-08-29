@@ -14,6 +14,8 @@ production evidence.
 
 - Starting product baseline: `38695f357ed278fd58366369cf4daf96f462b97a`.
 - Release branch: `release/controlled-pilot-preview-v1`.
+- Deployment candidate: `09a3215552463aa09c3ab44b1095bff9bf1cb464`.
+- Release-package commit: `20d69b65761e9f17f5f79776030a72e78fd2aad4`.
 - Release schema: `202609120001` / `atlas-controlled-pilot-preview-v1`.
 - Environment proven: disposable local development only.
 - Deployment revision: not established.
@@ -29,9 +31,26 @@ unsupported monitoring/recovery policies, missing incident ownership, revision m
 notification claims, production-readiness claims, malformed database evidence, and unavailable
 connectivity without exposing values or provider errors.
 
-The accepted local fictional pilot and failure/concurrency suites remain the release-candidate
-evidence until they are rerun against an authorized preview. Final local validation totals and the
-release-preparation commit are recorded at milestone close.
+Committed-content validation passes ESLint, standalone TypeScript, 189 Vitest files with 3,947
+tests, production build, zero-vulnerability audit, clean local reset, 85 pgTAP files with 6,918
+assertions, all 18 concurrency harnesses, and Chromium 23/23 in 5.6 minutes. Focused preview tests
+pass 19 application cases and 7 database assertions. Real local runtime probes return the exact
+coarse contract as HTTP 200 with live schema access and HTTP 503 with safely unavailable server
+credentials. `git diff --check` passes.
+
+The complete local fictional pilot passed provisioning, separate Client Owner acceptance, signed
+intake with exact replay and changed-replay conflict, Managed Lead follow-up and conversion, Won
+Client linkage, Playbook handoff, Client Request collaboration, recurring delivery, finalized
+reporting, in-app notifications, immediate delegated revocation, and immutable history. The full
+failure and concurrency matrix passed with safe coarsened outcomes and no duplicate or partial
+business evidence. Independent Auth, Organization, notification receipt/event/operation, and
+Storage residue is `0|0|0|0|0|0`.
+
+No hosted fictional pilot, hosted rollback, provider privacy control, TLS, Auth console setting,
+monitor, backup/reset policy, or remote migration was testable. Operators must configure and verify
+those controls, keep Sites Studio private signing material outside Atlas, monitor the private health
+route, and use the bounded rollback procedure in `HOSTED_PREVIEW_OPERATIONS.md`. Production remains
+explicitly incomplete.
 
 ## Conditions To Change Recommendation
 
