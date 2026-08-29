@@ -9,11 +9,21 @@ export const RELEASE_BRANCH = "release/controlled-pilot-preview-v1";
 export const PREVIEW_PROJECT_NAME = "atlas-controlled-pilot-preview";
 export const RELEASE_ID = "atlas-controlled-pilot-preview-v1";
 export const SCHEMA_VERSION = "202609120001";
+export const VERCEL_GIT_METADATA_ARGS = Object.freeze([
+  "--meta", "githubDeployment=1",
+  "--meta", "githubCommitOrg=304growthsystems",
+  "--meta", "githubCommitRepo=atlas-app",
+  "--meta", `githubCommitRef=${RELEASE_BRANCH}`,
+  "--meta", `githubCommitSha=${RELEASE_COMMIT}`,
+  "--meta", "githubCommitAuthorLogin=304growthsystems",
+]);
 export const VERCEL_PREVIEW_DEPLOY_ARGS = Object.freeze([
   "vercel", "deploy", "--yes", "--prebuilt", "--archive=tgz",
+  ...VERCEL_GIT_METADATA_ARGS,
 ]);
 export const VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS = Object.freeze([
   "vercel", "deploy", "--yes", "--target=preview", "--archive=tgz",
+  ...VERCEL_GIT_METADATA_ARGS,
 ]);
 export const VERCEL_PREVIEW_PULL_ARGS = Object.freeze([
   "vercel", "pull", "--yes", "--environment=preview",

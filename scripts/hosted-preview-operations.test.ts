@@ -6,6 +6,7 @@ import {
   PREVIEW_PROJECT_NAME,
   RELEASE_BRANCH,
   RELEASE_COMMIT,
+  VERCEL_GIT_METADATA_ARGS,
   VERCEL_PREVIEW_BUILD_ARGS,
   VERCEL_PREVIEW_DEPLOY_ARGS,
   VERCEL_PREVIEW_INSTALL_ARGS,
@@ -50,6 +51,14 @@ describe("hosted preview operations", () => {
   });
 
   it("builds and archives Preview output without changing the deployment target", () => {
+    expect(VERCEL_GIT_METADATA_ARGS).toEqual([
+      "--meta", "githubDeployment=1",
+      "--meta", "githubCommitOrg=304growthsystems",
+      "--meta", "githubCommitRepo=atlas-app",
+      "--meta", `githubCommitRef=${RELEASE_BRANCH}`,
+      "--meta", `githubCommitSha=${RELEASE_COMMIT}`,
+      "--meta", "githubCommitAuthorLogin=304growthsystems",
+    ]);
     expect(VERCEL_PREVIEW_PULL_ARGS).toEqual([
       "vercel", "pull", "--yes", "--environment=preview",
     ]);
@@ -57,9 +66,11 @@ describe("hosted preview operations", () => {
     expect(VERCEL_PREVIEW_INSTALL_ARGS).toEqual(["ci"]);
     expect(VERCEL_PREVIEW_DEPLOY_ARGS).toEqual([
       "vercel", "deploy", "--yes", "--prebuilt", "--archive=tgz",
+      ...VERCEL_GIT_METADATA_ARGS,
     ]);
     expect(VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS).toEqual([
       "vercel", "deploy", "--yes", "--target=preview", "--archive=tgz",
+      ...VERCEL_GIT_METADATA_ARGS,
     ]);
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_PULL_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_BUILD_ARGS)).not.toThrow();
