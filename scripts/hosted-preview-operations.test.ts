@@ -6,7 +6,9 @@ import {
   PREVIEW_PROJECT_NAME,
   RELEASE_BRANCH,
   RELEASE_COMMIT,
+  VERCEL_PREVIEW_BUILD_ARGS,
   VERCEL_PREVIEW_DEPLOY_ARGS,
+  VERCEL_PREVIEW_PULL_ARGS,
   assertSafeCommand,
   parseSupabaseProjectInventory,
   redactProviderText,
@@ -45,10 +47,16 @@ describe("hosted preview operations", () => {
     expect(() => assertSafeCommand("vercel", ["deploy", "--yes"])).not.toThrow();
   });
 
-  it("archives Preview source uploads without changing the deployment target", () => {
-    expect(VERCEL_PREVIEW_DEPLOY_ARGS).toEqual([
-      "vercel", "deploy", "--yes", "--archive=tgz",
+  it("builds and archives Preview output without changing the deployment target", () => {
+    expect(VERCEL_PREVIEW_PULL_ARGS).toEqual([
+      "vercel", "pull", "--yes", "--environment=preview",
     ]);
+    expect(VERCEL_PREVIEW_BUILD_ARGS).toEqual(["vercel", "build"]);
+    expect(VERCEL_PREVIEW_DEPLOY_ARGS).toEqual([
+      "vercel", "deploy", "--yes", "--prebuilt", "--archive=tgz",
+    ]);
+    expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_PULL_ARGS)).not.toThrow();
+    expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_BUILD_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_DEPLOY_ARGS)).not.toThrow();
   });
 
