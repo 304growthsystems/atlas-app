@@ -57,6 +57,9 @@ export const VERCEL_BUILD_ENV_NAMES = Object.freeze([
 export const VERCEL_SENSITIVE_ENV_NAMES = Object.freeze([
   "SUPABASE_SERVICE_ROLE_KEY",
 ]);
+export const VERCEL_SENSITIVE_ENV_REFERENCE_NAMES = Object.freeze({
+  SUPABASE_SERVICE_ROLE_KEY: "ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE",
+});
 export const TEMPORARY_CLEANUP_OPTIONS = Object.freeze({
   recursive: true,
   force: true,
@@ -83,34 +86,34 @@ export function parsePulledEnvironment(contents) {
   return environment;
 }
 
-export function resolveSensitiveDeploymentEnvironment(
-  pulledEnvironment,
-  runtimeEnvironment = process.env,
+/**
+ * @param {Record<string, string | undefined>} environment
+ * @param {Record<string, string | undefined>} referenceEnvironment
+ */
+export function deploymentEnvironmentArguments(
+  environment,
+  referenceEnvironment = process.env,
 ) {
-  const environment = { ...pulledEnvironment };
-  for (const [name, value] of Object.entries(environment)) {
-    if (value !== "[SENSITIVE]") continue;
-    if (!VERCEL_SENSITIVE_ENV_NAMES.includes(name)) {
-      throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
-    }
-    const runtimeValue = runtimeEnvironment[name];
-    if (typeof runtimeValue !== "string" || runtimeValue.trim() === ""
-      || runtimeValue === "[SENSITIVE]") {
-      throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
-    }
-    environment[name] = runtimeValue;
-  }
-  return environment;
-}
-
-export function deploymentEnvironmentArguments(environment) {
   for (const name of VERCEL_RUNTIME_ENV_NAMES) {
-    if (typeof environment[name] !== "string" || environment[name].trim() === "") {
+    if (VERCEL_SENSITIVE_ENV_NAMES.includes(name)) continue;
+    if (typeof environment[name] !== "string" || environment[name].trim() === ""
+      || environment[name] === "[SENSITIVE]") {
       throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
     }
   }
+  const sensitiveArguments = VERCEL_SENSITIVE_ENV_NAMES.flatMap((name) => {
+    const referenceName = VERCEL_SENSITIVE_ENV_REFERENCE_NAMES[name];
+    const reference = referenceEnvironment[referenceName];
+    if (typeof reference !== "string" || !/^env_[A-Za-z0-9]+$/u.test(reference)) {
+      throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
+    }
+    return ["--env", `${name}=@${reference}`];
+  });
   return [
-    ...VERCEL_RUNTIME_ENV_NAMES.flatMap((name) => ["--env", name]),
+    ...VERCEL_RUNTIME_ENV_NAMES
+      .filter((name) => !VERCEL_SENSITIVE_ENV_NAMES.includes(name))
+      .flatMap((name) => ["--env", name]),
+    ...sensitiveArguments,
     ...VERCEL_BUILD_ENV_NAMES.flatMap((name) => ["--build-env", name]),
   ];
 }
@@ -412,10 +415,10 @@ function deployCommitAsPreview(commit) {
       cwd: worktree,
       failure: "Vercel Preview environment pull failed.",
     });
-    const pulledEnvironment = parsePulledEnvironment(readFileSync(environmentFile, "utf8"));
+    const deploymentEnvironment = parsePulledEnvironment(readFileSync(environmentFile, "utf8"));
     rmSync(environmentFile, { force: true });
-    const deploymentEnvironment = resolveSensitiveDeploymentEnvironment(pulledEnvironment);
     const environmentArgs = deploymentEnvironmentArguments(deploymentEnvironment);
+    for (const name of VERCEL_SENSITIVE_ENV_NAMES) delete deploymentEnvironment[name];
     if (WINDOWS) {
       cpSync(worktree, deploymentSource, {
         recursive: true,
