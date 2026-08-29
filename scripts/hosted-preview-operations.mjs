@@ -104,7 +104,7 @@ export function deploymentEnvironmentArguments(
   const sensitiveArguments = VERCEL_SENSITIVE_ENV_NAMES.flatMap((name) => {
     const referenceName = VERCEL_SENSITIVE_ENV_REFERENCE_NAMES[name];
     const reference = referenceEnvironment[referenceName];
-    if (typeof reference !== "string" || !/^env_[A-Za-z0-9]+$/u.test(reference)) {
+    if (typeof reference !== "string" || !/^[A-Za-z0-9]{16}$/u.test(reference)) {
       throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
     }
     return ["--env", `${name}=@${reference}`];

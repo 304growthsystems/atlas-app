@@ -105,13 +105,13 @@ describe("hosted preview operations", () => {
       VERCEL_RUNTIME_ENV_NAMES.map((name) => [name, `${name}-value`]),
     );
     const args = deploymentEnvironmentArguments(environment, {
-      ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "env_reference123",
+      ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "Ab12Cd34Ef56Gh78",
     });
 
     expect(args.filter((arg) => arg === "--env")).toHaveLength(VERCEL_RUNTIME_ENV_NAMES.length);
     expect(args.filter((arg) => arg === "--build-env")).toHaveLength(VERCEL_BUILD_ENV_NAMES.length);
     expect(args.some((arg) => arg.endsWith("-value"))).toBe(false);
-    expect(args).toContain("SUPABASE_SERVICE_ROLE_KEY=@env_reference123");
+    expect(args).toContain("SUPABASE_SERVICE_ROLE_KEY=@Ab12Cd34Ef56Gh78");
     expect(() => deploymentEnvironmentArguments({})).toThrow(
       "Hosted Preview environment is incomplete.",
     );
@@ -144,7 +144,7 @@ describe("hosted preview operations", () => {
       ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "sb_secret_plaintext",
     })).toThrow("Hosted Preview environment is incomplete.");
     expect(() => deploymentEnvironmentArguments(environment, {
-      ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "env_reference-unsafe",
+      ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "Ab12Cd34Ef56Gh-8",
     })).toThrow("Hosted Preview environment is incomplete.");
   });
 
