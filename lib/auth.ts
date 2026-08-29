@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import {
   loadCurrentMembershipContext,
@@ -10,6 +11,7 @@ import { isInternalRole } from "@/lib/security";
 import { requireQueryData } from "@/lib/query";
 export const getCurrentContext = cache(async () => {
   const supabase = await createClient(); const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (isAuthSessionMissingError(authError)) redirect("/login");
   if (authError) { console.error("Current user lookup failed", { code: authError.code }); throw new Error("AUTH_CONTEXT_FAILED"); }
   if (!user) redirect("/login");
   const profile=requireQueryData("current profile",await supabase.from("profiles").select("active_organization_id, status").eq("id",user.id).maybeSingle()) as {active_organization_id:string|null;status:string}|null;

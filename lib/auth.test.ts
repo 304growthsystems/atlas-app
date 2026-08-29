@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthSessionMissingError } from "@supabase/supabase-js";
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
@@ -33,10 +34,12 @@ function arrangeContext({
   profile,
   current = [activeContextRow],
   choices = [],
+  authResult = { data: { user }, error: null },
 }: {
   profile: { active_organization_id: string | null; status: string } | null;
   current?: unknown[];
   choices?: unknown[];
+  authResult?: { data: { user: typeof user | null }; error: Error | null };
 }) {
   const profileQuery = {
     select: vi.fn(() => profileQuery),
@@ -48,7 +51,7 @@ function arrangeContext({
     error: null,
   }));
   const supabase = {
-    auth: { getUser: vi.fn().mockResolvedValue({ data: { user }, error: null }) },
+    auth: { getUser: vi.fn().mockResolvedValue(authResult) },
     from: vi.fn(() => profileQuery),
     rpc,
   };
@@ -58,6 +61,51 @@ function arrangeContext({
 
 describe("getCurrentContext", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("routes a missing Auth session to login without reading application data", async () => {
+    const redirectError = new Error("NEXT_REDIRECT");
+    mocks.redirect.mockImplementation(() => { throw redirectError; });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { supabase, rpc } = arrangeContext({
+      profile: null,
+      authResult: {
+        data: { user: null },
+        error: new AuthSessionMissingError(),
+      },
+    });
+
+    await expect(getCurrentContext()).rejects.toBe(redirectError);
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/login");
+    expect(supabase.from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("fails closed and redacts genuine Auth provider errors", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const providerError = Object.assign(new Error("sensitive provider detail"), {
+      code: "provider_unavailable",
+    });
+    const { supabase, rpc } = arrangeContext({
+      profile: null,
+      authResult: { data: { user: null }, error: providerError },
+    });
+
+    await expect(getCurrentContext()).rejects.toThrow("AUTH_CONTEXT_FAILED");
+
+    expect(mocks.redirect).not.toHaveBeenCalled();
+    expect(supabase.from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledWith("Current user lookup failed", {
+      code: "provider_unavailable",
+    });
+    expect(consoleError).not.toHaveBeenCalledWith(
+      expect.stringContaining("sensitive provider detail"),
+    );
+    consoleError.mockRestore();
+  });
 
   it("routes an authenticated Auth-only user into first-run onboarding", async () => {
     const redirectError = new Error("NEXT_REDIRECT");
