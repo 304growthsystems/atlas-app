@@ -13,6 +13,7 @@ import {
 
 const APPLICATION_HOST = "127.0.0.1";
 const DEFAULT_APPLICATION_PORT = 3001;
+const DEFAULT_LOCAL_SUPABASE_URL = "http://127.0.0.1:54321";
 const STARTUP_TIMEOUT_MS = 120_000;
 
 export const LOCAL_ACCEPTANCE_OWNER = Object.freeze({
@@ -55,6 +56,7 @@ export function createAcceptanceEnvironment(
     NEXT_PUBLIC_SUPABASE_URL: config.url,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: config.publishableKey,
     SUPABASE_SERVICE_ROLE_KEY: config.serviceRoleKey,
+    APP_URL: endpoint.origin,
     PLAYWRIGHT_BASE_URL: endpoint.origin,
   };
 }
@@ -411,6 +413,8 @@ export async function runLocalBrowserAcceptance(
 
   const statusEnvironment = {
     ...environment,
+    NEXT_PUBLIC_SUPABASE_URL:
+      environment.NEXT_PUBLIC_SUPABASE_URL ?? DEFAULT_LOCAL_SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: undefined,
   };
   let config;

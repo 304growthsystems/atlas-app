@@ -31,6 +31,45 @@ monitoring mode (`provider_healthcheck` or `external_healthcheck`), and a recove
 (`disposable_reset` or `provider_backup`). Map immutable provider revision metadata into
 `ATLAS_PROVIDER_DEPLOYMENT_REVISION`; do not manually copy the configured release value into both.
 
+## Repeatable Operator Commands
+
+The fail-closed operator wrapper targets only `atlas-controlled-pilot-preview`, verifies this Atlas
+worktree and release ancestry, captures provider output rather than echoing it, and rejects
+production flags and linked database resets. Remote mutation commands additionally require the
+non-secret session confirmation below:
+
+```powershell
+$env:ATLAS_HOSTED_PREVIEW_CONFIRMATION = 'atlas-controlled-pilot-preview'
+```
+
+Use these package commands from a clean committed worktree:
+
+```powershell
+npm.cmd run preview:preflight
+npm.cmd run preview:env
+npm.cmd run preview:provider-status
+npm.cmd run preview:supabase:dry-run -- --project-ref <preview-project-ref>
+npm.cmd run preview:supabase:apply -- --project-ref <preview-project-ref>
+npm.cmd run preview:vercel:link
+npm.cmd run preview:vercel:deploy
+npm.cmd run preview:health -- --url https://<protected-preview-host>
+npm.cmd run preview:evidence
+```
+
+`preview:vercel:deploy` creates a bounded temporary detached worktree at the fixed release commit and
+deploys that exact tree as Preview; it never passes `--prod`. If protection automation is approved,
+provide its bypass value only as transient `ATLAS_PREVIEW_BYPASS_SECRET`. The health command sends it
+as a request header and never prints it. Configure Vercel Preview variables through the provider UI
+or supported interactive CLI using the names from `preview:env`; do not pass secret values as command
+arguments.
+
+Rollback rehearsal is a new Preview deployment of an exact recorded prior commit, never a down
+migration or production rollback:
+
+```powershell
+npm.cmd run preview:rollback -- --commit <exact-prior-commit>
+```
+
 ## Deployment Package
 
 Run only after the preview application and Supabase credentials are explicitly authorized:

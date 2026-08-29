@@ -45,6 +45,7 @@ describe("local browser acceptance runner", () => {
       KEEP_ME: "yes",
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "publishable-local",
+      APP_URL: "http://127.0.0.1:3001",
       PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3001",
       SUPABASE_SERVICE_ROLE_KEY: "service-role-local",
     });
@@ -74,6 +75,8 @@ describe("local browser acceptance runner", () => {
 
     expect(createAcceptanceEnvironment(config, environment, endpoint)
       .PLAYWRIGHT_BASE_URL).toBe("http://127.0.0.1:4317");
+    expect(createAcceptanceEnvironment(config, environment, endpoint)
+      .APP_URL).toBe("http://127.0.0.1:4317");
     expect(createPlaywrightEnvironment(environment, undefined, endpoint)
       .PLAYWRIGHT_BASE_URL).toBe("http://127.0.0.1:4317");
     expect(nextServerArguments(endpoint)).toEqual([

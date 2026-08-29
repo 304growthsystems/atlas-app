@@ -7,6 +7,19 @@ transcript or duplicate changelog.
 
 - Active branch: `release/controlled-pilot-preview-v1` in the dedicated
   `atlas-controlled-pilot-preview` worktree.
+- Hosted deployment target remains the exact release candidate
+  `9f5d593f6172e13e58b16e1dc7d36494d5beb4de`.
+- Hosted-preview execution automation: completed by the operator-automation commit containing this
+  handoff. It adds fail-closed preflight, environment inventory, exact-commit Preview deployment,
+  remote migration, coarse health, redacted evidence, and prior-commit Preview rollback commands.
+- Local release baseline is green: ESLint, TypeScript, 189 Vitest files with 3,947 tests, production
+  build, zero-vulnerability audit, clean reset, 85 pgTAP files with 6,918 assertions, all 18
+  concurrency harnesses, and Chromium 23/23 with disposable cleanup.
+- Remote provider authentication, project selection, deployment, hosted pilot, and rollback remain
+  unclaimed until the provider status gate is evaluated after this commit.
+
+- Active branch: `release/controlled-pilot-preview-v1` in the dedicated
+  `atlas-controlled-pilot-preview` worktree.
 - Starting baseline: `38695f357ed278fd58366369cf4daf96f462b97a`.
 - Hosted-preview release package: `20d69b6 chore: prepare controlled pilot preview release`.
 - Acceptance cleanup repair: `09a3215 test: enforce complete linkage fixture cleanup`.

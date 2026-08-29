@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  ENVIRONMENT_INVENTORY,
+  HostedPreviewOperationError,
+  PREVIEW_PROJECT_NAME,
+  RELEASE_BRANCH,
+  RELEASE_COMMIT,
+  assertSafeCommand,
+  redactProviderText,
+  validateHealthResult,
+  validateRepositorySnapshot,
+  validateSupabaseProject,
+} from "./hosted-preview-operations.mjs";
+
+describe("hosted preview operations", () => {
+  it("inventories every configured name without values", () => {
+    expect(ENVIRONMENT_INVENTORY).toHaveLength(18);
+    expect(ENVIRONMENT_INVENTORY).toContainEqual({
+      name: "SUPABASE_SERVICE_ROLE_KEY",
+      category: "secret",
+    });
+    expect(ENVIRONMENT_INVENTORY).toContainEqual({
+      name: "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      category: "browser-safe public configuration",
+    });
+    expect(JSON.stringify(ENVIRONMENT_INVENTORY)).not.toContain("your-local");
+  });
+
+  it("prohibits production and linked reset commands", () => {
+    expect(() => assertSafeCommand("vercel", ["deploy", "--prod"]))
+      .toThrow("Production commands are prohibited.");
+    expect(() => assertSafeCommand("vercel", ["deploy", "--target=production"]))
+      .toThrow("Production commands are prohibited.");
+    expect(() => assertSafeCommand("vercel", ["deploy", "--environment", "production"]))
+      .toThrow("Production commands are prohibited.");
+    expect(() => assertSafeCommand("supabase", ["db", "reset", "--linked"]))
+      .toThrow("Linked database reset is prohibited.");
+    expect(() => assertSafeCommand("supabase", ["db", "reset", "--linked=true"]))
+      .toThrow("Linked database reset is prohibited.");
+    expect(() => assertSafeCommand("supabase", ["db", "reset"])).not.toThrow();
+    expect(() => assertSafeCommand("vercel", ["deploy", "--yes"])).not.toThrow();
+  });
+
+  it("requires the release worktree, branch, origin, ancestor, and clean state", () => {
+    expect(validateRepositorySnapshot({
+      root: "C:/workspace/atlas-controlled-pilot-preview",
+      head: RELEASE_COMMIT,
+      branch: RELEASE_BRANCH,
+      origin: "https://github.com/304growthsystems/atlas-app.git",
+      releaseCommit: RELEASE_COMMIT,
+      releaseIsAncestor: true,
+      status: "",
+    })).toEqual({
+      branch: RELEASE_BRANCH,
+      operatorHead: RELEASE_COMMIT,
+      releaseCommit: RELEASE_COMMIT,
+      clean: true,
+    });
+    expect(() => validateRepositorySnapshot({
+      root: "C:/workspace/atlas-sites-studio",
+      head: RELEASE_COMMIT,
+      branch: RELEASE_BRANCH,
+      origin: "https://github.com/304growthsystems/atlas-app.git",
+      releaseCommit: RELEASE_COMMIT,
+      releaseIsAncestor: true,
+      status: "",
+    })).toThrow("Release repository verification failed.");
+  });
+
+  it("matches only the exact named Supabase preview project", () => {
+    const ref = "abcdefghijklmnopqrst";
+    expect(() => validateSupabaseProject([
+      { id: ref, name: PREVIEW_PROJECT_NAME },
+    ], ref)).not.toThrow();
+    expect(() => validateSupabaseProject([
+      { id: ref, name: "atlas-production" },
+    ], ref)).toThrow("Supabase preview project verification failed.");
+  });
+
+  it("accepts only the exact coarse hosted health contract", () => {
+    const body = {
+      status: "ready",
+      release: "atlas-controlled-pilot-preview-v1",
+      environment: "hosted_preview",
+      notificationDelivery: "in_app_only",
+      productionReady: false,
+    };
+    expect(validateHealthResult(200, body)).toBe(body);
+    expect(() => validateHealthResult(503, body)).toThrow(
+      "Hosted Preview health verification failed.",
+    );
+    expect(() => validateHealthResult(200, { ...body, detail: "private" })).toThrow(
+      "Hosted Preview health verification failed.",
+    );
+  });
+
+  it("redacts secrets, hashes, and identifiers from provider text", () => {
+    const secret = "super-private-value";
+    const output = redactProviderText(
+      `${secret} eyJabcdef 01234567-89ab-cdef-0123-456789abcdef ${"a".repeat(64)}`,
+      [secret],
+    );
+    expect(output).not.toContain(secret);
+    expect(output).not.toContain("eyJabcdef");
+    expect(output).not.toContain("01234567-89ab-cdef-0123-456789abcdef");
+    expect(output).not.toContain("a".repeat(64));
+  });
+
+  it("uses one safe public error type", () => {
+    expect(new HostedPreviewOperationError("safe").message).toBe("safe");
+  });
+});

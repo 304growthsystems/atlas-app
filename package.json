@@ -25,8 +25,18 @@
     "test:concurrency:won-sale-existing-link": "node scripts/won-sale-existing-service-link-concurrency-harness.mjs",
     "test:concurrency:client-service-report": "node scripts/client-service-report-concurrency-harness.mjs",
     "test:concurrency:trusted-website-intake": "node scripts/trusted-website-lead-intake-concurrency-harness.mjs",
-    "test:acceptance": "node --env-file=.env.local scripts/local-browser-acceptance.mjs",
-    "test:smoke": "playwright test --project=chromium e2e/atlas-runtime-smoke.spec.ts"
+    "test:acceptance": "node scripts/local-browser-acceptance.mjs",
+    "test:smoke": "playwright test --project=chromium e2e/atlas-runtime-smoke.spec.ts",
+    "preview:preflight": "node scripts/hosted-preview-operations.mjs preflight",
+    "preview:env": "node scripts/hosted-preview-operations.mjs inventory",
+    "preview:provider-status": "node scripts/hosted-preview-operations.mjs provider-status",
+    "preview:supabase:dry-run": "node scripts/hosted-preview-operations.mjs supabase-dry-run",
+    "preview:supabase:apply": "node scripts/hosted-preview-operations.mjs supabase-apply",
+    "preview:vercel:link": "node scripts/hosted-preview-operations.mjs vercel-link",
+    "preview:vercel:deploy": "node scripts/hosted-preview-operations.mjs vercel-deploy",
+    "preview:health": "node scripts/hosted-preview-operations.mjs health",
+    "preview:rollback": "node scripts/hosted-preview-operations.mjs rollback-verify",
+    "preview:evidence": "node scripts/hosted-preview-operations.mjs evidence"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",
