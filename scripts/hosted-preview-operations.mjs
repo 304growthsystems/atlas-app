@@ -9,6 +9,9 @@ export const RELEASE_BRANCH = "release/controlled-pilot-preview-v1";
 export const PREVIEW_PROJECT_NAME = "atlas-controlled-pilot-preview";
 export const RELEASE_ID = "atlas-controlled-pilot-preview-v1";
 export const SCHEMA_VERSION = "202609120001";
+export const VERCEL_PREVIEW_DEPLOY_ARGS = Object.freeze([
+  "vercel", "deploy", "--yes", "--archive=tgz",
+]);
 
 const WINDOWS = process.platform === "win32";
 const NPM = WINDOWS ? "npm.cmd" : "npm";
@@ -298,7 +301,7 @@ function deployCommitAsPreview(commit) {
     git(["worktree", "add", "--detach", worktree, commit]);
     added = true;
     cpSync(resolve(linkPath, ".."), resolve(worktree, ".vercel"), { recursive: true });
-    const output = execute(NPX, ["vercel", "deploy", "--yes"], {
+    const output = execute(NPX, VERCEL_PREVIEW_DEPLOY_ARGS, {
       cwd: worktree,
       failure: "Vercel Preview deployment failed.",
     });

@@ -6,6 +6,7 @@ import {
   PREVIEW_PROJECT_NAME,
   RELEASE_BRANCH,
   RELEASE_COMMIT,
+  VERCEL_PREVIEW_DEPLOY_ARGS,
   assertSafeCommand,
   parseSupabaseProjectInventory,
   redactProviderText,
@@ -42,6 +43,13 @@ describe("hosted preview operations", () => {
       .toThrow("Linked database reset is prohibited.");
     expect(() => assertSafeCommand("supabase", ["db", "reset"])).not.toThrow();
     expect(() => assertSafeCommand("vercel", ["deploy", "--yes"])).not.toThrow();
+  });
+
+  it("archives Preview source uploads without changing the deployment target", () => {
+    expect(VERCEL_PREVIEW_DEPLOY_ARGS).toEqual([
+      "vercel", "deploy", "--yes", "--archive=tgz",
+    ]);
+    expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_DEPLOY_ARGS)).not.toThrow();
   });
 
   it("requires the release worktree, branch, origin, ancestor, and clean state", () => {
