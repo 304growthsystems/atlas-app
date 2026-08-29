@@ -16,7 +16,6 @@ import {
   VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS,
   VERCEL_RUNTIME_ENV_NAMES,
   VERCEL_SENSITIVE_ENV_NAMES,
-  VERCEL_SENSITIVE_ENV_REFERENCE_NAMES,
   assertSafeCommand,
   deploymentEnvironmentArguments,
   includeInDeploymentSource,
@@ -104,14 +103,14 @@ describe("hosted preview operations", () => {
     const environment = Object.fromEntries(
       VERCEL_RUNTIME_ENV_NAMES.map((name) => [name, `${name}-value`]),
     );
-    const args = deploymentEnvironmentArguments(environment, {
-      ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "Ab12Cd34Ef56Gh78",
-    });
+    const args = deploymentEnvironmentArguments(environment);
 
-    expect(args.filter((arg) => arg === "--env")).toHaveLength(VERCEL_RUNTIME_ENV_NAMES.length);
+    expect(args.filter((arg) => arg === "--env")).toHaveLength(
+      VERCEL_RUNTIME_ENV_NAMES.length - VERCEL_SENSITIVE_ENV_NAMES.length,
+    );
     expect(args.filter((arg) => arg === "--build-env")).toHaveLength(VERCEL_BUILD_ENV_NAMES.length);
     expect(args.some((arg) => arg.endsWith("-value"))).toBe(false);
-    expect(args).toContain("SUPABASE_SERVICE_ROLE_KEY=@Ab12Cd34Ef56Gh78");
+    expect(args).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(() => deploymentEnvironmentArguments({})).toThrow(
       "Hosted Preview environment is incomplete.",
     );
@@ -127,25 +126,15 @@ describe("hosted preview operations", () => {
     });
   });
 
-  it("uses only the approved provider reference for the Sensitive variable", () => {
-    expect(VERCEL_SENSITIVE_ENV_NAMES).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
-    expect(VERCEL_SENSITIVE_ENV_REFERENCE_NAMES).toEqual({
-      SUPABASE_SERVICE_ROLE_KEY: "ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE",
-    });
-  });
-
-  it("fails closed for an absent, malformed, or plaintext Sensitive reference", () => {
+  it("leaves the Sensitive variable under provider-managed branch scope", () => {
     const environment = Object.fromEntries(
       VERCEL_RUNTIME_ENV_NAMES.map((name) => [name, `${name}-value`]),
     );
-    expect(() => deploymentEnvironmentArguments(environment, {}))
-      .toThrow("Hosted Preview environment is incomplete.");
-    expect(() => deploymentEnvironmentArguments(environment, {
-      ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "sb_secret_plaintext",
-    })).toThrow("Hosted Preview environment is incomplete.");
-    expect(() => deploymentEnvironmentArguments(environment, {
-      ATLAS_VERCEL_SERVICE_ROLE_ENV_REFERENCE: "Ab12Cd34Ef56Gh-8",
-    })).toThrow("Hosted Preview environment is incomplete.");
+
+    expect(VERCEL_SENSITIVE_ENV_NAMES).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
+    expect(deploymentEnvironmentArguments(environment)).not.toContain(
+      "SUPABASE_SERVICE_ROLE_KEY",
+    );
   });
 
   it("requires the release worktree, branch, origin, ancestor, and clean state", () => {
