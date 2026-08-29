@@ -123,6 +123,7 @@ const cleanup = `begin; set local session_replication_role=replica;
     where table_schema='public' and column_name='organization_id'
   loop execute pg_catalog.format('delete from %I.%I where organization_id=$1',
     item.table_schema,item.table_name) using ${quote(fixture.organizationId)}::uuid; end loop; end $cleanup$;
+  delete from public.organizations where id=${quote(fixture.organizationId)}::uuid;
   delete from auth.users where id=${quote(fixture.userId)}::uuid; commit;
   do $verify$ declare item record; residue bigint; begin for item in
     select table_schema,table_name from information_schema.columns
@@ -130,7 +131,9 @@ const cleanup = `begin; set local session_replication_role=replica;
   loop execute pg_catalog.format('select count(*) from %I.%I where organization_id=$1',
     item.table_schema,item.table_name) into residue using ${quote(fixture.organizationId)}::uuid;
     if residue<>0 then raise exception 'fixture residue in %.%',item.table_schema,item.table_name; end if;
-  end loop; if exists(select 1 from auth.users where id=${quote(fixture.userId)}::uuid)
+  end loop; if exists(select 1 from public.organizations where id=${quote(fixture.organizationId)}::uuid)
+    then raise exception 'fixture organization residue'; end if;
+  if exists(select 1 from auth.users where id=${quote(fixture.userId)}::uuid)
     then raise exception 'fixture auth residue'; end if; end $verify$;`;
 
 function linkCall(operationId = fixture.operationId, expectedVersion = 1) {
