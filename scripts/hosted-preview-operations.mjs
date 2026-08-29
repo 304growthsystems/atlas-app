@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const RELEASE_COMMIT = "9f5d593f6172e13e58b16e1dc7d36494d5beb4de";
+export const RELEASE_COMMIT = "b7f34a141bf166774c5d7debc9812b1bb900ec06";
 export const RELEASE_BRANCH = "release/controlled-pilot-preview-v1";
 export const PREVIEW_PROJECT_NAME = "atlas-controlled-pilot-preview";
 export const RELEASE_ID = "atlas-controlled-pilot-preview-v1";
