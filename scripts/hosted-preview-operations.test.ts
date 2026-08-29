@@ -13,6 +13,7 @@ import {
   VERCEL_PREVIEW_PULL_ARGS,
   VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS,
   assertSafeCommand,
+  includeInDeploymentSource,
   parseSupabaseProjectInventory,
   redactProviderText,
   resolveCommandInvocation,
@@ -77,6 +78,13 @@ describe("hosted preview operations", () => {
     expect(() => assertSafeCommand("npm", VERCEL_PREVIEW_INSTALL_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_DEPLOY_ARGS)).not.toThrow();
     expect(() => assertSafeCommand("npx", VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS)).not.toThrow();
+  });
+
+  it("excludes local Git identity while retaining ordinary source files", () => {
+    expect(includeInDeploymentSource("C:/release/.git")).toBe(false);
+    expect(includeInDeploymentSource("C:/release/app/.git")).toBe(false);
+    expect(includeInDeploymentSource("C:/release/.gitignore")).toBe(true);
+    expect(includeInDeploymentSource("C:/release/app/page.tsx")).toBe(true);
   });
 
   it("requires the release worktree, branch, origin, ancestor, and clean state", () => {

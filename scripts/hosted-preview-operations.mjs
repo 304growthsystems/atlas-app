@@ -31,6 +31,10 @@ export const VERCEL_PREVIEW_PULL_ARGS = Object.freeze([
 export const VERCEL_PREVIEW_BUILD_ARGS = Object.freeze(["vercel", "build"]);
 export const VERCEL_PREVIEW_INSTALL_ARGS = Object.freeze(["ci"]);
 
+export function includeInDeploymentSource(source) {
+  return basename(source) !== ".git";
+}
+
 const WINDOWS = process.platform === "win32";
 const NPM = WINDOWS ? "npm.cmd" : "npm";
 const NPX = WINDOWS ? "npx.cmd" : "npx";
@@ -314,12 +318,18 @@ function deployCommitAsPreview(commit) {
   const linkPath = verifyVercelLink();
   const temporaryParent = mkdtempSync(resolve(tmpdir(), "atlas-preview-release-"));
   const worktree = resolve(temporaryParent, "release");
+  const deploymentSource = resolve(temporaryParent, "source");
   let added = false;
   try {
     git(["worktree", "add", "--detach", worktree, commit]);
     added = true;
     cpSync(resolve(linkPath, ".."), resolve(worktree, ".vercel"), { recursive: true });
-    if (!WINDOWS) {
+    if (WINDOWS) {
+      cpSync(worktree, deploymentSource, {
+        recursive: true,
+        filter: includeInDeploymentSource,
+      });
+    } else {
       execute(NPM, VERCEL_PREVIEW_INSTALL_ARGS, {
         cwd: worktree,
         failure: "Vercel Preview dependency installation failed.",
@@ -336,7 +346,7 @@ function deployCommitAsPreview(commit) {
     const deployArgs = WINDOWS
       ? VERCEL_PREVIEW_SOURCE_DEPLOY_ARGS : VERCEL_PREVIEW_DEPLOY_ARGS;
     const output = execute(NPX, deployArgs, {
-      cwd: worktree,
+      cwd: WINDOWS ? deploymentSource : worktree,
       failure: "Vercel Preview deployment failed.",
     });
     const urls = output.match(/https:\/\/[a-z0-9.-]+/gu) ?? [];
