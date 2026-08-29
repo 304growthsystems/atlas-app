@@ -22,6 +22,7 @@ import {
   parsePulledEnvironment,
   parseSupabaseProjectInventory,
   redactProviderText,
+  resolveSensitiveDeploymentEnvironment,
   resolveCommandInvocation,
   validateHealthResult,
   validateRepositorySnapshot,
@@ -105,12 +106,10 @@ describe("hosted preview operations", () => {
     );
     const args = deploymentEnvironmentArguments(environment);
 
-    expect(args.filter((arg) => arg === "--env")).toHaveLength(
-      VERCEL_RUNTIME_ENV_NAMES.length - VERCEL_SENSITIVE_ENV_NAMES.length,
-    );
+    expect(args.filter((arg) => arg === "--env")).toHaveLength(VERCEL_RUNTIME_ENV_NAMES.length);
     expect(args.filter((arg) => arg === "--build-env")).toHaveLength(VERCEL_BUILD_ENV_NAMES.length);
     expect(args.some((arg) => arg.endsWith("-value"))).toBe(false);
-    expect(args).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+    expect(args).toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(() => deploymentEnvironmentArguments({})).toThrow(
       "Hosted Preview environment is incomplete.",
     );
@@ -126,14 +125,31 @@ describe("hosted preview operations", () => {
     });
   });
 
-  it("leaves the Sensitive variable under provider-managed branch scope", () => {
-    const environment = Object.fromEntries(
-      VERCEL_RUNTIME_ENV_NAMES.map((name) => [name, `${name}-value`]),
-    );
+  it("replaces only the approved provider placeholder from runtime memory", () => {
+    const pulled = {
+      APP_URL: "https://pilot.example",
+      SUPABASE_SERVICE_ROLE_KEY: "[SENSITIVE]",
+    };
+    const resolved = resolveSensitiveDeploymentEnvironment(pulled, {
+      SUPABASE_SERVICE_ROLE_KEY: "runtime-only-service-role-value",
+    });
 
     expect(VERCEL_SENSITIVE_ENV_NAMES).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
-    expect(deploymentEnvironmentArguments(environment)).not.toContain(
-      "SUPABASE_SERVICE_ROLE_KEY",
+    expect(resolved).toEqual({
+      APP_URL: "https://pilot.example",
+      SUPABASE_SERVICE_ROLE_KEY: "runtime-only-service-role-value",
+    });
+    expect(pulled.SUPABASE_SERVICE_ROLE_KEY).toBe("[SENSITIVE]");
+  });
+
+  it("fails closed for absent or unexpected Sensitive values", () => {
+    expect(() => resolveSensitiveDeploymentEnvironment({
+      SUPABASE_SERVICE_ROLE_KEY: "[SENSITIVE]",
+    }, {})).toThrow("Hosted Preview environment is incomplete.");
+    expect(() => resolveSensitiveDeploymentEnvironment({
+      UNEXPECTED_SECRET: "[SENSITIVE]",
+    }, { UNEXPECTED_SECRET: "runtime-secret" })).toThrow(
+      "Hosted Preview environment is incomplete.",
     );
   });
 

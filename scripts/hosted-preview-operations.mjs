@@ -83,18 +83,39 @@ export function parsePulledEnvironment(contents) {
   return environment;
 }
 
+/**
+ * @param {Record<string, string | undefined>} pulledEnvironment
+ * @param {Record<string, string | undefined>} runtimeEnvironment
+ */
+export function resolveSensitiveDeploymentEnvironment(
+  pulledEnvironment,
+  runtimeEnvironment = process.env,
+) {
+  const environment = { ...pulledEnvironment };
+  for (const [name, value] of Object.entries(environment)) {
+    if (value !== "[SENSITIVE]") continue;
+    if (!VERCEL_SENSITIVE_ENV_NAMES.includes(name)) {
+      throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
+    }
+    const runtimeValue = runtimeEnvironment[name];
+    if (typeof runtimeValue !== "string" || runtimeValue.trim() === ""
+      || runtimeValue === "[SENSITIVE]") {
+      throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
+    }
+    environment[name] = runtimeValue;
+  }
+  return environment;
+}
+
 export function deploymentEnvironmentArguments(environment) {
   for (const name of VERCEL_RUNTIME_ENV_NAMES) {
-    if (VERCEL_SENSITIVE_ENV_NAMES.includes(name)) continue;
     if (typeof environment[name] !== "string" || environment[name].trim() === ""
       || environment[name] === "[SENSITIVE]") {
       throw new HostedPreviewOperationError("Hosted Preview environment is incomplete.");
     }
   }
   return [
-    ...VERCEL_RUNTIME_ENV_NAMES
-      .filter((name) => !VERCEL_SENSITIVE_ENV_NAMES.includes(name))
-      .flatMap((name) => ["--env", name]),
+    ...VERCEL_RUNTIME_ENV_NAMES.flatMap((name) => ["--env", name]),
     ...VERCEL_BUILD_ENV_NAMES.flatMap((name) => ["--build-env", name]),
   ];
 }
@@ -396,10 +417,10 @@ function deployCommitAsPreview(commit) {
       cwd: worktree,
       failure: "Vercel Preview environment pull failed.",
     });
-    const deploymentEnvironment = parsePulledEnvironment(readFileSync(environmentFile, "utf8"));
+    const pulledEnvironment = parsePulledEnvironment(readFileSync(environmentFile, "utf8"));
     rmSync(environmentFile, { force: true });
+    const deploymentEnvironment = resolveSensitiveDeploymentEnvironment(pulledEnvironment);
     const environmentArgs = deploymentEnvironmentArguments(deploymentEnvironment);
-    for (const name of VERCEL_SENSITIVE_ENV_NAMES) delete deploymentEnvironment[name];
     if (WINDOWS) {
       cpSync(worktree, deploymentSource, {
         recursive: true,
