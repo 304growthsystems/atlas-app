@@ -131,7 +131,10 @@ function execute(command, args, options = {}) {
   if (result.error || result.status !== 0) {
     throw new HostedPreviewOperationError(options.failure ?? "Hosted-preview command failed.");
   }
-  return options.inherit ? "" : `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  if (options.inherit) return "";
+  return options.stdoutOnly
+    ? `${result.stdout ?? ""}`
+    : `${result.stdout ?? ""}${result.stderr ?? ""}`;
 }
 
 function git(args, options = {}) {
@@ -211,16 +214,25 @@ export function validateSupabaseProject(projects, projectRef) {
   }
 }
 
-function inspectSupabaseProject(projectRef) {
-  const output = execute(NPX, ["supabase", "projects", "list", "--output", "json"], {
-    failure: "Supabase authentication or project discovery is unavailable.",
-  });
+export function parseSupabaseProjectInventory(output) {
   let projects;
   try {
-    projects = JSON.parse(output);
+    projects = JSON.parse(output.trim());
   } catch {
     throw new HostedPreviewOperationError("Supabase project inventory was not safely readable.");
   }
+  if (!Array.isArray(projects)) {
+    throw new HostedPreviewOperationError("Supabase project inventory was not safely readable.");
+  }
+  return projects;
+}
+
+function inspectSupabaseProject(projectRef) {
+  const output = execute(NPX, ["supabase", "projects", "list", "--output", "json"], {
+    failure: "Supabase authentication or project discovery is unavailable.",
+    stdoutOnly: true,
+  });
+  const projects = parseSupabaseProjectInventory(output);
   validateSupabaseProject(projects, projectRef);
 }
 

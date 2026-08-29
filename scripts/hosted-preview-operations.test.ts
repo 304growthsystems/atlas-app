@@ -7,6 +7,7 @@ import {
   RELEASE_BRANCH,
   RELEASE_COMMIT,
   assertSafeCommand,
+  parseSupabaseProjectInventory,
   redactProviderText,
   resolveCommandInvocation,
   validateHealthResult,
@@ -77,6 +78,15 @@ describe("hosted preview operations", () => {
     expect(() => validateSupabaseProject([
       { id: ref, name: "atlas-production" },
     ], ref)).toThrow("Supabase preview project verification failed.");
+  });
+
+  it("parses Supabase project JSON independently of provider diagnostics", () => {
+    const inventory = JSON.stringify([{ id: "abcdefghijklmnopqrst", name: PREVIEW_PROJECT_NAME }]);
+    expect(parseSupabaseProjectInventory(`\n${inventory}\n`)).toHaveLength(1);
+    expect(() => parseSupabaseProjectInventory(`${inventory}\nprovider warning`))
+      .toThrow("Supabase project inventory was not safely readable.");
+    expect(() => parseSupabaseProjectInventory("{}"))
+      .toThrow("Supabase project inventory was not safely readable.");
   });
 
   it("accepts only the exact coarse hosted health contract", () => {
