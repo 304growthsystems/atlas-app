@@ -7,21 +7,21 @@ release. It contains no credentials and authorizes no production or remote actio
 
 | Requirement | Preview contract | Current classification |
 | --- | --- | --- |
-| Application host | Private nonproduction deployment of the exact release commit | Human credential/access gate |
-| Supabase | Dedicated nonproduction project with migration `202609120001` | Human credential/access gate |
-| Application origin | Canonical private `https://` origin in `APP_URL` | Human DNS/TLS/access gate |
-| Public Supabase connection | Preview project HTTPS URL and publishable key | Human credential/access gate |
-| Server database access | Service-role key available only to server runtime | Human secret/access gate |
-| Auth redirects | Exact `<APP_URL>/auth/callback` allow-listed and verified | Human project-console gate |
+| Application host | Private nonproduction deployment of the exact release commit | Proven on Vercel Preview |
+| Supabase | Dedicated nonproduction project with migration `202609120001` | Proven on linked preview project |
+| Application origin | Canonical private `https://` origin in `APP_URL` | Proven with verified TLS |
+| Public Supabase connection | Preview project HTTPS URL and publishable key | Configured in Preview only |
+| Server database access | Service-role key available only to server runtime | Configured in Preview only |
+| Auth redirects | Exact `<APP_URL>/auth/callback` allow-listed and verified | Proven for accepted deployment |
 | Trusted intake | Exact `<APP_URL>/api/trusted-intake/website-leads` when enabled | Repository configurable; source data is pilot setup |
 | Sites Studio | Fictional source identity and Ed25519 private key held outside Atlas | Human cross-product configuration gate |
 | Notifications | `in_app_only`; no email or SMS provider | Already implemented and required |
 | Scheduler/workers | None for Controlled Pilot V1 | Intentionally not required |
-| Logging | Provider application logs with Atlas redaction invariants | Human provider configuration gate |
-| Monitoring | Provider or external check of `/api/health/preview` | Human provider configuration gate |
-| Recovery | Disposable reset or provider backup/restore selected before rehearsal | Human policy/access gate |
-| Domain/TLS | Private preview domain with verified TLS | Human DNS/provider gate |
-| Incident owner | Named pilot incident lead | Human operational gate |
+| Logging | Provider application logs with Atlas redaction invariants | Proven; manual review required |
+| Monitoring | Provider or external check of `/api/health/preview` | Provider health check plus manual pilot watch |
+| Recovery | Disposable reset or provider backup/restore selected before rehearsal | Disposable reset; rehearsed prior-commit app rollback |
+| Domain/TLS | Private preview domain with verified TLS | Proven on exact deployment and stable alias |
+| Incident owner | Named pilot incident lead | Configured; must be present during real pilot |
 | Production readiness | Must remain explicitly false | Production-only and incomplete |
 
 Set every variable in `.env.example` through the deployment provider's secret/configuration system.
@@ -54,6 +54,7 @@ npm.cmd run preview:vercel:link
 npm.cmd run preview:vercel:deploy
 npm.cmd run preview:health -- --url https://<protected-preview-host>
 npm.cmd run preview:evidence
+npm.cmd run test:acceptance:hosted-preview
 ```
 
 `preview:vercel:deploy` creates a bounded temporary detached worktree at the fixed release commit and
@@ -117,6 +118,13 @@ during safely simulated service unavailability. A failure is accepted only when 
 creates no partial or duplicate business evidence, and exposes no identifier, SQLSTATE, provider
 detail, key, signature, or secret.
 
+The accepted protected target is `https://atlas-controlled-pilot-preview-pilot.vercel.app`, bound to
+the exact deployment recorded in `HOSTED_PREVIEW_RELEASE_PACKET.md`. Before another rehearsal, verify
+the alias binding and health response rather than assuming either remains current. The hosted
+acceptance launcher requires exact local project confirmation and the linked preview database; it
+rejects other targets. Supply an approved provider bypass only transiently, remove it immediately
+after the run, and prove the revoked value no longer reaches the application.
+
 ## Health And Incidents
 
 1. Check the provider deployment revision and private-access status.
@@ -142,3 +150,9 @@ namespaced fictional fixture and recreate the dedicated preview database from th
 migration set. For `provider_backup`, restore the recorded preview backup after confirming the
 target is nonproduction. Never run a reset against a linked project without explicit target
 verification and authorization.
+
+The accepted rehearsal deployed exact prior commit
+`a522c33af011fbef4a9b5047025aa3dee6afb968` as a separate protected Preview. It intentionally did
+not move the stable pilot alias. During an incident, stop new activity, preserve safe evidence, and
+deploy the selected recorded prior commit with `preview:rollback`; move the alias only after the
+incident owner verifies private access, exact revision, schema compatibility, and HTTP 200 health.

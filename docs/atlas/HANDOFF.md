@@ -7,6 +7,30 @@ transcript or duplicate changelog.
 
 - Active branch: `release/controlled-pilot-preview-v1` in the dedicated
   `atlas-controlled-pilot-preview` worktree.
+- Starting baseline: `38695f357ed278fd58366369cf4daf96f462b97a`.
+- Accepted application candidate: `b7f34a141bf166774c5d7debc9812b1bb900ec06`.
+- Exact accepted deployment: `https://atlas-controlled-pilot-preview-4d9u30wju.vercel.app`.
+- Stable private alias: `https://atlas-controlled-pilot-preview-pilot.vercel.app`.
+- Hosted release result: private deployment ready, migrations exact through `202609120001`, full
+  protected fictional Chromium pilot passed, bounded prior-commit rollback passed, and independent
+  database/Auth/Storage residue is `0|0|0|0|0|0`.
+- Full committed-content validation: ESLint, TypeScript, 191 Vitest files with 3,969 tests,
+  production build, zero-vulnerability audit, clean reset, 85 pgTAP files with 6,918 assertions,
+  all 18 concurrency harnesses, and local Chromium 23/23 in 7.7 minutes.
+- Release recommendation: `GO WITH EXPLICIT CONDITIONS` for one carefully selected real Client in
+  the private preview; production remains explicitly incomplete.
+- Temporary Vercel acceptance and rollback bypass secrets were removed and proved revoked. The
+  stable alias remained on the accepted deployment throughout rollback rehearsal.
+- No push, production deployment, production infrastructure change, or Sites Studio modification
+  was performed.
+- Next milestone: observed single-Client pilot followed by production-readiness work for
+  Client-friendly private access, durable recovery, external monitoring, notification delivery,
+  and current Supabase key support.
+
+### Superseded hosted-preparation record
+
+- Active branch: `release/controlled-pilot-preview-v1` in the dedicated
+  `atlas-controlled-pilot-preview` worktree.
 - Hosted deployment target remains the exact release candidate
   `9f5d593f6172e13e58b16e1dc7d36494d5beb4de`.
 - Hosted-preview execution automation: completed by the operator-automation commit containing this
